@@ -204,12 +204,15 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   „Szukaj lokali, dań albo kuchni” (`search_restaurants` od 0060 szuka też po kuchni i nazwach dań, `matched_dish`
   = „W menu: …”), kategorie kuchni z ilustracjami (od 27.11.2026, prośba użytkownika ze zrzutami kategorii z Uber Eats:
   „przy użyciu skilla higgsfield zmień wybór kuchni na coś w tym stylu, wszystkie kuchnie świata, ale tylko te z twojego
-  miasta”): `CuisineArt` w `restaurant_cards.dart`, pliki `apps/guest/assets/cuisines/<klucz>.webp` (384 px,
-  przezroczyste tło, 54 kuchnie, razem ok. 1,1 MB; Higgsfield Z Image, cztery arkusze 4×4 pocięte skryptem, bo konto
-  miało 0,65 kredytu; tego samego wieczoru wycięte od nowa po „zdjęcia wyboru kuchni są w słabej jakości”: wcześniej
-  192 px, szare obwódki i plamy cienia, ucięta rączka paelli i spodek filiżanki; teraz krawędź z matowania (pymatting),
-  przedmiot z u2net (rembg), cień rzucany na tło jako półprzezroczysta czerń, więc na jasnym tle wygląda jak
-  w oryginale, a w ciemnym motywie znika; tło arkusza liczone lokalnie, bo nie jest jednolite), ilustracja 68 px bez ramki, wybrana na kole w kolorze akcentu, „Wszystkie” jako ikona w kole;
+  miasta”): `CuisineArt` w `restaurant_cards.dart`, pliki `apps/guest/assets/cuisines/<klucz>.png` (od 29.11.2026
+  PNG 512 px, prośba: „wszystkie mają być w wysokiej rozdzielczości i PNG żeby nie było problemów”; przezroczyste tło,
+  54 kuchnie, razem ok. 13,6 MB). Ilustracje z Higgsfield Nano Banana 2.1, trzy arkusze 4K (5 kolumn, ok. 700 px na
+  potrawę) na jednolitym niebieskim tle (#1F4FFF), pocięte po barwie tła (białe talerze zostają całe, dziury jak oczka
+  precla są przezroczyste, niebieskie odbicia przez szkło odbarwione); „Inna” to klosz, „Śródziemnomorska” butelka
+  oliwy. Nowe konto Higgsfield na okresie próbnym generuje tylko przez łącznik MCP (`https://mcp.higgsfield.ai/mcp`),
+  program `higgsfield` w terminalu zwraca wtedy `only_mcp_usage_on_trial_is_available`. Wcześniej (27.11.2026)
+  Z Image, arkusze 4×4 na szarym tle, 192 px, potem 384 px WebP; szare obwódki, plamy cienia i ucięte potrawy były
+  powodem zgłoszenia „zdjęcia wyboru kuchni są w słabej jakości”), ilustracja 68 px bez ramki, wybrana na kole w kolorze akcentu, „Wszystkie” jako ikona w kole;
   pokazane są tylko kuchnie lokali w oglądanym mieście albo w pobliżu (`cuisinesProvider`), w kolejności listy.
   Lista kuchni świata jest jedna w `table_core/src/cuisines.dart` (`cuisineNames`: klucz w `restaurants.cuisine`
   i nazwa, alfabetycznie po polsku, „Inna” na końcu; `cuisineLabel`, `cuisinePhrase` „kuchnia polska” / „kawiarnia”,
