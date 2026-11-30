@@ -204,9 +204,11 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   „Szukaj lokali, dań albo kuchni” (`search_restaurants` od 0060 szuka też po kuchni i nazwach dań, `matched_dish`
   = „W menu: …”), kategorie kuchni z ilustracjami (od 27.11.2026, prośba użytkownika ze zrzutami kategorii z Uber Eats:
   „przy użyciu skilla higgsfield zmień wybór kuchni na coś w tym stylu, wszystkie kuchnie świata, ale tylko te z twojego
-  miasta”): `CuisineArt` w `restaurant_cards.dart`, pliki `apps/guest/assets/cuisines/<klucz>.png` (od 29.11.2026
-  PNG 512 px, prośba: „wszystkie mają być w wysokiej rozdzielczości i PNG żeby nie było problemów”; przezroczyste tło,
-  54 kuchnie, razem ok. 13,6 MB). Ilustracje z Higgsfield Nano Banana 2.1, trzy arkusze 4K (5 kolumn, ok. 700 px na
+  miasta”): `CuisineArt` w `restaurant_cards.dart`, pliki `apps/guest/assets/cuisines/<klucz>.webp` (od 29.11.2026
+  512 px, prośba: „wszystkie mają być w wysokiej rozdzielczości i PNG żeby nie było problemów”; od 30.11.2026
+  bezstratny WebP, piksel w piksel jak PNG, 9 MB zamiast 13,6 MB, po pytaniu „da się zoptymalizować bez utraty wymiarów
+  i jakości?” i wyborze „webp”; oxipng na PNG dawał tylko 2%, paleta 256 kolorów psuła gradienty; przezroczyste tło,
+  54 kuchnie). Ilustracje z Higgsfield Nano Banana 2.1, trzy arkusze 4K (5 kolumn, ok. 700 px na
   potrawę) na jednolitym niebieskim tle (#1F4FFF), pocięte po barwie tła (białe talerze zostają całe, dziury jak oczka
   precla są przezroczyste, niebieskie odbicia przez szkło odbarwione); „Inna” to klosz, „Śródziemnomorska” butelka
   oliwy. Nowe konto Higgsfield na okresie próbnym generuje tylko przez łącznik MCP (`https://mcp.higgsfield.ai/mcp`),

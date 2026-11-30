@@ -12,9 +12,11 @@ import '../restaurant/event_widgets.dart';
 const _tabular = [FontFeature.tabularFigures()];
 
 /// Ilustracja kuchni (Higgsfield, 27.11.2026, prośba użytkownika: wybór kuchni „w tym stylu” jak kategorie
-/// w aplikacjach z jedzeniem; `assets/cuisines/<klucz>.png`, przezroczyste tło). Od 29.11.2026 PNG 512 px
-/// (prośba: „wszystkie mają być w wysokiej rozdzielczości i PNG”): kafelek 68 punktów na iPhonie to 204 px,
-/// a ilustracja na karcie lokalu bez zdjęcia do 150 punktów (450 px), więc plik jest tylko pomniejszany.
+/// w aplikacjach z jedzeniem; `assets/cuisines/<klucz>.webp`, przezroczyste tło). Od 29.11.2026 512 px
+/// (prośba: „wszystkie mają być w wysokiej rozdzielczości”), od 30.11.2026 bezstratny WebP zamiast PNG (piksel
+/// w piksel to samo, o 34% mniej; prośba o optymalizację „bez utraty wymiarów i jakości”): kafelek 68 punktów na
+/// iPhonie to 204 px, a ilustracja na karcie lokalu bez zdjęcia do 150 punktów (450 px), więc plik jest tylko
+/// pomniejszany.
 /// Kuchnia bez ilustracji (spoza `cuisineNames`) dostaje ilustrację „Inna”.
 class CuisineArt extends StatelessWidget {
   const CuisineArt({super.key, required this.slug, required this.size});
@@ -22,7 +24,7 @@ class CuisineArt extends StatelessWidget {
   final String slug;
   final double size;
 
-  static String asset(String slug) => 'assets/cuisines/${cuisineNames.containsKey(slug) ? slug : 'inna'}.png';
+  static String asset(String slug) => 'assets/cuisines/${cuisineNames.containsKey(slug) ? slug : 'inna'}.webp';
 
   @override
   Widget build(BuildContext context) {
