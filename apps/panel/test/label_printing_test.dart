@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:table_core/table_core.dart' show ChangeKind;
 import 'package:table_panel/data/models.dart';
 import 'package:table_panel/features/printing/label_printing.dart';
 import 'package:table_panel/features/printing/label_render.dart';
@@ -35,7 +36,10 @@ TakeawayOrder _order({OrderKind kind = OrderKind.delivery}) => TakeawayOrder(
   customerPhone: '+48600100200',
   address: 'ul. Lipowa 12/4, Białystok',
   items: [
-    _item('i1', 'pizza', 'Margherita', 2, variant: '32 cm', changes: const [ItemChange('Cebula', extra: false)]),
+    _item('i1', 'pizza', 'Margherita', 2, variant: '32 cm', changes: const [
+      ItemChange('Cebula', kind: ChangeKind.without),
+      ItemChange('Ser', kind: ChangeKind.doubled),
+    ]),
     _item('i2', 'cola', 'Cola', 1),
   ],
   feeGrosze: 0,
@@ -71,7 +75,8 @@ void main() {
     expect(labels, hasLength(2));
     expect(labels.map((l) => l['sztuka']), ['1/2', '2/2']);
     expect(labels.first['danie'], 'Margherita · 32 cm');
-    expect(labels.first['dodatki'], 'BEZ cebula');
+    // Dawne „bez” ze starych zamówień i nowe „podwójnie” (02.12.2026).
+    expect(labels.first['dodatki'], 'BEZ cebula, PODWÓJNIE ser');
     expect(labels.first['numer'], '12');
     expect(labels.first['rodzaj'], 'DOSTAWA');
     expect(labels.first['godzina'], '19:30');

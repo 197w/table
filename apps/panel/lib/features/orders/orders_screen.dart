@@ -8,6 +8,7 @@ import 'package:table_core/table_core.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/prep_time.dart';
 import 'person_badge.dart';
 import 'settle_dialog.dart';
 import 'takeaway_form.dart';
@@ -1272,8 +1273,8 @@ class _AddItemDialogState extends State<_AddItemDialog> {
   int _quantity = 1;
   final _note = TextEditingController();
 
-  /// Składniki z receptury: false = bez, true = więcej (brak w mapie: normalnie).
-  final _recipe = <String, bool>{};
+  /// Składniki z receptury: podwójnie albo potrójnie (brak w mapie: normalnie).
+  final _recipe = <String, ChangeKind>{};
 
   /// Inne składniki wpisane ręcznie (nie z receptury).
   final _custom = <ItemChange>[];
@@ -1291,12 +1292,12 @@ class _AddItemDialogState extends State<_AddItemDialog> {
       if (r.name != null) r,
   ];
 
-  void _addCustom(bool extra) {
+  void _addCustom(ChangeKind kind) {
     final name = _customName.text.trim();
     if (name.isEmpty) return;
     setState(() {
       _custom.removeWhere((c) => c.name.toLowerCase() == name.toLowerCase());
-      _custom.add(ItemChange(name, extra: extra));
+      _custom.add(ItemChange(name, kind: kind));
       _customName.clear();
     });
   }
@@ -1334,7 +1335,7 @@ class _AddItemDialogState extends State<_AddItemDialog> {
         note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         changes: [
           for (final r in _ingredients)
-            if (_recipe[r.itemId] case final extra?) ItemChange(r.name!, extra: extra, itemId: r.itemId),
+            if (_recipe[r.itemId] case final kind?) ItemChange(r.name!, kind: kind, itemId: r.itemId),
           ..._custom,
         ],
       ),
@@ -1396,7 +1397,7 @@ class _AddItemDialogState extends State<_AddItemDialog> {
               Text('Składniki', style: text.titleSmall),
               const SizedBox(height: 4),
               Text(
-                'Usuń albo dodaj składnik. Kuchnia zobaczy zmianę na bilecie.',
+                'Ile składnika: normalnie, podwójnie albo potrójnie. Kuchnia zobaczy zmianę na bilecie.',
                 style: text.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: 8),
@@ -1406,20 +1407,11 @@ class _AddItemDialogState extends State<_AddItemDialog> {
                   child: Row(
                     children: [
                       Expanded(child: Text(r.name!, style: text.bodyMedium)),
-                      SegmentedTabs<int>(
-                        options: const [(0, 'Bez'), (1, 'Normalnie'), (2, 'Więcej')],
-                        selected: switch (_recipe[r.itemId]) {
-                          false => 0,
-                          true => 2,
-                          null => 1,
-                        },
-                        onChanged: (v) => setState(() {
-                          if (v == 1) {
-                            _recipe.remove(r.itemId);
-                          } else {
-                            _recipe[r.itemId] = v == 2;
-                          }
-                        }),
+                      // Normalnie, podwójnie, potrójnie (02.12.2026, zamiast „Bez” i „Więcej”).
+                      SegmentedTabs<ChangeKind?>(
+                        options: const [(null, 'Normalnie'), (ChangeKind.doubled, 'Podwójnie'), (ChangeKind.tripled, 'Potrójnie')],
+                        selected: _recipe[r.itemId],
+                        onChanged: (v) => setState(() => v == null ? _recipe.remove(r.itemId) : _recipe[r.itemId] = v),
                       ),
                     ],
                   ),
@@ -1435,13 +1427,13 @@ class _AddItemDialogState extends State<_AddItemDialog> {
                         isDense: true,
                         counterText: '',
                       ),
-                      onSubmitted: (_) => _addCustom(false),
+                      onSubmitted: (_) => _addCustom(ChangeKind.doubled),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  OutlinedButton(onPressed: () => _addCustom(false), child: const Text('Bez')),
+                  OutlinedButton(onPressed: () => _addCustom(ChangeKind.doubled), child: const Text('Podwójnie')),
                   const SizedBox(width: 6),
-                  OutlinedButton(onPressed: () => _addCustom(true), child: const Text('Więcej')),
+                  OutlinedButton(onPressed: () => _addCustom(ChangeKind.tripled), child: const Text('Potrójnie')),
                 ],
               ),
               if (_custom.isNotEmpty) ...[
@@ -2018,11 +2010,7 @@ class _TakeawayPanel extends StatelessWidget {
                   const SizedBox(height: 10),
                   Text('Czas przygotowania', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
                   const SizedBox(height: 6),
-                  SegmentedTabs<int>(
-                    options: const [(15, '15 min'), (30, '30 min'), (45, '45 min'), (60, '60 min')],
-                    selected: minutes,
-                    onChanged: onMinutes,
-                  ),
+                  PrepTimePicker(minutes: minutes, onChanged: onMinutes),
                 ],
                 const SizedBox(height: 12),
                 SizedBox(

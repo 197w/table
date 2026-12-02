@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/prep_time.dart';
 import '../printing/label_printing.dart';
 import 'order_risk.dart';
 
@@ -582,11 +583,7 @@ class _OrderCardState extends State<_OrderCard> {
         return [
           Text('Czas przygotowania', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.textMuted)),
           const SizedBox(height: 6),
-          SegmentedTabs<int>(
-            options: const [(15, '15 min'), (30, '30 min'), (45, '45 min'), (60, '60 min')],
-            selected: _minutes,
-            onChanged: (m) => setState(() => _minutes = m),
-          ),
+          PrepTimePicker(minutes: _minutes, onChanged: (m) => setState(() => _minutes = m)),
           const SizedBox(height: 10),
           Row(
             children: [

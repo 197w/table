@@ -42,25 +42,28 @@ class WOption {
 }
 
 /// Zmiana składnika w pozycji: „bez cebuli” albo „więcej sera”. [itemId] tylko dla składnika z receptury.
+/// Zmiana składnika: „podwójnie: ser”, „potrójnie: bekon” (od 02.12.2026; w starych zamówieniach także „bez” i
+/// „więcej”). [itemId] tylko dla składnika z receptury.
 class WChange {
-  const WChange(this.name, {required this.extra, this.itemId});
+  const WChange(this.name, {required this.kind, this.itemId});
 
   final String name;
-  final bool extra;
+  final ChangeKind kind;
   final String? itemId;
 
-  String get label => extra ? 'więcej: ${name.toLowerCase()}' : 'bez: ${name.toLowerCase()}';
+  String get label => '${kind.label}: ${name.toLowerCase()}';
 
-  Map<String, dynamic> toJson() => {'name': name, 'kind': extra ? 'extra' : 'without', 'item_id': itemId};
+  Map<String, dynamic> toJson() => {'name': name, 'kind': kind.key, 'item_id': itemId};
 
   static List<WChange> listFrom(Object? v) => [
     for (final c in v is List ? v : const [])
       if (c is Map && c['name'] is String)
-        WChange(c['name'] as String, extra: c['kind'] == 'extra', itemId: c['item_id'] as String?),
+        if (ChangeKind.fromKey(c['kind']) case final kind?)
+          WChange(c['name'] as String, kind: kind, itemId: c['item_id'] as String?),
   ];
 }
 
-/// Składnik z receptury dania (z inwentaryzacji): do zmian „bez” i „więcej”.
+/// Składnik z receptury dania (z inwentaryzacji): do zmian „podwójnie” i „potrójnie”.
 class WIngredient {
   const WIngredient(this.id, this.name);
 

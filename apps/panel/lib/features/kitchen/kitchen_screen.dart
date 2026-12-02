@@ -1055,6 +1055,25 @@ class _Ticket extends StatelessWidget {
                               fontStyle: FontStyle.italic,
                             ),
                           ),
+                        // Komentarz tylko dla pracowników: kuchnia widzi, że jest, ale nie jego treść (02.12.2026).
+                        if (ticket.hasStaffNote)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(
+                              children: [
+                                Glyph(AppIcons.lock, size: 16, color: AppColors.textMuted),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    'Jest komentarz dla pracowników',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.titleSmall?.copyWith(fontSize: 17, color: AppColors.textMuted),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1240,15 +1259,15 @@ class _Line extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: (c.extra ? AppColors.accent : _late).withValues(alpha: 0.16),
+                                  color: (c.kind.adds ? AppColors.accent : _late).withValues(alpha: 0.16),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
-                                  '${c.extra ? 'WIĘCEJ' : 'BEZ'} ${c.name.toLowerCase()}',
+                                  c.ticket,
                                   style: text.titleLarge?.copyWith(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w600,
-                                    color: c.extra ? AppColors.accent : _late,
+                                    color: c.kind.adds ? AppColors.accent : _late,
                                     decoration: decoration,
                                   ),
                                 ),

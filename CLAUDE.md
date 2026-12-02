@@ -158,7 +158,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0099, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0100, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -941,10 +941,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   według progów kuchni). Lista stolików ma na górze „Nowe zamówienie” (`NewOrderDialog`, `takeaway_form.dart`):
   w lokalu (wybór stolika), na dostawę albo na odbiór. Dostawa i odbiór (0055) wymagają imienia i nazwiska albo nazwy
   lokalu, telefonu, „opłacone” albo „do opłacenia”, a dostawa też ulicy, numeru domu/lokalu i miasta; NIP i komentarze
-  (do zamówienia oraz tylko dla pracowników, `staff_note`) są opcjonalne. Po telefonie widać liczbę i kwotę wcześniejszych
+  (do zamówienia oraz tylko dla pracowników, `staff_note`) są opcjonalne. Kuchnia nie widzi treści komentarza dla
+  pracowników, tylko „Jest komentarz dla pracowników” (`KitchenTicket.hasStaffNote`, 02.12.2026, prośba: „komentarz
+  od pracowników nie może wyświetlać się na kuchni, zastąp to informacją, że taki komentarz istnieje”). Po telefonie widać liczbę i kwotę wcześniejszych
   zamówień i „Uzupełnij dane” z ostatniego (`panel_customer_lookup`, ostatnie 9 cyfr `private.phone_key`).
   Zamówienie powstaje jako szkic (`fulfillment = 'draft'`, `panel_takeaway_create`, sekcja „Na wynos · do przyjęcia”
-  na liście stolików), dania dokłada się z menu, „Przyjmij” z czasem przygotowania wysyła je na kuchnię i do Dostaw
+  na liście stolików), dania dokłada się z menu, „Przyjmij” z czasem przygotowania (`PrepTimePicker`,
+  `shared/prep_time.dart`, też w Dostawach: 30, 45, 60 min albo „Inny” z oknem na własny czas 5–240 min; od 02.12.2026
+  bez 15 min, prośba: „możliwość wpisania niestandardowego czasu oczekiwania i usuń 15 min”) wysyła je na kuchnię i do Dostaw
   (`panel_takeaway_submit`), „Porzuć” je usuwa (`panel_takeaway_discard`), dane zmienia `panel_takeaway_update`.
   Opłacone z panelu to `payment_choice = 'prepaid'` (dostawca nic nie pobiera, w zamknięciu płatność „inne”).
   Zamówienie na godzinę (0057, tylko dostawa i odbiór; w panelu „Na kiedy” w formularzu, w aplikacji gościa „Kiedy”
@@ -956,10 +960,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   a pg_cron co minutę (`table_release_scheduled`, `private.release_scheduled`) czyści je po czasie, co przez trigger
   `orders_dispatch` przydziela dostawcę. Godzinę zmienia się (`panel_takeaway_update`, klucz `scheduled_for`),
   dopóki zamówienie nie weszło do kuchni.
-  Przy daniu (przycisk ołówka na kafelku albo okno wariantów) zmiana składników: „Bez / Normalnie / Więcej” dla składników
-  receptury i dowolny inny składnik (`order_items.changes`, `p_changes` w `panel_add_order_item`); kuchnia pokazuje
-  „BEZ …” i „WIĘCEJ …” wyraźnie, magazyn nie zdejmuje składnika „bez”, a „więcej” zdejmuje podwójnie. To samo u kelnera
-  w Table for employees. Suwaki list mają odstęp od rogów kart (`scrollbarTheme` w `PanelTheme`). Cenę, nazwę i VAT liczy baza z menu
+  Przy daniu (przycisk ołówka na kafelku albo okno wariantów) zmiana składników: od 02.12.2026 „Normalnie / Podwójnie /
+  Potrójnie” (prośba: „Bez i Więcej przy zamawianiu zastąp Normalnie, Podwójnie, Potrójnie”; wcześniej „Bez / Normalnie /
+  Więcej”) dla składników receptury, a dowolny inny składnik „Podwójnie” albo „Potrójnie” (`order_items.changes`,
+  `kind` `double`/`triple`, `p_changes` w `panel_add_order_item`; wspólne `ChangeKind` w `table_core`). Dawne `without`
+  i `extra` zostają w starych zamówieniach i baza je dalej przyjmuje (0100, `private.item_changes`), bo starsza wersja
+  aplikacji na telefonie może je wysłać. Kuchnia i etykiety pokazują „PODWÓJNIE …”, „POTRÓJNIE …” (dawne „BEZ …”,
+  „WIĘCEJ …”), magazyn zdejmuje składnik 2 albo 3 razy (bez: 0, więcej: 2; `private.order_item_inventory`). To samo
+  u kelnera w Table for employees (wybór pod nazwą składnika, bo trzy obok nie mieszczą się na telefonie). Suwaki list mają odstęp od rogów kart (`scrollbarTheme` w `PanelTheme`). Cenę, nazwę i VAT liczy baza z menu
   (`panel_add_order_item`), zapis tylko przez funkcje `panel_*`. Stany pozycji: new → sent (kuchnia) → ready
   (kuchnia zbiła, „do wydania”) → served (kelner zaniósł). Pozycje z `menu_items.show_in_kitchen = false`
   (np. napoje) po wysłaniu od razu są „do wydania”.
@@ -1143,8 +1151,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   po 4 min), stuknięcie pozycji albo „Wydane” wywołuje `panel_serve_items` (ready → served, `p_undo` cofa),
   pod kartą „Jeszcze na kuchni”. Od 0.21.0 wydana pozycja zostaje na karcie przekreślona i przygaszona jak zbita
   na kuchni (`order_items.served_at` z triggera, 0062; na karcie wydane od chwili, gdy czeka najstarsza gotowa),
-  stuknięcie przekreślonej cofa wydanie; karta znika, gdy nic na niej nie czeka. Zamówienia na wynos w przygotowaniu: „Spakowane” (`panel_takeaway_ready`),
-  gdy kuchnia zrobi wszystko. Nowe gotowe danie dzwoni (wyciszenie `servingMutedProvider`).
+  stuknięcie przekreślonej cofa wydanie; karta znika, gdy nic na niej nie czeka. Zamówienia na odbiór w przygotowaniu: „Spakowane” (`panel_takeaway_ready`),
+  gdy kuchnia zrobi wszystko. Dostaw Kompletowanie nie pokazuje (02.12.2026, prośba: „w Kompletowanie nie wyświetlaj
+  dostaw”; `ServingTicket.fromRows` je pomija), te pakuje się i wydaje w Dostawach. Nowe gotowe danie dzwoni (wyciszenie `servingMutedProvider`).
 - Menu w panelu (`features/menu/menu_screen.dart`, układ jak Pracownicy od 16.11.2026, prośba użytkownika: „zmień
   wygląd Menu na nowy”): `SidePanelLayout` z lewym panelem (wyszukiwanie po daniu, wariantach, dodatkach i alergenach
   oraz nazwie sekcji, „Dodaj pozycję”, „Nowa sekcja”, filtry z liczbą dań: Sekcja, Kiedy w menu, Dostępność) i tabelą

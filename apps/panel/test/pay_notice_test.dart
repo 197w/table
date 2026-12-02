@@ -32,10 +32,13 @@ void main() {
     final kitchen = KitchenTicket.fromRows([row('sent', delivery)]);
     expect(kitchen.single.payNotice, 'NIEOPŁACONE · gotówka u dostawcy');
 
-    final serving = ServingTicket.fromRows([row('ready', delivery)]);
-    expect(serving.single.payNotice, 'NIEOPŁACONE · gotówka u dostawcy');
+    // Dostawy nie ma w Kompletowaniu (02.12.2026), więc napis sprawdzany na odbiorze osobistym.
+    expect(ServingTicket.fromRows([row('ready', delivery)]), isEmpty);
+    final pickup = {...delivery, 'kind': 'pickup'};
+    final serving = ServingTicket.fromRows([row('ready', pickup)]);
+    expect(serving.single.payNotice, 'NIEOPŁACONE · gotówka przy odbiorze');
 
-    final paid = ServingTicket.fromRows([row('ready', {...delivery, 'payment_choice': 'card_online'})]);
+    final paid = ServingTicket.fromRows([row('ready', {...pickup, 'payment_choice': 'card_online'})]);
     expect(paid.single.payNotice, isNull);
     final table = KitchenTicket.fromRows([row('sent', {'kind': 'dine_in', 'table_id': 't1'})]);
     expect(table.single.payNotice, isNull);

@@ -404,7 +404,7 @@ String _dish(OrderItem i) => [i.name, ?i.variant].join(' · ');
 
 String _extras(OrderItem i) => [
   for (final a in i.addons) '+ ${a.name.toLowerCase()}',
-  for (final c in i.changes) c.extra ? 'WIĘCEJ ${c.name.toLowerCase()}' : 'BEZ ${c.name.toLowerCase()}',
+  for (final c in i.changes) c.ticket,
   if (i.note != null && i.note!.trim().isNotEmpty) i.note!.trim(),
 ].join(', ');
 

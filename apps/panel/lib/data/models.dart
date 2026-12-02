@@ -2359,6 +2359,7 @@ class KitchenTicket {
     this.address,
     this.customer,
     this.note,
+    this.hasStaffNote = false,
     this.scheduledFor,
   });
 
@@ -2371,8 +2372,13 @@ class KitchenTicket {
   /// Zamówienie na godzinę, którego pora wejścia do kuchni ([sentAt]) jeszcze nie przyszła.
   bool upcomingAt(DateTime now) => scheduledFor != null && sentAt.isAfter(now);
 
-  /// Komentarz do zamówienia na wynos i komentarz tylko dla pracowników, razem.
+  /// Komentarz do zamówienia na wynos (od gościa albo dla kuchni i dostawcy).
   final String? note;
+
+  /// Zamówienie ma komentarz tylko dla pracowników. Kuchnia nie widzi jego treści, tylko informację, że jest
+  /// (02.12.2026, prośba użytkownika: „komentarz od pracowników nie może wyświetlać się na kuchni, zastąp to
+  /// informacją, że taki komentarz istnieje”).
+  final bool hasStaffNote;
 
   /// „NIEOPŁACONE · gotówka u dostawcy” przy gotówce i karcie przy odbiorze (zamówienie na wynos).
   final String? payNotice;
@@ -2431,11 +2437,13 @@ class KitchenTicket {
             _ => null,
           },
           note: switch (list.first['orders'] as Map<String, dynamic>?) {
-            final o? when o['kind'] != null && o['kind'] != 'dine_in' => [
-              ?(o['delivery_note'] as String?)?.ifEmpty,
-              ?(o['staff_note'] as String?)?.ifEmpty,
-            ].join(' · ').ifEmpty,
+            final o? when o['kind'] != null && o['kind'] != 'dine_in' => (o['delivery_note'] as String?)?.ifEmpty,
             _ => null,
+          },
+          hasStaffNote: switch (list.first['orders'] as Map<String, dynamic>?) {
+            final o? when o['kind'] != null && o['kind'] != 'dine_in' =>
+              (o['staff_note'] as String?)?.trim().isNotEmpty ?? false,
+            _ => false,
           },
           sentAt: _toDate(list.first['sent_at']),
           scheduledFor: _toDateOrNull((list.first['orders'] as Map<String, dynamic>?)?['scheduled_for']),
@@ -3104,7 +3112,7 @@ class ServingTicket {
   /// „NIEOPŁACONE · gotówka u dostawcy” przy gotówce i karcie przy odbiorze (zamówienie na wynos).
   final String? payNotice;
 
-  /// Dostawa albo odbiór osobisty. Null: rachunek na sali.
+  /// Odbiór osobisty (dostaw Kompletowanie nie pokazuje). Null: rachunek na sali.
   final OrderKind? takeawayKind;
   final int? takeawayNumber;
 
@@ -3146,6 +3154,9 @@ class ServingTicket {
     for (final list in groups.values) {
       final order = list.first['orders'] as Map<String, dynamic>? ?? const {};
       final kind = OrderKind.from(order['kind']);
+      // Dostawy nie w Kompletowaniu: pakuje się je i wydaje dostawcy w „Dostawach” (02.12.2026, prośba
+      // użytkownika: „w Kompletowanie nie wyświetlaj dostaw”).
+      if (kind == OrderKind.delivery) continue;
       final takeaway = kind != OrderKind.dineIn;
       if (takeaway && order['fulfillment'] != 'accepted') continue;
       final items = list.map(OrderItem.fromJson).toList()
@@ -3841,24 +3852,27 @@ class RecipeLine {
   );
 }
 
-/// Zmiana składnika w pozycji: „bez cebuli” albo „więcej sera”. [itemId] tylko dla składnika z receptury.
+/// Zmiana składnika w pozycji: „podwójnie: ser”, „potrójnie: bekon” (od 02.12.2026; w starych zamówieniach także
+/// „bez: cebula”, „więcej: ser”). [itemId] tylko dla składnika z receptury.
 class ItemChange {
-  const ItemChange(this.name, {required this.extra, this.itemId});
+  const ItemChange(this.name, {required this.kind, this.itemId});
 
   final String name;
-
-  /// true: więcej składnika, false: bez składnika.
-  final bool extra;
+  final ChangeKind kind;
   final String? itemId;
 
-  String get label => extra ? 'więcej: ${name.toLowerCase()}' : 'bez: ${name.toLowerCase()}';
+  String get label => '${kind.label}: ${name.toLowerCase()}';
 
-  Map<String, dynamic> toJson() => {'name': name, 'kind': extra ? 'extra' : 'without', 'item_id': itemId};
+  /// Na bilecie kuchni i etykiecie: „PODWÓJNIE ser”.
+  String get ticket => '${kind.label.toUpperCase()} ${name.toLowerCase()}';
+
+  Map<String, dynamic> toJson() => {'name': name, 'kind': kind.key, 'item_id': itemId};
 
   static List<ItemChange> listFrom(Object? json) => [
     for (final c in json is List ? json : const [])
       if (c is Map && c['name'] is String)
-        ItemChange(c['name'] as String, extra: c['kind'] == 'extra', itemId: c['item_id'] as String?),
+        if (ChangeKind.fromKey(c['kind']) case final kind?)
+          ItemChange(c['name'] as String, kind: kind, itemId: c['item_id'] as String?),
   ];
 }
 

@@ -1455,7 +1455,7 @@ class _OptionsSheetState extends State<_OptionsSheet> {
   final _note = TextEditingController();
 
   /// Składniki z receptury: false = bez, true = więcej (brak w mapie: normalnie).
-  final _recipe = <String, bool>{};
+  final _recipe = <String, ChangeKind>{};
 
   /// Inne składniki wpisane ręcznie.
   final _custom = <WChange>[];
@@ -1468,12 +1468,12 @@ class _OptionsSheetState extends State<_OptionsSheet> {
     super.dispose();
   }
 
-  void _addCustom(bool extra) {
+  void _addCustom(ChangeKind kind) {
     final name = _customName.text.trim();
     if (name.isEmpty) return;
     setState(() {
       _custom.removeWhere((c) => c.name.toLowerCase() == name.toLowerCase());
-      _custom.add(WChange(name, extra: extra));
+      _custom.add(WChange(name, kind: kind));
       _customName.clear();
     });
   }
@@ -1541,20 +1541,30 @@ class _OptionsSheetState extends State<_OptionsSheet> {
             const SizedBox(height: 8),
             for (final r in item.ingredients)
               Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text(r.name, style: text.bodyMedium)),
-                    ChoiceChip(
-                      label: const Text('Bez'),
-                      selected: _recipe[r.id] == false,
-                      onSelected: (on) => setState(() => on ? _recipe[r.id] = false : _recipe.remove(r.id)),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: const Text('Więcej'),
-                      selected: _recipe[r.id] == true,
-                      onSelected: (on) => setState(() => on ? _recipe[r.id] = true : _recipe.remove(r.id)),
+                    Text(r.name, style: text.bodyMedium),
+                    const SizedBox(height: 4),
+                    // Normalnie, podwójnie, potrójnie (02.12.2026, zamiast „Bez” i „Więcej”); pod nazwą, bo trzy
+                    // wybory obok nazwy nie mieszczą się na telefonie.
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final (kind, label) in const [
+                          (null, 'Normalnie'),
+                          (ChangeKind.doubled, 'Podwójnie'),
+                          (ChangeKind.tripled, 'Potrójnie'),
+                        ])
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: _recipe[r.id] == kind,
+                            onSelected: (_) =>
+                                setState(() => kind == null ? _recipe.remove(r.id) : _recipe[r.id] = kind),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -1573,15 +1583,15 @@ class _OptionsSheetState extends State<_OptionsSheet> {
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton(
-                  onPressed: () => _addCustom(false),
+                  onPressed: () => _addCustom(ChangeKind.doubled),
                   style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: const Text('Bez'),
+                  child: const Text('Podwójnie'),
                 ),
                 const SizedBox(width: 6),
                 OutlinedButton(
-                  onPressed: () => _addCustom(true),
+                  onPressed: () => _addCustom(ChangeKind.tripled),
                   style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: const Text('Więcej'),
+                  child: const Text('Potrójnie'),
                 ),
               ],
             ),
@@ -1638,7 +1648,7 @@ class _OptionsSheetState extends State<_OptionsSheet> {
                         note: _note.text.trim().isEmpty ? null : _note.text.trim(),
                         changes: [
                           for (final r in item.ingredients)
-                            if (_recipe[r.id] case final extra?) WChange(r.name, extra: extra, itemId: r.id),
+                            if (_recipe[r.id] case final kind?) WChange(r.name, kind: kind, itemId: r.id),
                           ..._custom,
                         ],
                       ),

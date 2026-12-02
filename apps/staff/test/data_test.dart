@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:table_core/table_core.dart' show ChangeKind;
 import 'package:table_staff/data.dart';
 import 'package:table_staff/orders_data.dart';
 import 'package:table_staff/schedule_screen.dart';
@@ -172,8 +173,9 @@ void main() {
       ],
     });
     expect(item.ingredients.single.name, 'Cebula');
-    const change = WChange('Cebula', extra: false, itemId: 'inv1');
-    expect(change.toJson(), {'name': 'Cebula', 'kind': 'without', 'item_id': 'inv1'});
+    // Od 02.12.2026: podwójnie i potrójnie zamiast bez i więcej.
+    const change = WChange('Cebula', kind: ChangeKind.doubled, itemId: 'inv1');
+    expect(change.toJson(), {'name': 'Cebula', 'kind': 'double', 'item_id': 'inv1'});
     final line = WLine.fromJson({
       'id': 'l1',
       'name': 'Pizza',
@@ -181,9 +183,15 @@ void main() {
       'quantity': 1,
       'status': 'new',
       'created_at': '2026-10-08T10:00:00Z',
-      'changes': [change.toJson()],
+      'changes': [
+        change.toJson(),
+        {'name': 'Bekon', 'kind': 'triple'},
+        // Dawne zamówienie: „bez” zostaje czytelne.
+        {'name': 'Ser', 'kind': 'without'},
+        {'name': 'Coś', 'kind': 'nieznane'},
+      ],
     });
-    expect(line.details, 'bez: cebula');
+    expect(line.details, 'podwójnie: cebula, potrójnie: bekon, bez: ser');
   });
 
   test('propozycja przełożonego i niedostępny dzień ze stanowiskiem', () {

@@ -9,6 +9,7 @@ export 'src/cuisines.dart';
 export 'src/env.dart';
 export 'src/failure.dart';
 export 'src/formatters.dart';
+export 'src/ingredient_change.dart';
 export 'src/inventory_format.dart';
 export 'src/liquid_glass.dart';
 export 'src/menu_season.dart';

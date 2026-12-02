@@ -57,9 +57,7 @@ class CourseItem {
     addons: [for (final a in j['addons'] as List? ?? const []) a.toString()],
     note: j['note'] as String?,
     changes: [
-      for (final c in j['changes'] as List? ?? const [])
-        if (c is Map && c['name'] is String)
-          '${c['kind'] == 'extra' ? 'więcej' : 'bez'}: ${(c['name'] as String).toLowerCase()}',
+      for (final c in WChange.listFrom(j['changes'])) c.label,
     ],
   );
 }

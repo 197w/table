@@ -37,16 +37,19 @@ Map<String, dynamic> _item(
 };
 
 void main() {
-  test('wydanie: gotowe dania stolika, reszta na kuchni, na wynos tylko w przygotowaniu', () {
-    const delivery = {'table_id': null, 'status': 'open', 'kind': 'delivery', 'number': 7, 'fulfillment': 'accepted'};
+  test('wydanie: gotowe dania stolika, reszta na kuchni, na wynos tylko w przygotowaniu, bez dostaw', () {
+    const pickup = {'table_id': null, 'status': 'open', 'kind': 'pickup', 'number': 7, 'fulfillment': 'accepted'};
+    const delivery = {'table_id': null, 'status': 'open', 'kind': 'delivery', 'number': 9, 'fulfillment': 'accepted'};
     const packed = {'table_id': null, 'status': 'open', 'kind': 'pickup', 'number': 8, 'fulfillment': 'ready'};
     final tickets = ServingTicket.fromRows([
       _item('a1', 'o1', 'ready', readyAt: '2026-10-01T17:06:00Z'),
       _item('a2', 'o1', 'sent', quantity: 2),
       // Stolik, w którym nic nie jest jeszcze gotowe: bez karty.
       _item('b1', 'o2', 'sent'),
-      _item('c1', 'o3', 'ready', readyAt: '2026-10-01T17:03:00Z', orders: delivery),
-      _item('c2', 'o3', 'sent', orders: delivery),
+      _item('c1', 'o3', 'ready', readyAt: '2026-10-01T17:03:00Z', orders: pickup),
+      _item('c2', 'o3', 'sent', orders: pickup),
+      // Dostawa nie trafia do Kompletowania (02.12.2026), nawet gdy coś jest gotowe.
+      _item('f1', 'o6', 'ready', readyAt: '2026-10-01T17:00:00Z', orders: delivery),
       // Spakowane na wynos czeka już w „Dostawach”.
       _item('d1', 'o4', 'ready', readyAt: '2026-10-01T17:01:00Z', orders: packed),
       // Napój bez kuchni: gotowy od wysłania.
@@ -61,7 +64,7 @@ void main() {
     expect(table.isTakeaway, isFalse);
 
     final takeaway = tickets.first;
-    expect(takeaway.takeawayLabel, 'Dostawa #7');
+    expect(takeaway.takeawayLabel, 'Na wynos #7');
     expect(takeaway.items.map((i) => i.id), ['c1', 'c2']);
     expect(takeaway.allReady, isFalse);
     expect(takeaway.readyIds, ['c1']);
