@@ -2398,7 +2398,13 @@ class CustomerLookup {
 
 /// Dostawca na zmianie w kolejce lokalu.
 class Courier {
-  const Courier({required this.memberId, required this.name, required this.busy, this.hasVehicle = true});
+  const Courier({
+    required this.memberId,
+    required this.name,
+    required this.busy,
+    this.hasVehicle = true,
+    this.onShift = true,
+  });
 
   final String memberId;
   final String name;
@@ -2408,15 +2414,24 @@ class Courier {
   /// ręcznie z panelu (0101, 02.12.2026: „dopóki nie masz wybranego auta, nie można brać kursów”).
   final bool hasVehicle;
 
+  /// Na zmianie. Dostawców dnia spoza zmiany lista pokazuje, ale nie da się ich wybrać (0103, 02.12.2026:
+  /// „przy edytowaniu pole do wybrania kierowcy jest puste” – były tylko osoby na zmianie).
+  final bool onShift;
+
+  /// Można mu dać kurs: na zmianie i z autem.
+  bool get selectable => onShift && hasVehicle;
+
   factory Courier.fromJson(Map<String, dynamic> json) => Courier(
     memberId: json['member_id'] as String,
     name: json['name'] as String,
     busy: json['busy'] == true,
     hasVehicle: json['has_vehicle'] != false,
+    onShift: json['on_shift'] != false,
   );
 
-  /// „Anna · wolny”, „Anna · w kursie”, „Anna · bez auta” (na liście wyboru dostawcy).
-  String get choiceLabel => '$name · ${!hasVehicle ? 'bez auta' : busy ? 'w kursie' : 'wolny'}';
+  /// „Anna · wolny”, „Anna · w kursie”, „Anna · bez auta”, „Anna · nie na zmianie” (lista wyboru dostawcy).
+  String get choiceLabel =>
+      '$name · ${!onShift ? 'nie na zmianie' : !hasVehicle ? 'bez auta' : busy ? 'w kursie' : 'wolny'}';
 }
 
 /// Bilecik na ekranie kuchni: pozycje jednego stolika wysłane za jednym razem.
@@ -2787,10 +2802,19 @@ class SettlementOrder {
   final String? vehicleName;
   final String? vehiclePlate;
 
-  /// Opłacone według systemu (24.11.2026, poprawka: wcześniej tylko karta online i opłacone z góry, więc dowiezione
-  /// zamówienie za gotówkę nigdy nie wchodziło do sumy). Gotówka i karta przy odbiorze są nieopłacone do chwili,
-  /// gdy dostawca dowiezie zamówienie i pobierze pieniądze.
-  bool get paid => paymentStatus == 'paid';
+  /// Opłacone z góry: karta online (zapłacona) albo opłacone wcześniej. Gotówka i karta pobrane przez dostawcę są
+  /// nieopłacone, z napisem, czy gotówką, czy kartą (02.12.2026, prośba użytkownika: „jako opłacone tylko opłacone
+  /// z góry, gotówka i karta jako nieopłacone; suma opłaconych tylko z góry”; od 24.11.2026 do 02.12.2026 opłacone
+  /// było wszystko z payment_status = paid, także gotówka po dowiezieniu).
+  bool get paid => (paymentChoice == 'card_online' && paymentStatus == 'paid') || paymentChoice == 'prepaid';
+
+  /// Nieopłacone z góry: „gotówka” albo „karta” (pobrane albo do pobrania przez dostawcę). Null: opłacone z góry.
+  String? get unpaidMethod => switch (paymentChoice) {
+    'cash' => 'gotówka',
+    'card_on_delivery' => 'karta',
+    'card_online' when !paid => 'karta online, niezapłacona',
+    _ => null,
+  };
 
   /// Jak gość płaci: „Gotówka u dostawcy”, „Karta u dostawcy”, „Karta online”, „Opłacone wcześniej”.
   String get paymentLabel => switch (paymentChoice) {

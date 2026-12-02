@@ -90,8 +90,8 @@ List<CourierRun> filterRuns(
 /// Management → Rozliczenia dostawców (20.11.2026, prośba użytkownika): wszystkie kursy dostawców z numerami
 /// zamówień, opłaceniem, adresami, dostawcą i autem, w układzie jak Pracownicy: po lewej panel z wyszukiwaniem
 /// i filtrami (dostawcy, opłacone / nieopłacone), po prawej tabela, na dole suma kursów opłaconych. Opłacone to
-/// zamówienia, które system ma jako opłacone (karta online, opłacone z góry i gotówka albo karta pobrana przy
-/// dowiezieniu); nieopłacone to te, za które dostawca dopiero ma pobrać pieniądze.
+/// zamówienia opłacone z góry (karta online, opłacone wcześniej); gotówka i karta u dostawcy są nieopłacone
+/// z napisem „gotówka” albo „karta”, a suma opłaconych liczy tylko opłacone z góry (02.12.2026).
 /// Uprawnienie „Podsumowanie dnia”.
 class SettlementsScreen extends ConsumerStatefulWidget {
   const SettlementsScreen({super.key});
@@ -364,14 +364,16 @@ class _RunRow extends StatelessWidget {
                       ),
                       const SizedBox(width: 7),
                       Text(
-                        o.paid ? 'Opłacone' : 'Nieopłacone',
+                        o.paid ? 'Opłacone' : 'Nieopłacone · ${o.unpaidMethod ?? '—'}',
                         style: text.bodyMedium?.copyWith(
                           color: o.paid ? _paidColor : _unpaidColor,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Flexible(child: one(o.paymentShort, style: muted)),
+                      if (o.paid) ...[
+                        const SizedBox(width: 6),
+                        Flexible(child: one(o.paymentShort, style: muted)),
+                      ],
                     ],
                   ),
                 ),
@@ -435,7 +437,7 @@ class _TotalsBar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                'Nieopłacone (do pobrania przez dostawców): ${Fmt.price(totals.unpaidGrosze)} · ${_runs(totals.unpaidRuns)}',
+                'Nieopłacone z góry (gotówka i karta u dostawców): ${Fmt.price(totals.unpaidGrosze)} · ${_runs(totals.unpaidRuns)}',
                 style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
               ),
             ],
@@ -444,7 +446,7 @@ class _TotalsBar extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text('Suma kursów opłaconych', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
+              Text('Suma kursów opłaconych z góry', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
               Text(
                 Fmt.price(totals.paidGrosze),
                 style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, color: _paidColor, fontFeatures: _tabular),

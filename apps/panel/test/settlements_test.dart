@@ -58,14 +58,17 @@ void main() {
       expect(runs.last.orders.single.number, 9);
     });
 
-    test('opłacone według systemu: z góry od razu, gotówka i karta przy odbiorze dopiero po dowiezieniu', () {
+    test('opłacone tylko z góry; gotówka i karta u dostawcy nieopłacone z napisem (02.12.2026)', () {
       expect(_order('a', 1, choice: 'card_online').paid, isTrue);
       expect(_order('a', 1, choice: 'prepaid').paid, isTrue);
       expect(_order('a', 1, choice: 'cash', delivered: false).paid, isFalse);
       expect(_order('a', 1, choice: 'card_on_delivery', delivered: false).paid, isFalse);
-      // Po dowiezieniu gotówka i karta przy odbiorze są opłacone (dostawca pobrał pieniądze).
-      expect(_order('a', 1, choice: 'cash').paid, isTrue);
-      expect(_order('a', 1, choice: 'card_on_delivery').paid, isTrue);
+      // Także po dowiezieniu gotówka i karta u dostawcy są nieopłacone z góry.
+      expect(_order('a', 1, choice: 'cash').paid, isFalse);
+      expect(_order('a', 1, choice: 'card_on_delivery').paid, isFalse);
+      expect(_order('a', 1, choice: 'cash').unpaidMethod, 'gotówka');
+      expect(_order('a', 1, choice: 'card_on_delivery').unpaidMethod, 'karta');
+      expect(_order('a', 1, choice: 'prepaid').unpaidMethod, isNull);
       expect(_order('a', 1, choice: 'cash').paymentLabel, 'Gotówka u dostawcy');
       expect(_order('a', 1, choice: 'card_on_delivery').paymentLabel, 'Karta u dostawcy');
       expect(_order('a', 1, choice: 'cash').paymentShort, 'Gotówka');
@@ -98,13 +101,17 @@ void main() {
       expect(totals.orders, 3);
     });
 
-    test('jedno dowiezione zamówienie za gotówkę to kurs opłacony i wchodzi do sumy', () {
-      final runs = CourierRun.group([_order('a', 1, choice: 'cash', total: 4500)]);
-      expect(runs.single.paid, isTrue);
+    test('dowiezione zamówienie za gotówkę nie wchodzi do sumy opłaconych (tylko opłacone z góry)', () {
+      final runs = CourierRun.group([
+        _order('a', 1, choice: 'cash', total: 4500),
+        _order('b', 2, choice: 'card_online', total: 3000),
+      ]);
+      final cash = runs.firstWhere((r) => r.orders.single.number == 1);
+      expect(cash.paid, isFalse);
       final totals = settlementTotals(runs);
-      expect(totals.paidGrosze, 4500);
+      expect(totals.paidGrosze, 3000);
       expect(totals.paidRuns, 1);
-      expect(totals.unpaidGrosze, 0);
+      expect(totals.unpaidGrosze, 4500);
     });
 
     test('okresy: dziś, 7 dni, ten i poprzedni miesiąc', () {
@@ -164,10 +171,10 @@ void main() {
     expect(find.text('Lipowa 11, Białystok'), findsOneWidget);
     expect(find.text('Fiat Punto · BI 12345'), findsOneWidget);
     expect(find.text('Skuter'), findsOneWidget);
-    expect(find.text('Nieopłacone'), findsOneWidget);
+    expect(find.text('Nieopłacone · gotówka'), findsOneWidget);
     expect(find.text('Opłacone'), findsNWidgets(2));
-    // Opłacone: prepaid (30 zł) nie liczy kursu z gotówką; kurs k1 jest nieopłacony (gotówka u dostawcy).
-    expect(find.text('Suma kursów opłaconych'), findsOneWidget);
+    // Opłacone z góry: prepaid (30 zł) nie liczy kursu z gotówką; kurs k1 jest nieopłacony (gotówka u dostawcy).
+    expect(find.text('Suma kursów opłaconych z góry'), findsOneWidget);
     expect(find.textContaining('30,00'), findsWidgets);
 
     // Filtr po dostawcy: sama Ola, jej kurs jest opłacony.

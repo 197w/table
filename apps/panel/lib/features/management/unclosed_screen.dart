@@ -11,7 +11,9 @@ import '../orders/settle_dialog.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
-enum _Filter { all, dineIn, takeaway }
+/// Filtr listy. „Na wynos” (odbiór) i „Dostawy” osobno od 02.12.2026 (prośba użytkownika: „oddziel Na wynos i Dostawy
+/// w Niezamknięte zamówienia”).
+enum _Filter { all, dineIn, pickup, delivery }
 
 /// Management → Niezamknięte zamówienia: otwarte rachunki na sali i niezakończone zamówienia na wynos (dostawy
 /// i odbiór) ze wszystkich dni, najstarsze pierwsze, w jednej liście. Te z poprzednich dni są osobno na górze, bo
@@ -38,6 +40,8 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
     String labelOf(PanelOrder o) => o.takeawayLabel ?? labels[o.tableId] ?? 'Bez stolika';
     final all = async.value ?? const <UnclosedOrder>[];
     final dineIn = all.where((o) => o.stage == null).length;
+    final pickup = all.where((o) => o.stage != null && o.order.kind == OrderKind.pickup).length;
+    final delivery = all.where((o) => o.stage != null && o.order.kind == OrderKind.delivery).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -49,7 +53,8 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
               options: [
                 (_Filter.all, 'Wszystkie (${all.length})'),
                 (_Filter.dineIn, 'Na sali ($dineIn)'),
-                (_Filter.takeaway, 'Na wynos (${all.length - dineIn})'),
+                (_Filter.pickup, 'Na wynos ($pickup)'),
+                (_Filter.delivery, 'Dostawy ($delivery)'),
               ],
               selected: _filter,
               onChanged: (f) => setState(() => _filter = f),
@@ -76,7 +81,8 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
                   if (switch (_filter) {
                     _Filter.all => true,
                     _Filter.dineIn => o.stage == null,
-                    _Filter.takeaway => o.stage != null,
+                    _Filter.pickup => o.stage != null && o.order.kind == OrderKind.pickup,
+                    _Filter.delivery => o.stage != null && o.order.kind == OrderKind.delivery,
                   })
                     o,
               ];
@@ -487,6 +493,9 @@ class _FinishDialogState extends State<_FinishDialog> {
               [
                 'Zamówienie zostanie oznaczone jako dostarczone i opłacone.',
                 if (e.stage == TakeawayStage.onTheWay) 'Dostawca jest w drodze: zamykasz je za niego.',
+                // Zamknięcie dostawy tutaj to też powrót kierowcy do lokalu (0103, 02.12.2026).
+                if (e.order.kind == OrderKind.delivery && e.courierName != null)
+                  '${e.courierName} będzie od razu w lokalu i wróci do kolejki dostawców.',
               ].join(' '),
             ),
             const SizedBox(height: 14),

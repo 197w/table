@@ -101,6 +101,20 @@ void main() {
     expect(editing.inNewColumn, isFalse);
   });
 
+  test('lista dostawców: wszyscy dostawcy dnia, wybrać można tylko na zmianie i z autem (0103)', () {
+    final onShift = Courier.fromJson({'member_id': 'm1', 'name': 'Wiktor', 'busy': true, 'has_vehicle': true, 'on_shift': true});
+    final offShift = Courier.fromJson({'member_id': 'm2', 'name': 'Tomasz', 'busy': false, 'has_vehicle': false, 'on_shift': false});
+    final noCar = Courier.fromJson({'member_id': 'm3', 'name': 'Ola', 'busy': false, 'has_vehicle': false, 'on_shift': true});
+    expect(onShift.choiceLabel, 'Wiktor · w kursie');
+    expect(onShift.selectable, isTrue);
+    expect(offShift.choiceLabel, 'Tomasz · nie na zmianie');
+    expect(offShift.selectable, isFalse);
+    expect(noCar.choiceLabel, 'Ola · bez auta');
+    expect(noCar.selectable, isFalse);
+    // Starsza baza bez on_shift: na zmianie.
+    expect(Courier.fromJson({'member_id': 'm4', 'name': 'X', 'busy': false}).onShift, isTrue);
+  });
+
   test('wyszukiwanie klienta: komentarze dla pracowników bez pustych', () {
     final lookup = CustomerLookup.fromJson({
       'orders': 1,

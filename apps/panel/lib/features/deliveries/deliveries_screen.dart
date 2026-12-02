@@ -126,52 +126,6 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
     );
   }
 
-  Future<void> _reject(String restaurantId, TakeawayOrder order) async {
-    final reason = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Odrzucić ${order.label}?'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                order.cash || order.cardOnDelivery
-                    ? 'Gość zobaczy w aplikacji, że zamówienie zostało odrzucone.'
-                    : 'Gość zapłacił kartą online. Zwrot zrobi operator płatności (w trybie testowym nic nie pobrano).',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reason,
-                maxLength: 200,
-                decoration: const InputDecoration(labelText: 'Powód dla gościa (opcjonalnie)', hintText: 'Na przykład: kuchnia już zamknięta'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Wróć')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Odrzuć'),
-          ),
-        ],
-      ),
-    );
-    final text = reason.text;
-    reason.dispose();
-    if (ok != true) return;
-    await _run(
-      restaurantId,
-      () => ref.read(repositoryProvider).rejectTakeaway(order.id, reason: text, memberId: _memberId),
-      '${order.label} odrzucone.',
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider);
@@ -213,7 +167,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                 onChanged: (t) => setState(() => _tab = t),
               ),
               const Spacer(),
-              if (!pickup && couriers.isNotEmpty) _CouriersStrip(couriers: couriers),
+              if (!pickup && couriers.any((c) => c.onShift)) _CouriersStrip(couriers: couriers),
             ],
           ),
         ),
@@ -257,10 +211,8 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                             if (o.courseId != null && m.courseId == o.courseId && m.id != o.id) m,
                         ],
                         busy: _busy || !canEdit,
-                        // W „Nowe” bez łączenia, wyboru kierowcy, „Gotowe” i „Odrzuć” po przyjęciu (02.12.2026).
-                        onMerge: !o.inNewColumn && o.canJoinCourse && joinable > 1
-                            ? () => _merge(rid, o, active, couriers)
-                            : null,
+                        // „Połącz z inną dostawą” tylko w edycji kursu (02.12.2026, prośba użytkownika).
+                        onMerge: o.editing && o.canJoinCourse && joinable > 1 ? () => _merge(rid, o, active, couriers) : null,
                         onReturned: () => _run(
                           rid,
                           () => ref.read(repositoryProvider).courierReturned(o.id, memberId: _memberId),
@@ -281,7 +233,6 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                           () => ref.read(repositoryProvider).acceptTakeaway(o.id, minutes, memberId: _memberId),
                           '${o.label} przyjęte: gotowe ok. ${_hm(DateTime.now().add(Duration(minutes: minutes)))}.',
                         ),
-                        onReject: () => _reject(rid, o),
                         onPrint: () => _printLabels(rid, o),
                         onReady: () => _run(rid, () => ref.read(repositoryProvider).takeawayReady(o.id), '${o.label} gotowe.'),
                         onHanded: () => _run(
@@ -386,7 +337,6 @@ class _OrderCard extends StatefulWidget {
     required this.mates,
     required this.busy,
     required this.onAccept,
-    required this.onReject,
     required this.onReady,
     required this.onHanded,
     required this.onAssign,
@@ -421,7 +371,6 @@ class _OrderCard extends StatefulWidget {
   final VoidCallback? onMerge;
   final VoidCallback onSplit;
   final ValueChanged<int> onAccept;
-  final VoidCallback onReject;
   final VoidCallback onReady;
   final VoidCallback onHanded;
   final ValueChanged<String?> onAssign;
@@ -648,22 +597,10 @@ class _OrderCardState extends State<_OrderCard> {
       case TakeawayStage.placed when o.scheduledFor != null:
         // Na godzinę: bez czasu przygotowania, kuchnia dostanie zamówienie z wyprzedzeniem z ustawień kuchni.
         return [
-          Row(
-            children: [
-              TextButton(
-                onPressed: busy ? null : widget.onReject,
-                style: TextButton.styleFrom(foregroundColor: AppColors.error),
-                child: const Text('Odrzuć'),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: compact),
-                  onPressed: busy ? null : () => widget.onAccept(_minutes),
-                  child: Text('Przyjmij na ${dayTimeLabel(o.scheduledFor!)}'),
-                ),
-              ),
-            ],
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: compact),
+            onPressed: busy ? null : () => widget.onAccept(_minutes),
+            child: Text('Przyjmij na ${dayTimeLabel(o.scheduledFor!)}'),
           ),
         ];
       case TakeawayStage.placed:
@@ -672,45 +609,31 @@ class _OrderCardState extends State<_OrderCard> {
           const SizedBox(height: 6),
           PrepTimePicker(minutes: _minutes, onChanged: (m) => setState(() => _minutes = m)),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              TextButton(
-                onPressed: busy ? null : widget.onReject,
-                style: TextButton.styleFrom(foregroundColor: AppColors.error),
-                child: const Text('Odrzuć'),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: compact),
-                  onPressed: busy ? null : () => widget.onAccept(_minutes),
-                  child: Text('Przyjmij · $_minutes min'),
-                ),
-              ),
-            ],
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: compact),
+            onPressed: busy ? null : () => widget.onAccept(_minutes),
+            child: Text('Przyjmij · $_minutes min'),
           ),
         ];
       // W „Nowe” (kuchnia jeszcze robi) bez „Odrzuć” i „Gotowe” (02.12.2026, prośba użytkownika).
       case TakeawayStage.accepted when o.inNewColumn:
         return const [];
       case TakeawayStage.accepted:
+        // Dostawa bez kierowcy nie może być gotowa (02.12.2026, prośba użytkownika; baza też pilnuje, 0103).
+        final noCourier = o.kind == OrderKind.delivery && o.courierId == null;
         return [
-          Row(
-            children: [
-              TextButton(
-                onPressed: busy ? null : widget.onReject,
-                style: TextButton.styleFrom(foregroundColor: AppColors.error),
-                child: const Text('Odrzuć'),
+          if (noCourier)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Najpierw wybierz kierowcę.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: _cashColor, fontWeight: FontWeight.w600),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: compact),
-                  onPressed: busy ? null : widget.onReady,
-                  child: const Text('Gotowe'),
-                ),
-              ),
-            ],
+            ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: compact),
+            onPressed: busy || noCourier ? null : widget.onReady,
+            child: const Text('Gotowe'),
           ),
         ];
       case TakeawayStage.ready when o.kind == OrderKind.pickup:
@@ -858,7 +781,7 @@ class _MergeDialogState extends State<_MergeDialog> {
                   child: Text(current == null ? 'Pierwszy wolny z kolejki' : 'Bez zmiany ($current)'),
                 ),
                 for (final c in widget.couriers)
-                  DropdownMenuItem(value: c.memberId, enabled: c.hasVehicle, child: Text(c.choiceLabel)),
+                  DropdownMenuItem(value: c.memberId, enabled: c.selectable, child: Text(c.choiceLabel)),
               ],
               onChanged: (v) => setState(() => _courier = v),
             ),
@@ -919,8 +842,19 @@ class _CourierRow extends StatelessWidget {
       itemBuilder: (_) => [
         if (order.courierId != null) const PopupMenuItem(value: '', child: Text('Oddaj kolejce (następny wolny)')),
         for (final c in couriers)
-          if (c.memberId != order.courierId)
-            PopupMenuItem(value: c.memberId, enabled: c.hasVehicle, child: Text(c.choiceLabel)),
+          PopupMenuItem(
+            value: c.memberId,
+            enabled: c.selectable && c.memberId != order.courierId,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: c.memberId == order.courierId ? Glyph(AppIcons.check, size: 16, color: AppColors.accent) : null,
+                ),
+                Text(c.memberId == order.courierId ? '${c.name} · obecny' : c.choiceLabel),
+              ],
+            ),
+          ),
       ],
       child: label,
     );
@@ -969,7 +903,8 @@ class _CouriersStrip extends ConsumerWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        for (final c in couriers)
+        // Pasek „na zmianie”: dostawców dnia spoza zmiany nie pokazuje (są tylko na liście wyboru, 0103).
+        for (final c in couriers.where((c) => c.onShift))
           PopupMenuButton<String>(
             tooltip: vehicles.isEmpty ? c.name : 'Auto dla ${c.name} na dziś',
             enabled: vehicles.isNotEmpty,
