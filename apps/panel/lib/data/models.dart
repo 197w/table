@@ -2130,6 +2130,28 @@ class TakeawayOrder {
 
   List<OrderItem> get active => items.where((i) => i.status != OrderItemStatus.cancelled).toList();
 
+  /// Od kiedy zamówienie jest na kuchni: najwcześniejsze wysłanie pozycji. Null: jeszcze nie poszło na kuchnię.
+  DateTime? get kitchenSince {
+    final sent = [for (final i in active) ?i.sentAt];
+    return sent.isEmpty ? null : sent.reduce((a, b) => a.isBefore(b) ? a : b);
+  }
+
+  /// Kuchnia zbiła wszystko: żadna pozycja nie czeka na wysłanie ani na kuchni.
+  bool get kitchenDone =>
+      active.isNotEmpty && active.every((i) => i.status == OrderItemStatus.ready || i.status == OrderItemStatus.served);
+
+  /// Kiedy kuchnia zbiła ostatnie danie (napoje bez kuchni są gotowe od wysłania). Null: kuchnia jeszcze robi.
+  DateTime? get kitchenDoneAt {
+    if (!kitchenDone) return null;
+    final done = [for (final i in active) ?(i.readyAt ?? i.sentAt)];
+    return done.isEmpty ? null : done.reduce((a, b) => a.isAfter(b) ? a : b);
+  }
+
+  /// Kolumna w Dostawach (02.12.2026, prośba użytkownika): „Nowe” to do przyjęcia i przyjęte, które kuchnia
+  /// jeszcze robi, „W przygotowaniu” to przyjęte, które kuchnia już zbiła (pakowanie), dalej gotowe i w drodze.
+  bool get inNewColumn => stage == TakeawayStage.placed || (stage == TakeawayStage.accepted && !kitchenDone);
+  bool get inPreparingColumn => stage == TakeawayStage.accepted && kitchenDone;
+
   int get totalGrosze => feeGrosze + active.fold(0, (sum, i) => sum + i.totalGrosze);
 
   factory TakeawayOrder.fromJson(Map<String, dynamic> json) => TakeawayOrder(
@@ -2327,24 +2349,43 @@ class CustomerLookup {
 
 /// Dostawca na zmianie w kolejce lokalu.
 class Courier {
-  const Courier({required this.memberId, required this.name, required this.busy});
+  const Courier({required this.memberId, required this.name, required this.busy, this.hasVehicle = true});
 
   final String memberId;
   final String name;
   final bool busy;
 
-  factory Courier.fromJson(Map<String, dynamic> json) =>
-      Courier(memberId: json['member_id'] as String, name: json['name'] as String, busy: json['busy'] == true);
+  /// Ma auto na tej zmianie (zrobił kontrolę auta) albo lokal nie ma floty. Bez auta nie dostaje kursów, także
+  /// ręcznie z panelu (0101, 02.12.2026: „dopóki nie masz wybranego auta, nie można brać kursów”).
+  final bool hasVehicle;
+
+  factory Courier.fromJson(Map<String, dynamic> json) => Courier(
+    memberId: json['member_id'] as String,
+    name: json['name'] as String,
+    busy: json['busy'] == true,
+    hasVehicle: json['has_vehicle'] != false,
+  );
+
+  /// „Anna · wolny”, „Anna · w kursie”, „Anna · bez auta” (na liście wyboru dostawcy).
+  String get choiceLabel => '$name · ${!hasVehicle ? 'bez auta' : busy ? 'w kursie' : 'wolny'}';
 }
 
 /// Bilecik na ekranie kuchni: pozycje jednego stolika wysłane za jednym razem.
-/// Napis o płatności zamówienia na wynos dla obsługi w lokalu (Kuchnia, Kompletowanie): gotówka i karta przy odbiorze to
+/// Napis o płatności zamówienia na wynos dla obsługi w lokalu (Kompletowanie; kuchnia go nie pokazuje od 02.12.2026):
+/// gotówka i karta przy odbiorze to
 /// zamówienie nieopłacone („NIEOPŁACONE · gotówka u dostawcy”), a [choice] to `payment_choice` z bazy. Null: opłacone
 /// z góry albo rachunek na sali.
 String? takeawayPayNotice(OrderKind kind, Object? choice) {
   if (kind == OrderKind.dineIn || (choice != 'cash' && choice != 'card_on_delivery')) return null;
   final at = kind == OrderKind.delivery ? 'u dostawcy' : 'przy odbiorze';
   return 'NIEOPŁACONE · ${choice == 'cash' ? 'gotówka' : 'karta'} $at';
+}
+
+/// Klucz numeru telefonu jak `private.phone_key` w bazie: ostatnie 9 cyfr. Null: brak numeru albo za krótki.
+String? phoneKey(String? phone) {
+  final digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
+  if (digits.length < 7) return null;
+  return digits.length > 9 ? digits.substring(digits.length - 9) : digits;
 }
 
 class KitchenTicket {
@@ -2354,12 +2395,12 @@ class KitchenTicket {
     required this.items,
     this.tableId,
     this.waiter,
-    this.payNotice,
     this.takeawayLabel,
     this.address,
     this.customer,
     this.note,
     this.hasStaffNote = false,
+    this.duplicateOf = const [],
     this.scheduledFor,
   });
 
@@ -2380,8 +2421,9 @@ class KitchenTicket {
   /// informacją, że taki komentarz istnieje”).
   final bool hasStaffNote;
 
-  /// „NIEOPŁACONE · gotówka u dostawcy” przy gotówce i karcie przy odbiorze (zamówienie na wynos).
-  final String? payNotice;
+  /// Numery wcześniejszych dzisiejszych zamówień na ten sam telefon: kuchnia widzi „DUPLIKAT” na czerwono
+  /// (02.12.2026, prośba użytkownika). Pusta lista: pierwsze zamówienie z tego numeru dziś albo rachunek na sali.
+  final List<int> duplicateOf;
 
   /// „Dostawa #12” albo „Na wynos #12” zamiast stolika.
   final String? takeawayLabel;
@@ -2403,7 +2445,21 @@ class KitchenTicket {
   /// Wiersze pozycji z bazy (razem z `orders(table_id)` i `menu_items(show_in_kitchen)`)
   /// pogrupowane w bileciki, najstarsze pierwsze. Bileciki, w których kuchnia zbiła już
   /// wszystko, znikają. Pozycje ukryte przed kuchnią (np. napoje) się nie pokazują.
-  static List<KitchenTicket> fromRows(List<Map<String, dynamic>> rows) {
+  static List<KitchenTicket> fromRows(List<Map<String, dynamic>> rows, {List<Map<String, dynamic>> today = const []}) {
+    // Dzisiejsze zamówienia na wynos (id, number, customer_phone, opened_at): wcześniejsze na ten sam numer.
+    final todayById = {for (final o in today) o['id'] as String: o};
+    List<int> duplicatesOf(String orderId) {
+      final me = todayById[orderId];
+      final key = phoneKey(me?['customer_phone'] as String?);
+      if (me == null || key == null) return const [];
+      final at = _toDate(me['opened_at']);
+      return [
+        for (final o in today)
+          if (o['id'] != orderId && phoneKey(o['customer_phone'] as String?) == key && _toDate(o['opened_at']).isBefore(at))
+            (o['number'] as num?)?.toInt() ?? 0,
+      ]..sort();
+    }
+
     final groups = <String, List<Map<String, dynamic>>>{};
     for (final row in rows) {
       final sent = row['sent_at'] as String?;
@@ -2421,10 +2477,6 @@ class KitchenTicket {
           takeawayLabel: switch (list.first['orders'] as Map<String, dynamic>?) {
             final o? when o['kind'] != null && o['kind'] != 'dine_in' =>
               '${OrderKind.from(o['kind']).label} #${o['number'] ?? '?'}',
-            _ => null,
-          },
-          payNotice: switch (list.first['orders'] as Map<String, dynamic>?) {
-            final o? => takeawayPayNotice(OrderKind.from(o['kind']), o['payment_choice']),
             _ => null,
           },
           address: switch (list.first['orders'] as Map<String, dynamic>?) {
@@ -2445,6 +2497,7 @@ class KitchenTicket {
               (o['staff_note'] as String?)?.trim().isNotEmpty ?? false,
             _ => false,
           },
+          duplicateOf: duplicatesOf(list.first['order_id'] as String),
           sentAt: _toDate(list.first['sent_at']),
           scheduledFor: _toDateOrNull((list.first['orders'] as Map<String, dynamic>?)?['scheduled_for']),
           waiter: {

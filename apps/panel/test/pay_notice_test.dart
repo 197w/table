@@ -14,7 +14,7 @@ void main() {
     expect(takeawayPayNotice(OrderKind.delivery, null), isNull);
   });
 
-  test('bilecik kuchni i karta Kompletowania niosą napis o płatności zamówienia na wynos', () {
+  test('karta Kompletowania niesie napis o płatności zamówienia na wynos (kuchnia nie od 02.12.2026)', () {
     Map<String, dynamic> row(String status, Map<String, dynamic> order) => {
       'id': 'i1',
       'order_id': 'o1',
@@ -29,9 +29,6 @@ void main() {
     };
     final delivery = {'kind': 'delivery', 'number': 7, 'fulfillment': 'accepted', 'payment_choice': 'cash'};
 
-    final kitchen = KitchenTicket.fromRows([row('sent', delivery)]);
-    expect(kitchen.single.payNotice, 'NIEOPŁACONE · gotówka u dostawcy');
-
     // Dostawy nie ma w Kompletowaniu (02.12.2026), więc napis sprawdzany na odbiorze osobistym.
     expect(ServingTicket.fromRows([row('ready', delivery)]), isEmpty);
     final pickup = {...delivery, 'kind': 'pickup'};
@@ -40,7 +37,5 @@ void main() {
 
     final paid = ServingTicket.fromRows([row('ready', {...pickup, 'payment_choice': 'card_online'})]);
     expect(paid.single.payNotice, isNull);
-    final table = KitchenTicket.fromRows([row('sent', {'kind': 'dine_in', 'table_id': 't1'})]);
-    expect(table.single.payNotice, isNull);
   });
 }

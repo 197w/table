@@ -1427,13 +1427,18 @@ class _AddItemDialogState extends State<_AddItemDialog> {
                         isDense: true,
                         counterText: '',
                       ),
-                      onSubmitted: (_) => _addCustom(ChangeKind.doubled),
+                      onSubmitted: (_) => _addCustom(ChangeKind.normal),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  OutlinedButton(onPressed: () => _addCustom(ChangeKind.doubled), child: const Text('Podwójnie')),
-                  const SizedBox(width: 6),
-                  OutlinedButton(onPressed: () => _addCustom(ChangeKind.tripled), child: const Text('Potrójnie')),
+                  // Inny składnik: normalnie, podwójnie albo potrójnie (02.12.2026).
+                  for (final (i, kind) in ChangeKind.customChoices.indexed) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    OutlinedButton(
+                      onPressed: () => _addCustom(kind),
+                      child: Text(kind.label[0].toUpperCase() + kind.label.substring(1)),
+                    ),
+                  ],
                 ],
               ),
               if (_custom.isNotEmpty) ...[

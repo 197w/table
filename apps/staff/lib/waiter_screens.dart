@@ -1569,30 +1569,29 @@ class _OptionsSheetState extends State<_OptionsSheet> {
                   ],
                 ),
               ),
+            TextField(
+              controller: _customName,
+              maxLength: 40,
+              decoration: InputDecoration(
+                hintText: item.ingredients.isEmpty ? 'Składnik, np. cebula' : 'Inny składnik',
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 6),
+            // Inny składnik: normalnie, podwójnie albo potrójnie (02.12.2026); pod polem, bo trzy przyciski obok
+            // nazwy nie mieszczą się na telefonie.
             Row(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _customName,
-                    maxLength: 40,
-                    decoration: InputDecoration(
-                      hintText: item.ingredients.isEmpty ? 'Składnik, np. cebula' : 'Inny składnik',
-                      counterText: '',
+                for (final (i, kind) in ChangeKind.customChoices.indexed) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _addCustom(kind),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), padding: EdgeInsets.zero),
+                      child: Text(kind.label[0].toUpperCase() + kind.label.substring(1)),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: () => _addCustom(ChangeKind.doubled),
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: const Text('Podwójnie'),
-                ),
-                const SizedBox(width: 6),
-                OutlinedButton(
-                  onPressed: () => _addCustom(ChangeKind.tripled),
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: const Text('Potrójnie'),
-                ),
+                ],
               ],
             ),
             if (_custom.isNotEmpty)

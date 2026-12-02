@@ -889,13 +889,23 @@ class PanelRepository {
     return _guard(() async {
       final rows = await _db
           .from('order_items')
-          .select('*, menu_items(show_in_kitchen), member:staff_members(name), orders!inner(table_id, status, kind, number, delivery_address, customer_name, customer_company, delivery_note, staff_note, scheduled_for, payment_choice, opener:staff_members!opened_by_member(name))')
+          .select('*, menu_items(show_in_kitchen), member:staff_members(name), orders!inner(table_id, status, kind, number, delivery_address, customer_name, customer_company, delivery_note, staff_note, scheduled_for, opener:staff_members!opened_by_member(name))')
           .eq('restaurant_id', restaurantId)
           .inFilter('status', ['sent', 'ready', 'cancelled'])
           .eq('orders.status', 'open')
           .gte('sent_at', DateTime.now().subtract(const Duration(hours: 12)).toUtc().toIso8601String())
           .order('sent_at');
-      return KitchenTicket.fromRows(rows);
+      // Dzisiejsze zamówienia na wynos z telefonem: kuchnia oznacza duplikaty (ten sam numer tego samego dnia).
+      final now = DateTime.now();
+      final today = await _db
+          .from('orders')
+          .select('id, number, customer_phone, opened_at')
+          .eq('restaurant_id', restaurantId)
+          .neq('kind', 'dine_in')
+          .not('customer_phone', 'is', null)
+          .not('fulfillment', 'in', '(draft,awaiting_payment,rejected,cancelled)')
+          .gte('opened_at', DateTime(now.year, now.month, now.day).toUtc().toIso8601String());
+      return KitchenTicket.fromRows(rows, today: today);
     });
   }
 

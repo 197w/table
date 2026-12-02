@@ -252,6 +252,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                       course: course,
                       mates: mates,
                       busy: _busy,
+                      needsVehicle: ref.watch(vehicleStatusProvider(widget.job.memberId)).value?.needsStart ?? false,
                       restaurantName: board.restaurantName,
                       onNavigate: () => _route([course]),
                       onCall: () => _open(course.phoneUri, 'Nie udało się zadzwonić. Numer: ${course.customerPhone}'),
@@ -465,9 +466,14 @@ class _CourseCard extends StatelessWidget {
     required this.onPickUp,
     required this.onDelivered,
     required this.onHandOver,
+    this.needsVehicle = false,
   });
 
   final Course course;
+
+  /// Lokal z flotą, a dostawca nie zrobił jeszcze kontroli auta: kursu nie odbierze (02.12.2026, prośba
+  /// użytkownika: „dopóki nie masz wybranego auta, nie można brać kursów”; baza też blokuje, 0101).
+  final bool needsVehicle;
 
   /// Inne dostawy z tego samego kursu (połączone w panelu).
   final List<Course> mates;
@@ -633,9 +639,17 @@ class _CourseCard extends StatelessWidget {
                     style: text.bodySmall?.copyWith(color: AppColors.textMuted),
                   ),
                 ),
+              if (needsVehicle)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Najpierw wybierz auto: zrób kontrolę auta na górze ekranu.',
+                    style: text.bodySmall?.copyWith(color: StaffColors.pending, fontWeight: FontWeight.w600),
+                  ),
+                ),
               FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-                onPressed: busy ? null : onPickUp,
+                onPressed: busy || needsVehicle ? null : onPickUp,
                 icon: const Glyph(AppIcons.shoppingBag, size: 20),
                 label: Text(
                   mates.any((m) => m.stage != CourseStage.onTheWay)

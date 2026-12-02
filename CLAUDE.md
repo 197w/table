@@ -158,7 +158,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0100, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0101, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -564,8 +564,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   i dostawcę (`UnclosedOrder.paymentNotice`). Nieopłacone: gotówka albo karta przy odbiorze (`payOnDelivery`);
   tak samo pisze etykieta (`{platnosc}`: „NIEOPŁACONE · Gotówka: 86,00 zł”), karta w Dostawach
   (`TakeawayOrder.paymentNotice`), powiadomienie o nowym zamówieniu, formularz zamówienia z panelu oraz bilecik
-  w Kuchni i karta w Kompletowaniu (żółty pasek „NIEOPŁACONE · gotówka u dostawcy”, `takeawayPayNotice`,
-  `payment_choice` w zapytaniach o bilety).
+  karta w Kompletowaniu (żółty pasek „NIEOPŁACONE · gotówka u dostawcy”, `takeawayPayNotice`, `payment_choice`
+  w zapytaniu). Bilecik Kuchni od 02.12.2026 bez stanu opłacenia (prośba: „usuń stan opłacenia zamówienia w kuchni”),
+  za to z czerwonym paskiem „DUPLIKAT · ten sam telefon co #12”, gdy dziś było już zamówienie na wynos na ten sam
+  numer (ostatnie 9 cyfr jak `private.phone_key`, `phoneKey`; `KitchenTicket.duplicateOf`, osobne zapytanie
+  o dzisiejsze zamówienia bez szkiców, czekających na płatność, odrzuconych i odwołanych; oznaczone są drugie
+  i dalsze, pierwsze nie).
   Rozliczenia dostawców (`/rozliczenia-dostawcow`, 0090, `settlements_screen.dart`, uprawnienie `day_close` jak
   Podsumowanie dnia; 20.11.2026, prośba użytkownika): wszystkie kursy dostawców (`panel_courier_settlements(lokal, od,
   do)`: dostawy gotowe, w drodze i dowiezione w dniach lokalu z godziną zamknięcia dnia) w układzie jak Pracownicy: po
@@ -662,7 +666,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `staff_vehicle_check`; przebieg nie mniejszy niż ostatni, wymagany dla auta i skutera; od 25.11.2026 telefon
   pokazuje to od razu pod polem „Mniej niż ostatnio (130 km)”). Kontrolę robi tylko dostawca danego dnia (0098, niżej
   przy Grafiku). Bez kontroli początku
-  kolejka nie daje mu kursów (`private.vehicle_ready` w `private.courier_queue`). Zdjęcia: image_picker 1280 px,
+  kolejka nie daje mu kursów (`private.vehicle_ready` w `private.courier_queue`). Od 0101 (02.12.2026, prośba: „dopóki
+  nie masz wybranego auta, nie można brać kursów”) bez auta nie dostaje kursu też ręcznie: przypisanie
+  (`panel_takeaway_assign`) i łączenie w kurs (`panel_takeaway_merge`) z panelu, oddanie od innego dostawcy
+  (`staff_delivery_handover`, automatycznie tylko do dostawcy z autem), a odebrać kursu nie może
+  (`staff_delivery_pickup`; w telefonie „Odebrałem” wyłączone z „Najpierw wybierz auto”). `panel_couriers` zwraca
+  `has_vehicle`: w Dostawach dostawca bez auta jest na czerwono „bez auta” i nie da się go wybrać. Zdjęcia: image_picker 1280 px,
   jakość 72, prywatny zasobnik `vehicle-photos` (`{lokal}/{auto}/{dzień}/...jpg`, `private.can_use_vehicle_photos`).
   Telefon: `vehicle_check.dart` (`VehicleCheckScreen`), otwiera się po zeskanowaniu kodu i przy „Zakończ zmianę”,
   karta przypomnienia w Dostawach. Panel: w tabeli pojazdów aparat w kolorze aplikacji (przy otwartym oknie
@@ -944,7 +953,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (do zamówienia oraz tylko dla pracowników, `staff_note`) są opcjonalne. Kuchnia nie widzi treści komentarza dla
   pracowników, tylko „Jest komentarz dla pracowników” (`KitchenTicket.hasStaffNote`, 02.12.2026, prośba: „komentarz
   od pracowników nie może wyświetlać się na kuchni, zastąp to informacją, że taki komentarz istnieje”). Po telefonie widać liczbę i kwotę wcześniejszych
-  zamówień i „Uzupełnij dane” z ostatniego (`panel_customer_lookup`, ostatnie 9 cyfr `private.phone_key`).
+  zamówień (`panel_customer_lookup`, ostatnie 9 cyfr `private.phone_key`); od 02.12.2026 dane znanego klienta
+  uzupełniają się same po wpisaniu numeru (prośba: „automatycznie ma uzupełniać dane po wpisaniu numeru telefonu,
+  uzupełnione dane mają obramówkę w kolorze firmy”): tylko puste pola (miasto nadpisuje), z obramówką w kolorze
+  akcentu, dopóki ktoś ich nie zmieni, i napisem „Dane uzupełnione z ostatniego zamówienia”; inny numer cofa pola
+  uzupełnione dla poprzedniego, a nieruszane. Przy edycji zamówienia nic się samo nie dopisuje, dopóki numer się
+  nie zmieni („Uzupełnij dane” robi to ręcznie).
   Zamówienie powstaje jako szkic (`fulfillment = 'draft'`, `panel_takeaway_create`, sekcja „Na wynos · do przyjęcia”
   na liście stolików), dania dokłada się z menu, „Przyjmij” z czasem przygotowania (`PrepTimePicker`,
   `shared/prep_time.dart`, też w Dostawach: 30, 45, 60 min albo „Inny” z oknem na własny czas 5–240 min; od 02.12.2026
@@ -962,8 +976,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   dopóki zamówienie nie weszło do kuchni.
   Przy daniu (przycisk ołówka na kafelku albo okno wariantów) zmiana składników: od 02.12.2026 „Normalnie / Podwójnie /
   Potrójnie” (prośba: „Bez i Więcej przy zamawianiu zastąp Normalnie, Podwójnie, Potrójnie”; wcześniej „Bez / Normalnie /
-  Więcej”) dla składników receptury, a dowolny inny składnik „Podwójnie” albo „Potrójnie” (`order_items.changes`,
-  `kind` `double`/`triple`, `p_changes` w `panel_add_order_item`; wspólne `ChangeKind` w `table_core`). Dawne `without`
+  Więcej”) dla składników receptury, a dowolny inny składnik „Normalnie”, „Podwójnie” albo „Potrójnie” (od 0101 też
+  `normal`, prośba: „jak chcesz dodać składnik, niech też będzie Normalnie”; `ChangeKind.customChoices`;
+  `order_items.changes`, `kind` `normal`/`double`/`triple`, `p_changes` w `panel_add_order_item`; wspólne `ChangeKind` w `table_core`). Dawne `without`
   i `extra` zostają w starych zamówieniach i baza je dalej przyjmuje (0100, `private.item_changes`), bo starsza wersja
   aplikacji na telefonie może je wysłać. Kuchnia i etykiety pokazują „PODWÓJNIE …”, „POTRÓJNIE …” (dawne „BEZ …”,
   „WIĘCEJ …”), magazyn zdejmuje składnik 2 albo 3 razy (bez: 0, więcej: 2; `private.order_item_inventory`). To samo
@@ -1052,7 +1067,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `fulfillment`: awaiting_payment → placed → accepted → ready → on_the_way → delivered (albo rejected/cancelled),
   numer dnia `number`. Panel „Dostawy” (`/dostawy`, uprawnienie `orders`, dźwięk i powiadomienie przy nowym):
   przyjęcie z czasem (`panel_takeaway_accept`, pozycje idą na kuchnię), gotowe, wydanie odbioru, odrzucenie, ręczna
-  zmiana dostawcy (`panel_takeaway_assign`, `panel_couriers`). Gość śledzi zamówienie na żywo („Moje” → „Zamówienia”).
+  zmiana dostawcy (`panel_takeaway_assign`, `panel_couriers`). Kolumny od 02.12.2026 (prośba: „zamówienie, które wisi
+  jeszcze na kuchni, ma być w Nowe”, „w Nowe czas z kuchni, w W przygotowaniu czas od zbicia”): „Nowe” to do
+  przyjęcia i przyjęte, które kuchnia jeszcze robi (`TakeawayOrder.inNewColumn`, z czasem „Na kuchni 5 min” od
+  pierwszego wysłania), „W przygotowaniu” to przyjęte, które kuchnia zbiła (`inPreparingColumn`, „Zbite na kuchni
+  1 min temu” od ostatniego `ready_at`), dalej gotowe i w drodze; kolory według progów kuchni (`kitchenClock`),
+  odświeżanie co 30 s. Gość śledzi zamówienie na żywo („Moje” → „Zamówienia”).
   Od paczki 3 „Dostawy” pokazują tylko dostawy, a odbiór osobisty ma zakładkę „Odbiór” w grupie Zamówienia (ten sam
   `DeliveriesScreen(kind: OrderKind.pickup)`: telefon, imię, godzina złożenia albo na którą, dania, kwota, opłacone;
   „Pokaż” w powiadomieniu otwiera właściwą zakładkę).

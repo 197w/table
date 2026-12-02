@@ -989,24 +989,21 @@ class _Ticket extends StatelessWidget {
                 ],
               ),
             ),
-          // Gotówka albo karta przy odbiorze: zamówienie nieopłacone, z formą płatności.
-          if (ticket.payNotice != null)
+          // Stan opłacenia zamówienia nie jest dla kuchni (02.12.2026, prośba użytkownika: „usuń stan opłacenia
+          // zamówienia w kuchni”). Zamiast tego duplikat: dziś było już zamówienie na ten sam telefon.
+          if (ticket.duplicateOf.isNotEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(16, 8, 20, 8),
-              color: const Color(0xFFD99A15).withValues(alpha: 0.16),
+              color: _late.withValues(alpha: 0.18),
               child: Row(
                 children: [
-                  const Glyph(AppIcons.money, size: 20, color: Color(0xFFD99A15)),
+                  const Glyph(AppIcons.warning, size: 20, color: _late),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      ticket.payNotice!,
-                      style: text.titleSmall?.copyWith(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFFD99A15),
-                      ),
+                      'DUPLIKAT · ten sam telefon co ${ticket.duplicateOf.map((n) => '#$n').join(', ')}',
+                      style: text.titleSmall?.copyWith(fontSize: 17, fontWeight: FontWeight.w700, color: _late),
                     ),
                   ),
                 ],

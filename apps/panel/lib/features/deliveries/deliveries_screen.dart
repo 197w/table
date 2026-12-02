@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
@@ -50,6 +52,23 @@ class DeliveriesScreen extends ConsumerStatefulWidget {
 class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
   int _tab = 0;
   bool _busy = false;
+
+  /// Odświeża czasy kuchni na kartach co pół minuty.
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
 
   String? get _memberId => ref.read(panelMemberProvider)?.dbMemberId;
 
@@ -217,6 +236,8 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                 );
               }
               final joinable = active.where((o) => o.canJoinCourse).length;
+              final kitchen = ref.watch(kitchenConfigProvider(rid)).value ?? const KitchenConfig();
+              final now = DateTime.now();
               Widget column(String title, Color color, List<TakeawayOrder> list) => Expanded(
                 child: _Column(
                   title: title,
@@ -226,6 +247,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                     for (final o in list)
                       _OrderCard(
                         order: o,
+                        clock: kitchenClock(o, kitchen, now),
                         risk: risks[o.id],
                         couriers: couriers,
                         mates: [
@@ -266,9 +288,9 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    column('Nowe', _cashColor, active.where((o) => o.stage == TakeawayStage.placed).toList()),
+                    column('Nowe', _cashColor, active.where((o) => o.inNewColumn).toList()),
                     const SizedBox(width: 16),
-                    column('W przygotowaniu', AppColors.textMuted, active.where((o) => o.stage == TakeawayStage.accepted).toList()),
+                    column('W przygotowaniu', AppColors.textMuted, active.where((o) => o.inPreparingColumn).toList()),
                     const SizedBox(width: 16),
                     column(
                       pickup ? 'Do odbioru' : 'Gotowe i w drodze',
@@ -337,6 +359,7 @@ class _Column extends StatelessWidget {
 class _OrderCard extends StatefulWidget {
   const _OrderCard({
     required this.order,
+    required this.clock,
     required this.risk,
     required this.couriers,
     required this.mates,
@@ -352,6 +375,9 @@ class _OrderCard extends StatefulWidget {
   });
 
   final TakeawayOrder order;
+
+  /// Czas z kuchni: w „Nowe” od wysłania na kuchnię, w „W przygotowaniu” od zbicia.
+  final KitchenClock? clock;
 
   /// Ocena ryzyka (tylko zamówienia z aplikacji).
   final OrderRisk? risk;
@@ -425,6 +451,20 @@ class _OrderCardState extends State<_OrderCard> {
                 ),
               ],
             ),
+            if (widget.clock case final clock?)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  children: [
+                    Glyph(clock.done ? AppIcons.checkCircle : AppIcons.cookingPot, size: 16, color: clock.color),
+                    const SizedBox(width: 6),
+                    Text(
+                      clock.text,
+                      style: text.titleSmall?.copyWith(color: clock.color, fontFeatures: _tabular),
+                    ),
+                  ],
+                ),
+              ),
             if (o.waitingForKitchen())
               Text(
                 'Do kuchni o ${_hm(o.kitchenAt!)}${delivery ? ', wtedy też dostawca' : ''}.',
@@ -734,7 +774,7 @@ class _MergeDialogState extends State<_MergeDialog> {
                   child: Text(current == null ? 'Pierwszy wolny z kolejki' : 'Bez zmiany ($current)'),
                 ),
                 for (final c in widget.couriers)
-                  DropdownMenuItem(value: c.memberId, child: Text('${c.name}${c.busy ? ' · w kursie' : ' · wolny'}')),
+                  DropdownMenuItem(value: c.memberId, enabled: c.hasVehicle, child: Text(c.choiceLabel)),
               ],
               onChanged: (v) => setState(() => _courier = v),
             ),
@@ -796,7 +836,7 @@ class _CourierRow extends StatelessWidget {
         if (order.courierId != null) const PopupMenuItem(value: '', child: Text('Oddaj kolejce (następny wolny)')),
         for (final c in couriers)
           if (c.memberId != order.courierId)
-            PopupMenuItem(value: c.memberId, child: Text('${c.name}${c.busy ? ' · w kursie' : ' · wolny'}')),
+            PopupMenuItem(value: c.memberId, enabled: c.hasVehicle, child: Text(c.choiceLabel)),
       ],
       child: label,
     );
@@ -868,12 +908,17 @@ class _CouriersStrip extends ConsumerWidget {
                     width: 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: c.busy ? _deliveryColor : AppColors.accent,
+                      color: !c.hasVehicle ? AppColors.error : c.busy ? _deliveryColor : AppColors.accent,
                       shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: 6),
                   Text(c.name, style: text.labelLarge),
+                  // Bez kontroli auta na tej zmianie: nie dostaje kursów (0101).
+                  if (!c.hasVehicle) ...[
+                    const SizedBox(width: 6),
+                    Text('bez auta', style: text.labelMedium?.copyWith(color: AppColors.error)),
+                  ],
                   if (vehicles.isNotEmpty) ...[
                     const SizedBox(width: 6),
                     Glyph(AppIcons.car, size: 14, color: AppColors.textMuted),
@@ -982,4 +1027,28 @@ class _FinishedList extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Czas z kuchni na karcie dostawy albo odbioru.
+typedef KitchenClock = ({String text, Color color, bool done});
+
+/// W „Nowe”: ile zamówienie jest na kuchni (jak licznik na ekranie kuchni), w „W przygotowaniu”: ile minęło od
+/// zbicia na kuchni (02.12.2026, prośba użytkownika). Kolory według progów kuchni. Null: zamówienie nie jest
+/// przyjęte albo jeszcze nie weszło do kuchni (na godzinę).
+@visibleForTesting
+KitchenClock? kitchenClock(TakeawayOrder o, KitchenConfig kitchen, DateTime now) {
+  if (o.stage != TakeawayStage.accepted) return null;
+  final done = o.kitchenDoneAt;
+  final since = done ?? o.kitchenSince;
+  if (since == null || since.isAfter(now)) return null;
+  final minutes = now.difference(since).inMinutes;
+  final color = minutes >= kitchen.lateMinutes
+      ? const Color(0xFFE5484D)
+      : minutes >= kitchen.warnMinutes
+      ? const Color(0xFFD99A15)
+      : done != null
+      ? AppColors.accent
+      : AppColors.textMuted;
+  final m = minutes < 1 ? '<1 min' : '$minutes min';
+  return (text: done != null ? 'Zbite na kuchni $m temu' : 'Na kuchni $m', color: color, done: done != null);
 }

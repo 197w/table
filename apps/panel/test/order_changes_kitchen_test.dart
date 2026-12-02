@@ -12,16 +12,25 @@ void main() {
   test('zmiany składników: podwójnie i potrójnie, dawne bez i więcej nadal czytelne', () {
     final changes = ItemChange.listFrom([
       const ItemChange('Ser', kind: ChangeKind.doubled, itemId: 'inv1').toJson(),
+      {'name': 'Cebula', 'kind': 'normal'},
       {'name': 'Bekon', 'kind': 'triple'},
       {'name': 'Cebula', 'kind': 'without'},
       {'name': 'Sos', 'kind': 'extra'},
       {'name': 'Coś', 'kind': 'nieznane'},
     ]);
-    expect(changes.map((c) => c.label), ['podwójnie: ser', 'potrójnie: bekon', 'bez: cebula', 'więcej: sos']);
-    expect(changes.map((c) => c.ticket), ['PODWÓJNIE ser', 'POTRÓJNIE bekon', 'BEZ cebula', 'WIĘCEJ sos']);
+    expect(changes.map((c) => c.label), [
+      'podwójnie: ser',
+      'normalnie: cebula',
+      'potrójnie: bekon',
+      'bez: cebula',
+      'więcej: sos',
+    ]);
+    expect(changes.map((c) => c.ticket), ['PODWÓJNIE ser', 'NORMALNIE cebula', 'POTRÓJNIE bekon', 'BEZ cebula', 'WIĘCEJ sos']);
     expect(changes.first.toJson(), {'name': 'Ser', 'kind': 'double', 'item_id': 'inv1'});
-    expect(changes.map((c) => c.kind.adds), [true, true, false, true]);
+    expect(changes.map((c) => c.kind.adds), [true, true, true, false, true]);
     expect(ChangeKind.choices, [ChangeKind.doubled, ChangeKind.tripled]);
+    // Inny, wpisany składnik może być też normalnie (02.12.2026).
+    expect(ChangeKind.customChoices, [ChangeKind.normal, ChangeKind.doubled, ChangeKind.tripled]);
   });
 
   test('bilecik kuchni: komentarz dla pracowników tylko jako informacja, że jest', () {

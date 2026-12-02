@@ -270,6 +270,22 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
   /// Telefon, dla którego szukamy wcześniejszych zamówień (po chwili od ostatniej cyfry).
   late String _lookupPhone = _localDigits(widget.initial.phone);
 
+  /// Numer, dla którego dane klienta uzupełniły się same (raz na numer; 02.12.2026, prośba użytkownika:
+  /// „automatycznie ma uzupełniać dane po wpisaniu numeru telefonu”). Przy edycji zamówienia: numer startowy,
+  /// żeby nie dopisywać niczego bez pytania.
+  late String? _autoFilledFor = widget.initial.phone.trim().isEmpty ? null : _lookupPhone;
+
+  /// Pola uzupełnione z ostatniego zamówienia (z treścią sprzed uzupełnienia): obramówka w kolorze firmy, dopóki
+  /// ktoś ich nie zmieni. Po zmianie numeru na innego klienta wracają do poprzedniej treści.
+  final _filled = <TextEditingController, String>{};
+
+  void _restoreFilled() {
+    for (final MapEntry(key: ctrl, value: before) in _filled.entries) {
+      ctrl.text = before;
+    }
+    _filled.clear();
+  }
+
   /// Cyfry numeru bez kierunkowego 48 (po nim baza szuka ostatnich 9 cyfr).
   static String _localDigits(String phone) {
     final d = TakeawayCustomer.digits(phone);
@@ -340,7 +356,10 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
   /// Uzupełnia puste pola danymi z ostatniego zamówienia klienta.
   void _fill(CustomerLookup c) {
     void put(TextEditingController ctrl, String? value) {
-      if (ctrl.text.trim().isEmpty && value != null) ctrl.text = value;
+      if (ctrl.text.trim().isEmpty && value != null && value.trim().isNotEmpty) {
+        _filled.putIfAbsent(ctrl, () => ctrl.text);
+        ctrl.text = value;
+      }
     }
 
     put(_name, c.name);
@@ -359,7 +378,11 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
       }
       put(_street, street);
       put(_house, house);
-      if (city != null) _city.text = city;
+      // Miasto bywa wpisane z góry (miasto lokalu), więc z zamówienia klienta je nadpisuje.
+      if (city != null && city.trim().isNotEmpty && city != _city.text) {
+        _filled.putIfAbsent(_city, () => _city.text);
+        _city.text = city;
+      }
     }
     _changed();
   }
@@ -371,7 +394,22 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
     final lookup = _lookupPhone.length >= 9
         ? ref.watch(customerLookupProvider((restaurantId: widget.restaurantId, phone: _lookupPhone)))
         : null;
+    // Znany klient: dane uzupełniają się same, raz na numer, po zbudowaniu formularza. Inny numer: pola
+    // uzupełnione dla poprzedniego (i nieruszane) wracają do swojej treści.
+    if (lookup?.value case final c? when _autoFilledFor != _lookupPhone) {
+      _autoFilledFor = _lookupPhone;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _restoreFilled();
+        if (c.known) {
+          _fill(c);
+        } else {
+          _changed();
+        }
+      });
+    }
     final missing = _value.missing(widget.kind);
+    final brand = AppColors.accent;
 
     Widget field(
       TextEditingController c,
@@ -383,15 +421,31 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
       List<TextInputFormatter>? formatters,
       ValueChanged<String>? onChanged,
       int lines = 1,
-    }) => TextField(
-      controller: c,
-      onChanged: onChanged ?? (_) => _changed(),
-      keyboardType: keyboard,
-      inputFormatters: [LengthLimitingTextInputFormatter(maxLength), ...?formatters],
-      minLines: lines,
-      maxLines: lines,
-      decoration: InputDecoration(labelText: required ? '$label *' : label, hintText: hint, isDense: true),
-    );
+    }) {
+      final filled = _filled.containsKey(c);
+      OutlineInputBorder? border(double width) => filled
+          ? OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: brand, width: width))
+          : null;
+      return TextField(
+        controller: c,
+        onChanged: (v) {
+          // Zmienione ręcznie: już nie „uzupełnione”.
+          if (_filled.remove(c) != null) setState(() {});
+          (onChanged ?? (_) => _changed())(v);
+        },
+        keyboardType: keyboard,
+        inputFormatters: [LengthLimitingTextInputFormatter(maxLength), ...?formatters],
+        minLines: lines,
+        maxLines: lines,
+        decoration: InputDecoration(
+          labelText: required ? '$label *' : label,
+          hintText: hint,
+          isDense: true,
+          enabledBorder: border(1.5),
+          focusedBorder: border(2),
+        ),
+      );
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -416,6 +470,7 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
             Expanded(
               child: _LookupBox(
                 lookup: lookup,
+                filled: _filled.isNotEmpty,
                 onFill: (c) => _fill(c),
               ),
             ),
@@ -619,9 +674,12 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
 
 /// Wcześniejsze zamówienia klienta po numerze telefonu i „Uzupełnij dane”.
 class _LookupBox extends StatelessWidget {
-  const _LookupBox({required this.lookup, required this.onFill});
+  const _LookupBox({required this.lookup, required this.onFill, this.filled = false});
 
   final AsyncValue<CustomerLookup>? lookup;
+
+  /// Część pól uzupełniła się sama z ostatniego zamówienia (obramówka w kolorze firmy).
+  final bool filled;
   final ValueChanged<CustomerLookup> onFill;
 
   @override
@@ -661,10 +719,16 @@ class _LookupBox extends StatelessWidget {
                           '${value.lastAt == null ? '' : ' · ostatnie ${Fmt.dayShort(value.lastAt!)}'}',
                           style: muted,
                         ),
+                      if (filled)
+                        Text(
+                          'Dane uzupełnione z ostatniego zamówienia',
+                          style: muted?.copyWith(color: AppColors.accent, fontWeight: FontWeight.w600),
+                        ),
                     ],
                   ),
           ),
-          if (value != null && value.known)
+          // Dane uzupełniają się same; przycisk dopisuje je ponownie, np. po wyczyszczeniu pola.
+          if (value != null && value.known && !filled)
             TextButton(onPressed: () => onFill(value), child: const Text('Uzupełnij dane')),
         ],
       ),
