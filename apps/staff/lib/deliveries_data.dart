@@ -237,7 +237,12 @@ class DeliveryBoard {
     required this.courses,
     required this.todayCount,
     required this.todayCashGrosze,
+    this.returning = false,
   });
+
+  /// Dostarczyłem na tej zmianie, a w lokalu jeszcze nie zaznaczono na komputerze, że wróciłem (0102): następny
+  /// kurs dopiero po powrocie (02.12.2026, prośba użytkownika).
+  final bool returning;
 
   final String restaurantName;
   final String restaurantAddress;
@@ -270,6 +275,7 @@ class DeliveryBoard {
     courses: [for (final c in j['courses'] as List? ?? const []) Course.fromJson(c as Map<String, dynamic>)],
     todayCount: _toInt(j['today_count']),
     todayCashGrosze: _toInt(j['today_cash_grosze']),
+    returning: j['returning'] == true,
   );
 }
 

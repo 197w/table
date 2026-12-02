@@ -240,7 +240,9 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                 // Lokal z flotą: przed pierwszym kursem kontrola auta (bez niej kolejka nie daje kursów).
                 _VehicleCard(job: widget.job, onDone: () => ref.invalidate(deliveryBoardProvider(_key))),
                 _LocationStatus(job: widget.job),
-                if (board.courses.isEmpty)
+                if (board.courses.isEmpty && board.returning)
+                  _ReturningCard(board: board)
+                else if (board.courses.isEmpty)
                   _WaitingCard(board: board, memberId: widget.job.memberId)
                 else ...[
                   // Kilka adresów do rozwiezienia: jedna trasa przez wszystkie w domyślnej nawigacji.
@@ -359,6 +361,38 @@ class _VehicleCard extends ConsumerWidget {
 }
 
 /// Bez kursu: miejsce w kolejce i spokojnie pulsująca kropka „na zmianie”.
+/// Po dostarczeniu: wracaj do lokalu. Kurs kończy się, gdy w lokalu zaznaczą na komputerze „Kierowca w lokalu”.
+class _ReturningCard extends StatelessWidget {
+  const _ReturningCard({required this.board});
+
+  final DeliveryBoard board;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+        child: Column(
+          children: [
+            IconTile(AppIcons.storefront, color: AppColors.accent, size: 56),
+            const SizedBox(height: 16),
+            Semantics(header: true, child: Text('Wracasz do lokalu', style: text.headlineSmall)),
+            const SizedBox(height: 6),
+            Text(
+              'Dostarczone. Po powrocie do ${board.restaurantName} obsługa zaznaczy na komputerze, że jesteś na miejscu, '
+              'i dopiero wtedy dostaniesz następny kurs.',
+              textAlign: TextAlign.center,
+              style: text.bodyLarge?.copyWith(color: AppColors.textMuted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _WaitingCard extends StatelessWidget {
   const _WaitingCard({required this.board, required this.memberId});
 

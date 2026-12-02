@@ -2058,12 +2058,48 @@ class TakeawayOrder {
     this.fromApp = true,
     this.scheduledFor,
     this.kitchenAt,
+    this.readyAt,
+    this.deliveredAt,
+    this.courierReturnedAt,
+    this.editingSince,
   });
 
   final String id;
   final OrderKind kind;
   final int number;
   final TakeawayStage stage;
+
+  /// Kiedy oznaczono „Gotowe” (od tego liczy się 5 minut na edycję kursu).
+  final DateTime? readyAt;
+  final DateTime? deliveredAt;
+
+  /// Dostawa: kiedy panel zaznaczył, że kierowca wrócił do lokalu (0102). Null przy dostarczonym: czeka na powrót.
+  final DateTime? courierReturnedAt;
+
+  /// Kurs cofnięty do edycji („Edytuj”, 0102): w „W przygotowaniu” na żółto do „Gotowe”.
+  final DateTime? editingSince;
+
+  /// Ile czasu na „Edytuj” od oznaczenia „Gotowe” (02.12.2026, prośba użytkownika: „limit max 5 minut”).
+  static const editWindow = Duration(minutes: 5);
+
+  /// Dostarczone, ale kierowca jeszcze nie wrócił: karta na zielono w „Gotowe i w drodze” z „Kierowca w lokalu”
+  /// (02.12.2026, prośba użytkownika: „kurs dostarczony nie znika, zapala się na zielono; żeby zakończyć realizację,
+  /// trzeba zaznaczyć, że kierowca jest już w lokalu”).
+  bool get awaitingReturn => kind == OrderKind.delivery && stage == TakeawayStage.delivered && courierReturnedAt == null;
+
+  /// Zakończone dla Dostaw (zakładka „Zakończone dziś”): dostawa dopiero po powrocie kierowcy.
+  bool get done => stage.finished && !awaitingReturn;
+
+  /// W edycji kursu (wróciło z „Gotowe i w drodze”).
+  bool get editing => stage == TakeawayStage.accepted && editingSince != null;
+
+  /// Do kiedy można jeszcze edytować kurs (zmienić kierowcę, dołączyć dostawę). Null: już nie.
+  DateTime? editableUntil(DateTime now) {
+    if (kind != OrderKind.delivery || readyAt == null) return null;
+    if (stage != TakeawayStage.ready && stage != TakeawayStage.onTheWay) return null;
+    final until = readyAt!.add(editWindow);
+    return until.isAfter(now) ? until : null;
+  }
 
   /// Zamówienie na godzinę (odbiór albo dostawa). Null: jak najszybciej.
   final DateTime? scheduledFor;
@@ -2191,6 +2227,10 @@ class TakeawayOrder {
     fromApp: json['guest_id'] != null,
     scheduledFor: _toDateOrNull(json['scheduled_for']),
     kitchenAt: _toDateOrNull(json['kitchen_at']),
+    readyAt: _toDateOrNull(json['ready_at']),
+    deliveredAt: _toDateOrNull(json['delivered_at']),
+    courierReturnedAt: _toDateOrNull(json['courier_returned_at']),
+    editingSince: _toDateOrNull(json['editing_since']),
   );
 
   /// Imię i nazwisko (bez nazwy firmy, gdy jest tylko ona).
@@ -2316,10 +2356,15 @@ class CustomerLookup {
     this.house,
     this.city,
     this.address,
+    this.staffNotes = const [],
   });
 
   final int orders;
   final int spentGrosze;
+
+  /// Komentarze tylko dla pracowników z wcześniejszych zamówień tego numeru, najnowsze pierwsze (0102; 02.12.2026,
+  /// prośba użytkownika: „mają się wyświetlać automatycznie po wpisaniu numeru telefonu”).
+  final List<String> staffNotes;
   final DateTime? lastAt;
   final String? name;
   final String? company;
@@ -2344,6 +2389,10 @@ class CustomerLookup {
     house: (json['house'] as String?)?.ifEmpty,
     city: (json['city'] as String?)?.ifEmpty,
     address: (json['address'] as String?)?.ifEmpty,
+    staffNotes: [
+      for (final n in json['staff_notes'] as List? ?? const [])
+        if (n is String && n.trim().isNotEmpty) n.trim(),
+    ],
   );
 }
 

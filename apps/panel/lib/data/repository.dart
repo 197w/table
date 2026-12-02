@@ -715,7 +715,7 @@ class PanelRepository {
       'customer_phone, delivery_address, address_street, address_house, address_city, delivery_note, staff_note, '
       'address_note, '
       'delivery_fee_grosze, payment_choice, payment_status, payment_test, promised_at, accepted_at, picked_up_at, '
-      'scheduled_for, kitchen_at, '
+      'scheduled_for, kitchen_at, ready_at, delivered_at, courier_returned_at, editing_since, '
       'courier_member, reject_reason, course_id, guest_id, courier:staff_members!orders_courier_member_fkey(name), '
       'order_items(*)';
 
@@ -822,6 +822,16 @@ class PanelRepository {
       'p_reason': reason,
       'p_member_id': memberId,
     }),
+  );
+
+  /// Kierowca wrócił do lokalu: zamyka jego dostarczone dostawy i wraca do kolejki (0102). Zwraca, ile zamknięto.
+  Future<int> courierReturned(String orderId, {String? memberId}) => _guard(
+    () => _db.rpc<int>('panel_courier_returned', params: {'p_order_id': orderId, 'p_member_id': memberId}),
+  );
+
+  /// „Edytuj” kurs gotowy albo w drodze (do 5 minut od „Gotowe”): wraca do przygotowania (0102).
+  Future<void> editCourse(String orderId, {String? memberId}) => _guard(
+    () => _db.rpc<void>('panel_takeaway_edit', params: {'p_order_id': orderId, 'p_member_id': memberId}),
   );
 
   Future<void> takeawayReady(String orderId) =>

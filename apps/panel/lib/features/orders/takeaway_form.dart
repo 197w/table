@@ -476,6 +476,12 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
             ),
           ],
         ),
+        // Komentarze tylko dla pracowników z wcześniejszych zamówień tego numeru, same po wpisaniu telefonu
+        // (02.12.2026, prośba użytkownika).
+        if (lookup?.value?.staffNotes case final notes? when notes.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _StaffNotesBox(notes: notes),
+        ],
         const SizedBox(height: 12),
         Row(
           children: [
@@ -730,6 +736,52 @@ class _LookupBox extends StatelessWidget {
           // Dane uzupełniają się same; przycisk dopisuje je ponownie, np. po wyczyszczeniu pola.
           if (value != null && value.known && !filled)
             TextButton(onPressed: () => onFill(value), child: const Text('Uzupełnij dane')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Komentarze tylko dla pracowników z wcześniejszych zamówień klienta (`panel_customer_lookup.staff_notes`).
+class _StaffNotesBox extends StatelessWidget {
+  const _StaffNotesBox({required this.notes});
+
+  final List<String> notes;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    const amber = Color(0xFFD99A15);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: amber.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: amber.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Glyph(AppIcons.lock, size: 16, color: amber),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  notes.length == 1
+                      ? 'Komentarz dla pracowników z wcześniejszego zamówienia'
+                      : 'Komentarze dla pracowników z wcześniejszych zamówień (${notes.length})',
+                  style: text.labelLarge?.copyWith(color: amber),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final n in notes)
+            Padding(
+              padding: const EdgeInsets.only(left: 24, top: 2),
+              child: Text('• $n', style: text.bodyMedium),
+            ),
         ],
       ),
     );

@@ -158,7 +158,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0101, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0102, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -958,7 +958,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   uzupełnione dane mają obramówkę w kolorze firmy”): tylko puste pola (miasto nadpisuje), z obramówką w kolorze
   akcentu, dopóki ktoś ich nie zmieni, i napisem „Dane uzupełnione z ostatniego zamówienia”; inny numer cofa pola
   uzupełnione dla poprzedniego, a nieruszane. Przy edycji zamówienia nic się samo nie dopisuje, dopóki numer się
-  nie zmieni („Uzupełnij dane” robi to ręcznie).
+  nie zmieni („Uzupełnij dane” robi to ręcznie). Pod telefonem od razu żółta ramka z komentarzami tylko dla
+  pracowników z wcześniejszych zamówień tego numeru (różne, najnowsze pierwsze, do 10; `panel_customer_lookup.staff_notes`,
+  0102, prośba: „wszystkie komentarze tylko dla pracowników mają się wyświetlać automatycznie po wpisaniu numeru”).
   Zamówienie powstaje jako szkic (`fulfillment = 'draft'`, `panel_takeaway_create`, sekcja „Na wynos · do przyjęcia”
   na liście stolików), dania dokłada się z menu, „Przyjmij” z czasem przygotowania (`PrepTimePicker`,
   `shared/prep_time.dart`, też w Dostawach: 30, 45, 60 min albo „Inny” z oknem na własny czas 5–240 min; od 02.12.2026
@@ -1072,7 +1074,19 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   przyjęcia i przyjęte, które kuchnia jeszcze robi (`TakeawayOrder.inNewColumn`, z czasem „Na kuchni 5 min” od
   pierwszego wysłania), „W przygotowaniu” to przyjęte, które kuchnia zbiła (`inPreparingColumn`, „Zbite na kuchni
   1 min temu” od ostatniego `ready_at`), dalej gotowe i w drodze; kolory według progów kuchni (`kitchenClock`),
-  odświeżanie co 30 s. Gość śledzi zamówienie na żywo („Moje” → „Zamówienia”).
+  odświeżanie co 30 s. W „Nowe” przyjęte zamówienie nie ma przycisków „Odrzuć”, „Gotowe”, „Połącz z inną dostawą”
+  ani wyboru kierowcy (02.12.2026, prośba: „w Nowe usuń Usuń, Gotowe, Połącz i wybranie kierowcy”); do przyjęcia
+  ma dalej „Przyjmij” i „Odrzuć”. W „Gotowe i w drodze” czas „Na kursie 12 min” od odebrania z lokalu (`courseClock`,
+  prośba: „czas od kiedy kierowca jest na kursie”). Dostarczona dostawa nie znika (0102, prośba: „kurs dostarczony
+  zapala się na zielono; żeby zakończyć realizację, trzeba zaznaczyć na komputerze, że kierowca jest w lokalu”): cała
+  karta na zielono z „DOSTARCZONE” i przyciskiem „{kierowca} w lokalu” (`panel_courier_returned`: zamyka wszystkie
+  jego dostarczone, `orders.courier_returned_at`, wraca do kolejki); do tego czasu kolejka liczy go jako zajętego
+  (`courier_queue.busy`, tylko dostawy z bieżącej zmiany), a Table for employees pokazuje „Wracasz do lokalu”
+  (`staff_deliveries.returning`). Zakończone dziś (`TakeawayOrder.done`) to dostawa po powrocie kierowcy.
+  „Edytuj · jeszcze 3 min” na kursie gotowym albo w drodze przez 5 minut od „Gotowe” (`ready_at`,
+  `TakeawayOrder.editableUntil`, prośba: „Edytuj z limitem 5 minut: zmiana kierowcy i dołączenie dostawy, zamówienie
+  wraca do W przygotowaniu i jest żółte”): `panel_takeaway_edit` cofa kurs (z innymi z kursu) do `accepted`
+  z `orders.editing_since`, karta na żółto „EDYTOWANE” w „W przygotowaniu”, „Gotowe” kończy edycję. Gość śledzi zamówienie na żywo („Moje” → „Zamówienia”).
   Od paczki 3 „Dostawy” pokazują tylko dostawy, a odbiór osobisty ma zakładkę „Odbiór” w grupie Zamówienia (ten sam
   `DeliveriesScreen(kind: OrderKind.pickup)`: telefon, imię, godzina złożenia albo na którą, dania, kwota, opłacone;
   „Pokaż” w powiadomieniu otwiera właściwą zakładkę).

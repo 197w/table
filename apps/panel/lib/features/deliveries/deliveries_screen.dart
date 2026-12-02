@@ -196,8 +196,8 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
         r.orderId: r,
     };
     final orders = [for (final o in async.value ?? const <TakeawayOrder>[]) if (o.kind == widget.kind) o];
-    final active = orders.where((o) => !o.stage.finished).toList();
-    final finished = orders.where((o) => o.stage.finished).toList()
+    final active = orders.where((o) => !o.done).toList();
+    final finished = orders.where((o) => o.done).toList()
       ..sort((a, b) => (b.closedAt ?? b.openedAt).compareTo(a.closedAt ?? a.openedAt));
 
     return Column(
@@ -247,7 +247,9 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                     for (final o in list)
                       _OrderCard(
                         order: o,
-                        clock: kitchenClock(o, kitchen, now),
+                        clock: kitchenClock(o, kitchen, now) ?? courseClock(o, now),
+                        editableUntil: o.editableUntil(now),
+                        now: now,
                         risk: risks[o.id],
                         couriers: couriers,
                         mates: [
@@ -255,7 +257,20 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                             if (o.courseId != null && m.courseId == o.courseId && m.id != o.id) m,
                         ],
                         busy: _busy || !canEdit,
-                        onMerge: o.canJoinCourse && joinable > 1 ? () => _merge(rid, o, active, couriers) : null,
+                        // W „Nowe” bez łączenia, wyboru kierowcy, „Gotowe” i „Odrzuć” po przyjęciu (02.12.2026).
+                        onMerge: !o.inNewColumn && o.canJoinCourse && joinable > 1
+                            ? () => _merge(rid, o, active, couriers)
+                            : null,
+                        onReturned: () => _run(
+                          rid,
+                          () => ref.read(repositoryProvider).courierReturned(o.id, memberId: _memberId),
+                          '${o.courierName ?? 'Kierowca'} w lokalu. ${o.label} zakończone.',
+                        ),
+                        onEdit: () => _run(
+                          rid,
+                          () => ref.read(repositoryProvider).editCourse(o.id, memberId: _memberId),
+                          '${o.label} wróciło do „W przygotowaniu”. Zmień kierowcę albo dołącz dostawę i daj „Gotowe”.',
+                        ),
                         onSplit: () => _run(
                           rid,
                           () => ref.read(repositoryProvider).splitCourse(o.id, memberId: _memberId),
@@ -295,7 +310,9 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                     column(
                       pickup ? 'Do odbioru' : 'Gotowe i w drodze',
                       AppColors.accent,
-                      active.where((o) => o.stage == TakeawayStage.ready || o.stage == TakeawayStage.onTheWay).toList(),
+                      active
+                          .where((o) => o.stage == TakeawayStage.ready || o.stage == TakeawayStage.onTheWay || o.awaitingReturn)
+                          .toList(),
                     ),
                   ],
                 ),
@@ -360,6 +377,10 @@ class _OrderCard extends StatefulWidget {
   const _OrderCard({
     required this.order,
     required this.clock,
+    required this.editableUntil,
+    required this.now,
+    required this.onReturned,
+    required this.onEdit,
     required this.risk,
     required this.couriers,
     required this.mates,
@@ -376,8 +397,19 @@ class _OrderCard extends StatefulWidget {
 
   final TakeawayOrder order;
 
-  /// Czas z kuchni: w „Nowe” od wysłania na kuchnię, w „W przygotowaniu” od zbicia.
+  /// Czas z kuchni: w „Nowe” od wysłania na kuchnię, w „W przygotowaniu” od zbicia; w „Gotowe i w drodze” od
+  /// kiedy kierowca jest na kursie.
   final KitchenClock? clock;
+
+  /// Do kiedy działa „Edytuj” (5 minut od „Gotowe”). Null: bez przycisku.
+  final DateTime? editableUntil;
+  final DateTime now;
+
+  /// „Kierowca w lokalu” przy dostarczonej dostawie.
+  final VoidCallback onReturned;
+
+  /// „Edytuj” kurs gotowy albo w drodze.
+  final VoidCallback onEdit;
 
   /// Ocena ryzyka (tylko zamówienia z aplikacji).
   final OrderRisk? risk;
@@ -410,8 +442,14 @@ class _OrderCardState extends State<_OrderCard> {
     final o = widget.order;
     final delivery = o.kind == OrderKind.delivery;
     final muted = text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular);
+    // Dostarczone i czeka na powrót kierowcy: cała karta na zielono; kurs w edycji: na żółto (02.12.2026).
+    final highlight = o.awaitingReturn ? AppColors.accent : o.editing ? _editColor : null;
     return Card(
       margin: EdgeInsets.zero,
+      color: highlight == null ? null : Color.alphaBlend(highlight.withValues(alpha: 0.16), AppColors.surface),
+      shape: highlight == null
+          ? null
+          : RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: highlight, width: 1.5)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -422,6 +460,14 @@ class _OrderCardState extends State<_OrderCard> {
                 Text('#${o.number}', style: text.titleLarge?.copyWith(fontFeatures: _tabular)),
                 const SizedBox(width: 8),
                 Tag(delivery ? 'DOSTAWA' : 'ODBIÓR', color: delivery ? _deliveryColor : _pickupColor),
+                if (o.awaitingReturn) ...[
+                  const SizedBox(width: 6),
+                  Tag('DOSTARCZONE', color: AppColors.accent),
+                ],
+                if (o.editing) ...[
+                  const SizedBox(width: 6),
+                  const Tag('EDYTOWANE', color: _editColor),
+                ],
                 if (o.scheduledFor != null) ...[
                   const SizedBox(width: 6),
                   const Tag('NA GODZINĘ', color: _plannedColor),
@@ -456,7 +502,7 @@ class _OrderCardState extends State<_OrderCard> {
                 padding: const EdgeInsets.only(top: 2),
                 child: Row(
                   children: [
-                    Glyph(clock.done ? AppIcons.checkCircle : AppIcons.cookingPot, size: 16, color: clock.color),
+                    Glyph(clock.icon, size: 16, color: clock.color),
                     const SizedBox(width: 6),
                     Text(
                       clock.text,
@@ -570,7 +616,8 @@ class _OrderCardState extends State<_OrderCard> {
                 ),
               ),
             ],
-            if (delivery && o.stage != TakeawayStage.placed) ...[
+            // W „Nowe” bez wyboru kierowcy (02.12.2026): kierowcę zmienia się w „W przygotowaniu”.
+            if (delivery && o.stage != TakeawayStage.placed && !o.inNewColumn) ...[
               const SizedBox(height: 10),
               _CourierRow(order: o, couriers: widget.couriers, busy: widget.busy, onAssign: widget.onAssign),
             ],
@@ -643,6 +690,9 @@ class _OrderCardState extends State<_OrderCard> {
             ],
           ),
         ];
+      // W „Nowe” (kuchnia jeszcze robi) bez „Odrzuć” i „Gotowe” (02.12.2026, prośba użytkownika).
+      case TakeawayStage.accepted when o.inNewColumn:
+        return const [];
       case TakeawayStage.accepted:
         return [
           Row(
@@ -681,6 +731,7 @@ class _OrderCardState extends State<_OrderCard> {
             o.courierName == null ? 'Czeka na wolnego dostawcę.' : '${o.courierName} odbierze zamówienie z lokalu.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
+          ..._editButton(),
         ];
       case TakeawayStage.onTheWay:
         return [
@@ -688,10 +739,43 @@ class _OrderCardState extends State<_OrderCard> {
             'W drodze${o.pickedUpAt == null ? '' : ' od ${_hm(o.pickedUpAt!)}'}.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: _deliveryColor),
           ),
+          ..._editButton(),
+        ];
+      // Dostarczone: koniec realizacji dopiero po powrocie kierowcy, zaznaczonym tutaj (0102).
+      case TakeawayStage.delivered when o.awaitingReturn:
+        return [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: compact),
+            onPressed: busy ? null : widget.onReturned,
+            icon: const Glyph(AppIcons.storefront, size: 18),
+            label: Text('${o.courierName ?? 'Kierowca'} w lokalu'),
+          ),
         ];
       default:
         return const [];
     }
+  }
+
+  /// „Edytuj” przez 5 minut od „Gotowe”: kurs wraca do „W przygotowaniu”, żeby zmienić kierowcę albo dołączyć
+  /// dostawę (02.12.2026, prośba użytkownika).
+  List<Widget> _editButton() {
+    final until = widget.editableUntil;
+    if (until == null) return const [];
+    final left = until.difference(widget.now).inSeconds;
+    final minutes = (left / 60).ceil();
+    return [
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, PanelTheme.controlHeight),
+          foregroundColor: _editColor,
+          side: const BorderSide(color: _editColor),
+        ),
+        onPressed: widget.busy ? null : widget.onEdit,
+        icon: const Glyph(AppIcons.pencil, size: 16, color: _editColor),
+        label: Text('Edytuj · jeszcze ${minutes < 1 ? '<1' : minutes} min'),
+      ),
+    ];
   }
 }
 
@@ -1030,7 +1114,32 @@ class _FinishedList extends StatelessWidget {
 }
 
 /// Czas z kuchni na karcie dostawy albo odbioru.
-typedef KitchenClock = ({String text, Color color, bool done});
+typedef KitchenClock = ({String text, Color color, bool done, AppIconData icon});
+
+/// Kurs w edycji (żółty).
+const _editColor = Color(0xFFD99A15);
+
+/// W „Gotowe i w drodze”: od kiedy kierowca jest na kursie (odebrał z lokalu), aż wróci (02.12.2026, prośba
+/// użytkownika). Null: jeszcze nie odebrał.
+@visibleForTesting
+KitchenClock? courseClock(TakeawayOrder o, DateTime now) {
+  if (o.kind != OrderKind.delivery) return null;
+  if (o.stage != TakeawayStage.onTheWay && !o.awaitingReturn) return null;
+  final since = o.pickedUpAt;
+  if (since == null) return null;
+  final minutes = now.difference(since).inMinutes;
+  final m = minutes < 1 ? '<1 min' : '$minutes min';
+  if (o.awaitingReturn) {
+    final at = o.deliveredAt;
+    return (
+      text: 'Na kursie $m${at == null ? '' : ' · dostarczone o ${_hm(at)}'}',
+      color: AppColors.accent,
+      done: true,
+      icon: AppIcons.moped,
+    );
+  }
+  return (text: 'Na kursie $m', color: _deliveryColor, done: false, icon: AppIcons.moped);
+}
 
 /// W „Nowe”: ile zamówienie jest na kuchni (jak licznik na ekranie kuchni), w „W przygotowaniu”: ile minęło od
 /// zbicia na kuchni (02.12.2026, prośba użytkownika). Kolory według progów kuchni. Null: zamówienie nie jest
@@ -1050,5 +1159,10 @@ KitchenClock? kitchenClock(TakeawayOrder o, KitchenConfig kitchen, DateTime now)
       ? AppColors.accent
       : AppColors.textMuted;
   final m = minutes < 1 ? '<1 min' : '$minutes min';
-  return (text: done != null ? 'Zbite na kuchni $m temu' : 'Na kuchni $m', color: color, done: done != null);
+  return (
+    text: done != null ? 'Zbite na kuchni $m temu' : 'Na kuchni $m',
+    color: color,
+    done: done != null,
+    icon: done != null ? AppIcons.checkCircle : AppIcons.cookingPot,
+  );
 }
