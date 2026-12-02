@@ -2090,8 +2090,12 @@ class TakeawayOrder {
   /// Zakończone dla Dostaw (zakładka „Zakończone dziś”): dostawa dopiero po powrocie kierowcy.
   bool get done => stage.finished && !awaitingReturn;
 
-  /// W edycji kursu (wróciło z „Gotowe i w drodze”).
+  /// W edycji kursu (wróciło z „Gotowe i w drodze” albo „Edytuj” w „W przygotowaniu”).
   bool get editing => stage == TakeawayStage.accepted && editingSince != null;
+
+  /// „Edytuj” w „W przygotowaniu”: dostawa zbita na kuchni, jeszcze nie w edycji. Kierowcę zmienia się tylko
+  /// w edycji (02.12.2026, prośba użytkownika: „nie możesz edytować kierowców bez kliknięcia Edytuj”; 0104).
+  bool get canEditInPreparation => kind == OrderKind.delivery && inPreparingColumn && editingSince == null;
 
   /// Do kiedy można jeszcze edytować kurs (zmienić kierowcę, dołączyć dostawę). Null: już nie.
   DateTime? editableUntil(DateTime now) {
@@ -2857,10 +2861,13 @@ class SettlementOrder {
 
 /// Kurs dostawcy: zamówienia z jednym numerem kursu jadą razem (zamówienie bez kursu to kurs z jednym zamówieniem).
 class CourierRun {
-  CourierRun(this.orders) : assert(orders.isNotEmpty);
+  CourierRun(this.orders, {this.joinedWith = const []}) : assert(orders.isNotEmpty);
 
-  /// Zamówienia kursu od najmniejszego numeru.
+  /// Zamówienia kursu od najmniejszego numeru. Od 02.12.2026 zawsze jedno (łączone kursy są rozdzielone).
   final List<SettlementOrder> orders;
+
+  /// Numery innych zamówień z tego samego kursu łączonego („kurs z #11”).
+  final List<int> joinedWith;
 
   String get key => orders.first.courseId ?? orders.first.id;
 
@@ -2880,14 +2887,24 @@ class CourierRun {
   bool get delivered => orders.every((o) => o.delivered);
 
   /// Kursy z listy zamówień (z bazy, najnowsze pierwsze), najnowsze pierwsze.
+  /// Każde zamówienie to osobny wiersz, także z kursu łączonego (02.12.2026, prośba użytkownika: „kursy łączone
+  /// powinny zostać rozdzielone, bo opłacone nie są wliczane do sumy, ponieważ są połączone”). Kurs łączony
+  /// zostaje tylko jako dopisek z numerami pozostałych zamówień.
   static List<CourierRun> group(List<SettlementOrder> orders) {
-    final byKey = <String, List<SettlementOrder>>{};
+    final byCourse = <String, List<int>>{};
     for (final o in orders) {
-      byKey.putIfAbsent(o.courseId ?? o.id, () => []).add(o);
+      if (o.courseId != null) byCourse.putIfAbsent(o.courseId!, () => []).add(o.number);
     }
     return [
-      for (final list in byKey.values) CourierRun(list..sort((a, b) => a.number.compareTo(b.number))),
-    ]..sort((a, b) => b.at.compareTo(a.at));
+      for (final o in orders)
+        CourierRun([o], joinedWith: [
+          for (final n in byCourse[o.courseId] ?? const <int>[])
+            if (n != o.number) n,
+        ]..sort()),
+    ]..sort((a, b) {
+      final byAt = b.at.compareTo(a.at);
+      return byAt != 0 ? byAt : a.orders.first.number.compareTo(b.orders.first.number);
+    });
   }
 }
 

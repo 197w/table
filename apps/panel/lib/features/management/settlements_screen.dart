@@ -71,9 +71,23 @@ List<CourierRun> filterRuns(
   ];
 }
 
-/// Sumy kursów po filtrach: opłacone z góry i nieopłacone (gotówka albo karta pobrana przez dostawcę).
-({int paidGrosze, int paidRuns, int unpaidGrosze, int unpaidRuns, int orders}) settlementTotals(List<CourierRun> runs) {
-  var paid = 0, paidRuns = 0, unpaid = 0, unpaidRuns = 0, orders = 0;
+/// Sumy kursów po filtrach.
+typedef SettlementTotals = ({
+  int paidGrosze,
+  int paidRuns,
+  int unpaidGrosze,
+  int unpaidRuns,
+  int cashGrosze,
+  int cashRuns,
+  int cardGrosze,
+  int cardRuns,
+  int orders,
+});
+
+/// Opłacone z góry i nieopłacone, a nieopłacone osobno: gotówką i kartą u dostawcy (02.12.2026, prośba
+/// użytkownika: „obok sumy opłaconych z góry suma opłaconych gotówką i suma opłaconych kartą osobno”).
+SettlementTotals settlementTotals(List<CourierRun> runs) {
+  var paid = 0, paidRuns = 0, unpaid = 0, unpaidRuns = 0, cash = 0, cashRuns = 0, card = 0, cardRuns = 0, orders = 0;
   for (final r in runs) {
     orders += r.orders.length;
     if (r.paid) {
@@ -83,8 +97,28 @@ List<CourierRun> filterRuns(
       unpaid += r.totalGrosze;
       unpaidRuns++;
     }
+    for (final o in r.orders) {
+      if (o.paid) continue;
+      if (o.paymentChoice == 'cash') {
+        cash += o.totalGrosze;
+        cashRuns++;
+      } else if (o.paymentChoice == 'card_on_delivery') {
+        card += o.totalGrosze;
+        cardRuns++;
+      }
+    }
   }
-  return (paidGrosze: paid, paidRuns: paidRuns, unpaidGrosze: unpaid, unpaidRuns: unpaidRuns, orders: orders);
+  return (
+    paidGrosze: paid,
+    paidRuns: paidRuns,
+    unpaidGrosze: unpaid,
+    unpaidRuns: unpaidRuns,
+    cashGrosze: cash,
+    cashRuns: cashRuns,
+    cardGrosze: card,
+    cardRuns: cardRuns,
+    orders: orders,
+  );
 }
 
 /// Management → Rozliczenia dostawców (20.11.2026, prośba użytkownika): wszystkie kursy dostawców z numerami
@@ -105,7 +139,8 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
   final _couriers = <String>{};
   final _paid = <bool>{};
   final _closed = <String>{};
-  SettlementPeriod _period = SettlementPeriod.week;
+  // Domyślnie dziś (02.12.2026, prośba użytkownika).
+  SettlementPeriod _period = SettlementPeriod.today;
   bool _panelOpen = true;
 
   @override
@@ -327,6 +362,7 @@ class _RunRow extends StatelessWidget {
                     [
                       '#${o.number}',
                       ?o.customer,
+                      if (run.joinedWith.isNotEmpty) 'kurs z ${run.joinedWith.map((n) => '#$n').join(', ')}',
                     ].join(' · '),
                   ),
                 ),
@@ -403,11 +439,12 @@ class _RunRow extends StatelessWidget {
   }
 }
 
-/// Na dole: suma kursów opłaconych (po filtrach) i, mniejszą czcionką, nieopłaconych (do rozliczenia z dostawcami).
+/// Na dole: sumy kursów po filtrach: opłaconych gotówką i kartą u dostawców (do rozliczenia z nimi) oraz opłaconych
+/// z góry.
 class _TotalsBar extends StatelessWidget {
   const _TotalsBar({required this.totals});
 
-  final ({int paidGrosze, int paidRuns, int unpaidGrosze, int unpaidRuns, int orders}) totals;
+  final SettlementTotals totals;
 
   String _runs(int n) {
     if (n == 1) return '1 kurs';
@@ -433,27 +470,24 @@ class _TotalsBar extends StatelessWidget {
             style: text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
           ),
           const Spacer(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                'Nieopłacone z góry (gotówka i karta u dostawców): ${Fmt.price(totals.unpaidGrosze)} · ${_runs(totals.unpaidRuns)}',
-                style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
-              ),
-            ],
-          ),
-          const SizedBox(width: 28),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('Suma kursów opłaconych z góry', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
-              Text(
-                Fmt.price(totals.paidGrosze),
-                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, color: _paidColor, fontFeatures: _tabular),
-              ),
-              Text(_runs(totals.paidRuns), style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-            ],
-          ),
+          for (final (label, grosze, runs, color) in [
+            ('Suma kursów opłaconych gotówką', totals.cashGrosze, totals.cashRuns, _unpaidColor),
+            ('Suma kursów opłaconych kartą', totals.cardGrosze, totals.cardRuns, _unpaidColor),
+            ('Suma kursów opłaconych z góry', totals.paidGrosze, totals.paidRuns, _paidColor),
+          ]) ...[
+            const SizedBox(width: 28),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(label, style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
+                Text(
+                  Fmt.price(grosze),
+                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, color: color, fontFeatures: _tabular),
+                ),
+                Text(_runs(runs), style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+              ],
+            ),
+          ],
         ],
       ),
     );

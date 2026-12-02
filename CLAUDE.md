@@ -158,7 +158,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0103, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0104, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -584,8 +584,11 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   online zapłacona i „opłacone wcześniej”; `SettlementOrder.paid`), a gotówka i karta u dostawcy są „Nieopłacone ·
   gotówka” / „Nieopłacone · karta” (`unpaidMethod`) także po dowiezieniu; suma na dole to „Suma kursów opłaconych
   z góry” (prośba: „jako opłacone tylko opłacone z góry, gotówka i karta jako nieopłacone z zaznaczeniem; suma tylko
-  z góry”). Od 24.11.2026 do 02.12.2026 opłacone było wszystko z `payment_status = paid`. Kurs jest opłacony, gdy
-  każde jego zamówienie jest.
+  z góry”). Od 24.11.2026 do 02.12.2026 opłacone było wszystko z `payment_status = paid`. Od 02.12.2026 kursy łączone
+  są rozdzielone: każde zamówienie to osobny wiersz z dopiskiem „kurs z #11” (`CourierRun.group`, `joinedWith`;
+  prośba: „kursy łączone rozdzielić, bo opłacone nie wchodziły do sumy”), na dole obok „Suma kursów opłaconych
+  z góry” też „Suma kursów opłaconych gotówką” i „… kartą” (gotówka i karta u dostawców, `settlementTotals`),
+  domyślny okres „Dziś”.
   Faktury w Inwentaryzacji (zakładka „Faktury” obok Historii, 0091, `inventory_invoices.dart`, tylko z uprawnieniem
   `inventory_edit`, bo to pieniądze; 20.11.2026, prośba użytkownika „dodać faktury w management w inwentaryzacji”):
   faktury zakupu od dostawców towaru: dostawca (z podpowiedziami z poprzednich faktur i dostaw), numer, data
@@ -1082,10 +1085,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   kierowcy (02.12.2026, prośba: „w Nowe usuń Usuń, Gotowe, Połącz i wybranie kierowcy”). „Odrzuć” w Dostawach nie ma
   wcale (02.12.2026, prośba: „przycisk Odrzuć w Dostawy ma zostać wyeliminowany”; anuluje się w Niezamkniętych
   zamówieniach), do przyjęcia jest sam „Przyjmij”. „Połącz z inną dostawą” tylko w edycji kursu. „Gotowe” przy
-  dostawie wymaga kierowcy („Najpierw wybierz kierowcę”, `panel_takeaway_ready` od 0103). Lista kierowców (przy
-  karcie i w łączeniu) pokazuje wszystkich dostawców dnia (`panel_couriers.on_shift`, 0103; wcześniej tylko osoby
-  na zmianie, więc przy edycji bywała pusta): obecny zaznaczony, „nie na zmianie” i „bez auta” wyszarzone
-  (`Courier.selectable`); pasek „na zmianie” u góry tylko z osobami na zmianie. W „Gotowe i w drodze” czas „Na kursie 12 min” od odebrania z lokalu (`courseClock`,
+  dostawie wymaga kierowcy („Najpierw wybierz kierowcę”, `panel_takeaway_ready` od 0103). Kierowcę zmienia się tylko
+  w edycji (02.12.2026, prośba: „nie możesz edytować kierowców bez kliknięcia Edytuj”): bez edycji pole jest tylko do
+  odczytu, a w „W przygotowaniu” obok „Gotowe” jest „Edytuj” bez limitu czasu (`canEditInPreparation`,
+  `panel_takeaway_edit` od 0104 też dla `accepted`: tylko `editing_since`). Lista kierowców (przy karcie i w łączeniu)
+  to osoby ze stanowiskiem dostawcy, które są w pracy (kolejka `courier_queue`; 0104 cofa dopisanie dostawców spoza
+  zmiany z 0103, prośba: „tylko osoby, które są aktualnie w pracy”): obecny zaznaczony, „bez auta” wyszarzone
+  (`Courier.selectable`). W „Gotowe i w drodze” czas „Na kursie 12 min” od odebrania z lokalu (`courseClock`,
   prośba: „czas od kiedy kierowca jest na kursie”). Dostarczona dostawa nie znika (0102, prośba: „kurs dostarczony
   zapala się na zielono; żeby zakończyć realizację, trzeba zaznaczyć na komputerze, że kierowca jest w lokalu”): cała
   karta na zielono z „DOSTARCZONE” i przyciskiem „{kierowca} w lokalu” (`panel_courier_returned`: zamyka wszystkie

@@ -96,6 +96,10 @@ void main() {
 
     final editing = _order('accepted', extra: {'editing_since': '2026-12-02T17:39:00Z'});
     expect(editing.editing, isTrue);
+    expect(editing.canEditInPreparation, isFalse);
+    // W „W przygotowaniu” bez edycji: „Edytuj” odblokowuje zmianę kierowcy (0104).
+    expect(_order('accepted').canEditInPreparation, isTrue);
+    expect(_order('ready', extra: {'ready_at': '2026-12-02T17:39:00Z'}).canEditInPreparation, isFalse);
     // Kuchnia zbiła wszystko, więc wraca do „W przygotowaniu”, nie do „Nowe”.
     expect(editing.inPreparingColumn, isTrue);
     expect(editing.inNewColumn, isFalse);

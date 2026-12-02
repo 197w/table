@@ -221,7 +221,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                         onEdit: () => _run(
                           rid,
                           () => ref.read(repositoryProvider).editCourse(o.id, memberId: _memberId),
-                          '${o.label} wróciło do „W przygotowaniu”. Zmień kierowcę albo dołącz dostawę i daj „Gotowe”.',
+                          '${o.label} w edycji („W przygotowaniu”). Zmień kierowcę albo dołącz dostawę i daj „Gotowe”.',
                         ),
                         onSplit: () => _run(
                           rid,
@@ -620,21 +620,41 @@ class _OrderCardState extends State<_OrderCard> {
         return const [];
       case TakeawayStage.accepted:
         // Dostawa bez kierowcy nie może być gotowa (02.12.2026, prośba użytkownika; baza też pilnuje, 0103).
+        // Kierowcę wybiera się po „Edytuj” (0104).
         final noCourier = o.kind == OrderKind.delivery && o.courierId == null;
+        final gotowe = FilledButton(
+          style: FilledButton.styleFrom(minimumSize: compact),
+          onPressed: busy || noCourier ? null : widget.onReady,
+          child: const Text('Gotowe'),
+        );
         return [
           if (noCourier)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
-                'Najpierw wybierz kierowcę.',
+                o.editing ? 'Najpierw wybierz kierowcę.' : 'Najpierw wybierz kierowcę: kliknij „Edytuj”.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(color: _cashColor, fontWeight: FontWeight.w600),
               ),
             ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: compact),
-            onPressed: busy || noCourier ? null : widget.onReady,
-            child: const Text('Gotowe'),
-          ),
+          if (o.canEditInPreparation)
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: compact,
+                    foregroundColor: _editColor,
+                    side: const BorderSide(color: _editColor),
+                  ),
+                  onPressed: busy ? null : widget.onEdit,
+                  icon: const Glyph(AppIcons.pencil, size: 16, color: _editColor),
+                  label: const Text('Edytuj'),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: gotowe),
+              ],
+            )
+          else
+            gotowe,
         ];
       case TakeawayStage.ready when o.kind == OrderKind.pickup:
         return [
@@ -821,7 +841,8 @@ class _CourierRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final canChange = !busy && (order.stage == TakeawayStage.accepted || order.stage == TakeawayStage.ready);
+    // Kierowcę zmienia się tylko w edycji kursu (02.12.2026, prośba użytkownika).
+    final canChange = !busy && order.editing;
     final label = Row(
       children: [
         Glyph(AppIcons.moped, size: 16, color: order.courierName == null ? _cashColor : _deliveryColor),

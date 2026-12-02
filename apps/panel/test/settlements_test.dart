@@ -44,18 +44,27 @@ SettlementOrder _order(
 
 void main() {
   group('rozliczenia dostawców: kursy', () {
-    test('zamówienia z jednym kursem to jeden wiersz, zamówienie bez kursu to osobny kurs', () {
+    test('kurs łączony rozdzielony: każde zamówienie osobno, z dopiskiem pozostałych numerów (02.12.2026)', () {
       final runs = CourierRun.group([
         _order('a', 12, course: 'k1', choice: 'cash', total: 4000, at: DateTime(2026, 11, 20, 19)),
         _order('b', 11, course: 'k1', choice: 'card_online', total: 6000, at: DateTime(2026, 11, 20, 18, 50)),
         _order('c', 9, choice: 'prepaid', total: 3000, at: DateTime(2026, 11, 20, 12)),
       ]);
-      expect(runs.length, 2);
-      // Najnowszy kurs pierwszy, zamówienia kursu od najmniejszego numeru.
-      expect(runs.first.orders.map((o) => o.number), [11, 12]);
-      expect(runs.first.totalGrosze, 10000);
-      expect(runs.first.vehicleLabel, 'Fiat Punto · BI 12345');
-      expect(runs.last.orders.single.number, 9);
+      expect(runs.length, 3);
+      // Najnowsze pierwsze.
+      expect(runs.map((r) => r.orders.single.number), [12, 11, 9]);
+      expect(runs[0].joinedWith, [11]);
+      expect(runs[1].joinedWith, [12]);
+      expect(runs[2].joinedWith, isEmpty);
+      expect(runs[1].totalGrosze, 6000);
+      expect(runs[0].vehicleLabel, 'Fiat Punto · BI 12345');
+      // Opłacone z góry zamówienie z kursu łączonego jest opłacone i wchodzi do sumy.
+      expect(runs[1].paid, isTrue);
+      final totals = settlementTotals(runs);
+      expect(totals.paidGrosze, 9000);
+      expect(totals.cashGrosze, 4000);
+      expect(totals.cashRuns, 1);
+      expect(totals.cardGrosze, 0);
     });
 
     test('opłacone tylko z góry; gotówka i karta u dostawcy nieopłacone z napisem (02.12.2026)', () {
@@ -72,12 +81,12 @@ void main() {
       expect(_order('a', 1, choice: 'cash').paymentLabel, 'Gotówka u dostawcy');
       expect(_order('a', 1, choice: 'card_on_delivery').paymentLabel, 'Karta u dostawcy');
       expect(_order('a', 1, choice: 'cash').paymentShort, 'Gotówka');
-      // Kurs z jednym nieopłaconym zamówieniem jest nieopłacony (dostawca ma coś do rozliczenia).
+      // Kurs łączony z gotówką i kartą online: dwa wiersze, opłacony tylko ten z góry.
       final mixed = CourierRun.group([
         _order('a', 1, course: 'k', choice: 'card_online'),
         _order('b', 2, course: 'k', choice: 'cash', delivered: false),
-      ]).single;
-      expect(mixed.paid, isFalse);
+      ]);
+      expect(mixed.map((r) => r.paid), unorderedEquals([true, false]));
     });
 
     test('filtry: dostawca, opłacenie i wyszukiwanie; sumy opłaconych i nieopłaconych', () {
@@ -98,7 +107,14 @@ void main() {
       expect(totals.paidRuns, 2);
       expect(totals.unpaidGrosze, 3000);
       expect(totals.unpaidRuns, 1);
+      expect(totals.cashGrosze, 3000);
+      expect(totals.cardGrosze, 0);
       expect(totals.orders, 3);
+      // Karta u dostawcy osobno.
+      final card = settlementTotals(CourierRun.group([_order('d', 4, choice: 'card_on_delivery', total: 2500)]));
+      expect(card.cardGrosze, 2500);
+      expect(card.cardRuns, 1);
+      expect(card.cashGrosze, 0);
     });
 
     test('dowiezione zamówienie za gotówkę nie wchodzi do sumy opłaconych (tylko opłacone z góry)', () {
@@ -166,21 +182,23 @@ void main() {
     await tester.pumpAndSettle();
 
     // Tabela: numery, adresy, dostawcy, auta i płatność.
-    expect(find.text('#11 · Klient 11'), findsOneWidget);
-    expect(find.text('#12 · Klient 12'), findsOneWidget);
+    expect(find.text('#11 · Klient 11 · kurs z #12'), findsOneWidget);
     expect(find.text('Lipowa 11, Białystok'), findsOneWidget);
-    expect(find.text('Fiat Punto · BI 12345'), findsOneWidget);
+    expect(find.text('Fiat Punto · BI 12345'), findsNWidgets(2));
     expect(find.text('Skuter'), findsOneWidget);
     expect(find.text('Nieopłacone · gotówka'), findsOneWidget);
     expect(find.text('Opłacone'), findsNWidgets(2));
     // Opłacone z góry: prepaid (30 zł) nie liczy kursu z gotówką; kurs k1 jest nieopłacony (gotówka u dostawcy).
     expect(find.text('Suma kursów opłaconych z góry'), findsOneWidget);
+    expect(find.text('Suma kursów opłaconych gotówką'), findsOneWidget);
+    expect(find.text('Suma kursów opłaconych kartą'), findsOneWidget);
+    expect(find.text('#12 · Klient 12 · kurs z #11'), findsOneWidget);
     expect(find.textContaining('30,00'), findsWidgets);
 
     // Filtr po dostawcy: sama Ola, jej kurs jest opłacony.
     await tester.tap(find.text('Ola (1)'));
     await tester.pumpAndSettle();
-    expect(find.text('#11 · Klient 11'), findsNothing);
+    expect(find.text('#11 · Klient 11 · kurs z #12'), findsNothing);
     expect(find.text('#9 · Klient 9'), findsOneWidget);
   });
 }
