@@ -1217,6 +1217,7 @@ class StaffPosition {
     required this.permissions,
     this.restaurantId,
     this.systemKey,
+    this.systemPermissions = const [],
   });
 
   final String id;
@@ -1225,23 +1226,50 @@ class StaffPosition {
   /// waiter, cook albo courier przy stanowiskach systemowych.
   final String? systemKey;
   final String name;
+
+  /// Wszystkie uprawnienia stanowiska: przy systemowym te z systemu i dodane przez lokal (0106).
   final List<StaffPermission> permissions;
+
+  /// Uprawnienia stanowiska systemowego z systemu: nie da się ich odebrać, lokal może tylko dodać kolejne
+  /// (03.12.2026, prośba użytkownika). Przy własnym stanowisku puste.
+  final List<StaffPermission> systemPermissions;
 
   bool get isSystem => systemKey != null;
 
   /// Stanowisko „ALL”: zawsze wszystkie uprawnienia, także te dodane w przyszłości.
   bool get isAll => systemKey == 'all';
 
+  /// Uprawnienia dodane przez lokal do stanowiska systemowego.
+  List<StaffPermission> get addedPermissions =>
+      isSystem ? [for (final p in permissions) if (!systemPermissions.contains(p)) p] : const [];
+
+  /// Stanowisko systemowe z uprawnieniami dodanymi przez lokal (`staff_position_extras`), w kolejności uprawnień.
+  StaffPosition withExtras(Iterable<StaffPermission> extras) {
+    if (!isSystem || isAll || extras.isEmpty) return this;
+    final all = {...permissions, ...extras};
+    return StaffPosition(
+      id: id,
+      name: name,
+      restaurantId: restaurantId,
+      systemKey: systemKey,
+      systemPermissions: systemPermissions,
+      permissions: [for (final p in StaffPermission.values) if (all.contains(p)) p],
+    );
+  }
+
   factory StaffPosition.fromJson(Map<String, dynamic> json) {
+    final systemKey = json['system_key'] as String?;
+    final permissions = [
+      for (final k in (json['permissions'] as List? ?? const []))
+        ?StaffPermission.fromKey(k as String),
+    ];
     return StaffPosition(
       id: json['id'] as String,
       restaurantId: json['restaurant_id'] as String?,
-      systemKey: json['system_key'] as String?,
+      systemKey: systemKey,
       name: json['name'] as String,
-      permissions: [
-        for (final k in (json['permissions'] as List? ?? const []))
-          ?StaffPermission.fromKey(k as String),
-      ],
+      permissions: permissions,
+      systemPermissions: systemKey == null ? const [] : permissions,
     );
   }
 }

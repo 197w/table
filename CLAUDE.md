@@ -788,9 +788,19 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   zapis `_persistMember`). Nowe stanowisko to to samo okno dla roli (`_RoleEditor`: nazwa, uprawnienia w grupach
   z „Zaznacz wszystkie”). „Nowe stanowisko” z okna pracownika otwiera okno stanowiska nad nim, a po zapisie wraca
   z nowym stanowiskiem zaznaczonym. Stanowiska jako tabela (`_PositionsTable`: nazwa, systemowe z kłódką,
-  uprawnienia, liczba pracowników); kliknięte stanowisko pokazuje się w miejscu tabeli (`_RoleEditor(inline: true)`:
-  „‹ Stanowiska”, nazwa i uprawnienia w dwóch kolumnach, „Usuń” i „Zapisz” u góry, obok kto ma to stanowisko;
-  systemowe tylko do podglądu).
+  uprawnienia, liczba pracowników, „Szczegóły”). Kliknięte stanowisko otwiera okno przy prawej krawędzi nad tabelą,
+  jak pracownik (03.12.2026, prośba użytkownika: „szczegóły stanowisk zrób tak jak resztę, czyli panel po prawej
+  stronie”; wcześniej w miejscu tabeli z „‹ Stanowiska”): `_RoleEditor(end: true)` jako `endSheet`,
+  `positionSheetWidth` 560 px: nazwa, uprawnienia w grupach, na dole kto ma to stanowisko, „Usuń” i „Zapisz”;
+  ten sam wiersz drugi raz zamyka okno, „Dodaj stanowisko” je zamyka. Stanowiska systemowe (Kelner, Kucharz,
+  Dostawca) nie mają „Usuń” ani pola nazwy, ale można im dodać uprawnienia (03.12.2026, prośba użytkownika:
+  „w stanowiskach dodanych przez system nie da się usuwać, ale da się dodawać nowe uprawnienia”; wcześniej tylko
+  podgląd): uprawnienia z systemu są zaznaczone z kłódką i nie da się ich odebrać (`StaffPosition.systemPermissions`),
+  dodane przez lokal leżą w `staff_position_extras` (0106; wiersz systemowy jest wspólny dla wszystkich lokali),
+  zapis `panel_set_position_extras` (uprawnienie `positions`, zapisuje tylko znane i nie z systemu, pusta lista
+  usuwa wiersz), a `private.member_permissions` je dolicza, więc działają w panelu, w `has_permission` i w Table
+  for employees. `Repository.positions` łączy je w `StaffPosition.permissions` (`withExtras`). ALL ma zawsze
+  wszystkie, więc w oknie wszystko z kłódką i bez przycisków. Test: `test/staff_positions_test.dart`.
   `SegmentedTabs` ma podświetlenie (`_SlidingSegments`), które przesuwa się do wybranej opcji (`IconTabs` od 1.11.2026 bez pigułki).
   Od 16.11.2026 (prośba użytkownika, według zrzutu „Sprzedaż / Goście / Inwentaryzacja”) wszystkie opcje mają tę samą
   szerokość (najdłuższego napisu, a z `expand` równa część całej szerokości; `_RenderIndicatorRow._childConstraints`),
@@ -798,7 +808,11 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Zakładki w nagłówku panelu po lewej to `PanelTabs` (`shared/side_panel.dart`; 03.12.2026, prośba użytkownika ze
   zrzutami „Zespół | Stanowiska” i „Main” z dwiema ikonami): dwie strony to ikona i nazwa w obu, równej szerokości;
   trzy i więcej to wybrana z ikoną i nazwą, a pozostałe same ikony z nazwą w podpowiedzi (`SegmentedTabs(compact:
-  true)`: segmenty o naturalnej szerokości, napis wjeżdża `AnimatedSize`, bez przeciągania po pigułce). Trzy zakładki
+  true, expand: true)`, napis wjeżdża `AnimatedSize`, bez przeciągania po pigułce). Zawsze na całą szerokość panelu
+  (03.12.2026, prośba użytkownika: „te zakładki mają być rozszerzone po całości”; wcześniej przy trzech pigułka
+  miała szerokość treści): przy trzech wybrana ma dwie części szerokości (więcej, gdy nazwa się nie mieści), ikony
+  dzielą resztę po równo, a szerokości przechodzą płynnie razem z podświetleniem (`_compactWidths`,
+  `_RenderIndicatorRow.widths`). Trzy zakładki
   mają Statystyki (Sprzedaż, Goście, Inwentaryzacja), Drukarki i terminal (Etykiety, Paragony, Terminal) i Mapa
   (Kursy, Dostawcy, Historia); dwie: Pracownicy (Zespół, Stanowiska), Godziny pracy (Miesiąc, Tydzień) i Kody
   rabatowe (Kody lokalu, Dla gości). W testach niewybraną z trzech klika się `find.byTooltip`.

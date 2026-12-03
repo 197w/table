@@ -241,11 +241,13 @@ class PanelTabs<T> extends StatelessWidget {
       options: [for (final (value, label, _) in options) (value, label)],
       icons: [for (final (_, _, icon) in options) icon],
       selected: selected,
-      expand: !compact,
+      // Zawsze na całą szerokość panelu (03.12.2026, prośba użytkownika: „te zakładki mają być rozszerzone po
+      // całości”): dwie po równo, przy trzech i więcej wybrana szersza, a ikony dzielą resztę.
+      expand: true,
       compact: compact,
       onChanged: onChanged,
     );
-    return compact ? Align(alignment: Alignment.centerLeft, child: tabs) : tabs;
+    return tabs;
   }
 }
 

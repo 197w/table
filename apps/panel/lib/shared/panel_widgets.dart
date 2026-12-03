@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -493,6 +495,8 @@ class SegmentedTabs<T> extends StatelessWidget {
 
   /// Nazwa tylko przy wybranej opcji, pozostałe same ikony (nazwa w podpowiedzi), każda opcja ma szerokość swojej
   /// treści. Do zakładek z trzema i więcej stronami (03.12.2026, prośba użytkownika; [PanelTabs]). Wymaga [icons].
+  /// Z [expand] na całą szerokość: wybrana ma dwie części (więcej, gdy jej nazwa się nie mieści), a ikony dzielą
+  /// resztę po równo, jak „Main” z dwiema ikonami w UniFi (03.12.2026, prośba użytkownika: „rozszerzone po całości”).
   final bool compact;
 
   /// Na całą dostępną szerokość (np. nad osią czasu w Logach, w panelu Pracowników): opcje dzielą ją po równo,
@@ -503,14 +507,51 @@ class SegmentedTabs<T> extends StatelessWidget {
   /// Ikony przed napisami, w kolejności opcji (jak „People” i „Roles” w UniFi).
   final List<AppIconData>? icons;
 
+  /// Szerokości opcji w trybie samych ikon na całą szerokość [width] (bez obrzeża pigułki): wybrana dostaje dwie
+  /// części, a gdy jej nazwa potrzebuje więcej, tyle, ile potrzebuje (każdej ikonie zostaje co najmniej 40 px);
+  /// pozostałe dzielą resztę po równo.
+  List<double> _compactWidths(BuildContext context, double width, int selected) {
+    final n = options.length;
+    if (n == 0) return const [];
+    if (selected < 0 || n == 1) return List.filled(n, width / n);
+    final painter = TextPainter(
+      text: TextSpan(text: options[selected].$2, style: Theme.of(context).textTheme.labelLarge),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    // Ikona 16, odstęp 7 i margines 11 z każdej strony (jak w _TextSegment), z zapasem na zaokrąglenia.
+    final needed = painter.width + 16 + 7 + 2 * 11 + 2;
+    painter.dispose();
+    const minIcon = 40.0;
+    final share = width / (n + 1);
+    final chosen = math.max(0.0, math.min(math.max(2 * share, needed), width - (n - 1) * minIcon));
+    final rest = (width - chosen) / (n - 1);
+    return [for (var i = 0; i < n; i++) i == selected ? chosen : rest];
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedIndex = options.indexWhere((o) => o.$1 == selected);
     final iconOnly = compact && icons != null;
+    if (iconOnly && expand) {
+      return LayoutBuilder(
+        builder: (context, box) => _segments(
+          selectedIndex,
+          iconOnly,
+          box.hasBoundedWidth ? _compactWidths(context, box.maxWidth - 6, selectedIndex) : null,
+        ),
+      );
+    }
+    return _segments(selectedIndex, iconOnly, null);
+  }
+
+  Widget _segments(int selectedIndex, bool iconOnly, List<double>? widths) {
     return _SlidingSegments(
       selectedIndex: selectedIndex,
       expand: expand && !iconOnly,
-      natural: iconOnly,
+      natural: iconOnly && widths == null,
+      widths: widths,
       // Przeciąganie zakłada równe szerokości opcji, więc w trybie samych ikon go nie ma.
       onSelect: iconOnly
           ? null
@@ -580,6 +621,7 @@ class _SlidingSegments extends StatefulWidget {
     required this.children,
     this.expand = false,
     this.natural = false,
+    this.widths,
     this.onSelect,
   });
 
@@ -590,6 +632,9 @@ class _SlidingSegments extends StatefulWidget {
 
   /// Każda opcja ma szerokość swojej treści (tryb samych ikon), a nie najdłuższej.
   final bool natural;
+
+  /// Stałe szerokości opcji (tryb samych ikon na całą szerokość); zmiana przechodzi płynnie.
+  final List<double>? widths;
 
   /// Opcja pod myszą albo palcem przy przeciąganiu po pigułce (opcje mają równe szerokości).
   final ValueChanged<int>? onSelect;
@@ -656,6 +701,7 @@ class _SlidingSegmentsState extends State<_SlidingSegments> with SingleTickerPro
         selected: widget.selectedIndex,
         expand: widget.expand,
         natural: widget.natural,
+        widths: widget.widths,
         progress: _progress,
         decoration: BoxDecoration(
           color: dark ? const Color(0xFF26262B) : AppColors.surface,
@@ -687,18 +733,21 @@ class _IndicatorRow extends MultiChildRenderObjectWidget {
     required this.decoration,
     required super.children,
     this.natural = false,
+    this.widths,
   });
 
   final int selected;
   final bool expand;
   final bool natural;
+  final List<double>? widths;
   final Animation<double> progress;
   final BoxDecoration decoration;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
       _RenderIndicatorRow(selected, expand, progress, decoration, createLocalImageConfiguration(context))
-        ..natural = natural;
+        ..natural = natural
+        ..widths = widths;
 
   @override
   void updateRenderObject(BuildContext context, _RenderIndicatorRow renderObject) {
@@ -706,6 +755,7 @@ class _IndicatorRow extends MultiChildRenderObjectWidget {
       ..selected = selected
       ..expand = expand
       ..natural = natural
+      ..widths = widths
       ..progress = progress
       ..decoration = decoration
       ..configuration = createLocalImageConfiguration(context);
@@ -736,6 +786,21 @@ class _RenderIndicatorRow extends RenderBox
     markNeedsLayout();
   }
 
+  /// Stałe szerokości opcji. Nowe szerokości przychodzą razem ze zmianą wyboru, więc opcje przechodzą do nich
+  /// od obecnych w rytmie podświetlenia ([_progress]); przy zmianie rozmiaru okna (bez ruchu) od razu.
+  List<double>? _widths;
+  List<double>? _fromWidths;
+  set widths(List<double>? value) {
+    if (listEquals(value, _widths)) return;
+    final current = [for (final c in _children) if (c.hasSize) c.size.width];
+    _fromWidths = current.isNotEmpty && current.length == childCount ? current : null;
+    _widths = value;
+    markNeedsLayout();
+  }
+
+  /// Ruch podświetlenia: przy stałych szerokościach w trakcie zmiany także układ opcji.
+  void _onProgress() => _fromWidths != null ? markNeedsLayout() : markNeedsPaint();
+
   int _selected;
   set selected(int value) {
     if (value == _selected) return;
@@ -749,8 +814,8 @@ class _RenderIndicatorRow extends RenderBox
   set progress(Animation<double> value) {
     if (value == _progress) return;
     if (attached) {
-      _progress.removeListener(markNeedsPaint);
-      value.addListener(markNeedsPaint);
+      _progress.removeListener(_onProgress);
+      value.addListener(_onProgress);
     }
     _progress = value;
     markNeedsPaint();
@@ -786,12 +851,12 @@ class _RenderIndicatorRow extends RenderBox
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _progress.addListener(markNeedsPaint);
+    _progress.addListener(_onProgress);
   }
 
   @override
   void detach() {
-    _progress.removeListener(markNeedsPaint);
+    _progress.removeListener(_onProgress);
     super.detach();
   }
 
@@ -811,12 +876,16 @@ class _RenderIndicatorRow extends RenderBox
 
   // Wszystkie opcje mają szerokość najdłuższej, więc rząd to liczba opcji razy ta szerokość.
   @override
-  double computeMinIntrinsicWidth(double height) => _natural
+  double computeMinIntrinsicWidth(double height) => _widths != null
+      ? _widths!.fold(0, (sum, w) => sum + w)
+      : _natural
       ? _children.fold<double>(0, (sum, c) => sum + c.getMinIntrinsicWidth(height))
       : childCount * _children.fold<double>(0, (m, c) => math.max(m, c.getMinIntrinsicWidth(height)));
 
   @override
-  double computeMaxIntrinsicWidth(double height) => _natural
+  double computeMaxIntrinsicWidth(double height) => _widths != null
+      ? _widths!.fold(0, (sum, w) => sum + w)
+      : _natural
       ? _children.fold<double>(0, (sum, c) => sum + c.getMaxIntrinsicWidth(height))
       : childCount * _children.fold<double>(0, (m, c) => math.max(m, c.getMaxIntrinsicWidth(height)));
 
@@ -836,6 +905,17 @@ class _RenderIndicatorRow extends RenderBox
   /// (gdy miejsca brakuje, równa część dostępnej szerokości), z [_expand] równa część całej dostępnej szerokości.
   List<BoxConstraints> _childConstraints(BoxConstraints constraints) {
     if (childCount == 0) return const [];
+    if (_widths case final widths? when widths.length == childCount) {
+      final t = _progress.value;
+      final from = _fromWidths;
+      final animate = from != null && from.length == childCount && t < 1;
+      return [
+        for (var i = 0; i < childCount; i++)
+          BoxConstraints.tightFor(
+            width: animate ? lerpDouble(from[i], widths[i], t)! : widths[i],
+          ).copyWith(maxHeight: constraints.maxHeight),
+      ];
+    }
     // Szerokość treści: opcja z nazwą rozsuwa się (AnimatedSize), więc luźne ograniczenie zamiast stałego.
     if (_natural) return List.filled(childCount, BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: constraints.maxHeight));
     var each = _children.fold<double>(0, (m, c) => math.max(m, c.getMaxIntrinsicWidth(constraints.maxHeight)));
@@ -865,6 +945,7 @@ class _RenderIndicatorRow extends RenderBox
   @override
   void performLayout() {
     final each = _childConstraints(constraints);
+    if (_progress.value >= 1) _fromWidths = null;
     var height = 0.0;
     for (final (i, c) in _children.indexed) {
       c.layout(each[i], parentUsesSize: true);

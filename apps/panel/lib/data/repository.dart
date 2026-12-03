@@ -2657,8 +2657,39 @@ class PanelRepository {
           .or('restaurant_id.is.null,restaurant_id.eq.$restaurantId')
           .order('sort')
           .order('name');
-      return rows.map(StaffPosition.fromJson).toList();
+      // Uprawnienia dodane przez lokal do stanowisk systemowych (0106).
+      final extras = await _db
+          .from('staff_position_extras')
+          .select('position_id, permissions')
+          .eq('restaurant_id', restaurantId);
+      final added = {
+        for (final e in extras)
+          e['position_id'] as String: [
+            for (final k in (e['permissions'] as List? ?? const [])) ?StaffPermission.fromKey(k as String),
+          ],
+      };
+      return [
+        for (final p in rows.map(StaffPosition.fromJson)) p.withExtras(added[p.id] ?? const []),
+      ];
     });
+  }
+
+  /// Uprawnienia dodane przez lokal do stanowiska systemowego (0106): cała lista dodanych, bez tych z systemu.
+  Future<void> setPositionExtras({
+    required String restaurantId,
+    required String positionId,
+    required List<StaffPermission> permissions,
+  }) {
+    return _guard(
+      () => _db.rpc(
+        'panel_set_position_extras',
+        params: {
+          'p_restaurant_id': restaurantId,
+          'p_position_id': positionId,
+          'p_permissions': [for (final p in permissions) p.key],
+        },
+      ),
+    );
   }
 
   /// Zapisuje własne stanowisko i zwraca jego numer (nowy przy dodaniu).

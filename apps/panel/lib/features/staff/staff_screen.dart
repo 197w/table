@@ -224,7 +224,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   String? _memberId;
   StaffMember? _editMember;
 
-  /// Stanowisko, którego szczegóły są w miejscu tabeli.
+  /// Stanowisko, którego szczegóły są w oknie z prawej.
   String? _positionId;
 
   /// Otwarte okno stanowiska: (position: null) to nowe stanowisko.
@@ -314,7 +314,11 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     }
   }
 
-  void _openRole(StaffPosition? position) => setState(() => _role = (position: position));
+  /// Nowe stanowisko w oknie obok panelu; okno stanowiska z prawej się zamyka.
+  void _openRole(StaffPosition? position) => setState(() {
+    _role = (position: position);
+    _positionId = null;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -444,25 +448,15 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
           ),
         ),
       ),
-      // Stanowisko w miejscu tabeli: uprawnienia (własne do zmiany) i kto je ma.
-      _View.positions when openPosition != null => _RoleEditor(
-        key: ValueKey('stanowisko ${openPosition.id}'),
-        restaurantId: restaurant.id,
-        position: openPosition,
-        inline: true,
-        members: all,
-        onClose: () => setState(() => _positionId = null),
-        onSaved: (_) => showMessage(context, 'Stanowisko zapisane.', tone: ToastTone.success),
-      ),
       _View.positions => Padding(
         padding: const EdgeInsets.fromLTRB(24, 16, 32, 16),
         child: _PositionsTable(
-          restaurantId: restaurant.id,
           positions: positions,
           members: all,
           query: query,
+          openId: openPosition?.id,
           onOpen: (p) => setState(() {
-            _positionId = p.id;
+            _positionId = _positionId == p.id ? null : p.id;
             _role = null;
           }),
         ),
@@ -527,25 +521,39 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
     return _StaffLayout(
       panel: panel,
-      // Szczegóły pracownika z prawej, nad tabelą (03.12.2026).
-      endSheet: view == _View.team && openMember != null
-          ? _MemberDetails(
-              key: ValueKey('pracownik ${openMember.id}'),
-              restaurantId: restaurant.id,
-              member: openMember,
-              onClose: () => setState(() {
-                _memberId = null;
-                _editMember = null;
-              }),
-              onEdit: canStaff
-                  ? (m) => setState(() {
-                      _editMember = m;
-                      _addingMember = false;
-                      _role = null;
-                    })
-                  : null,
-            )
-          : null,
+      // Szczegóły pracownika i stanowiska z prawej, nad tabelą (03.12.2026).
+      endSheet: switch (view) {
+        _View.team when openMember != null => _MemberDetails(
+          key: ValueKey('pracownik ${openMember.id}'),
+          restaurantId: restaurant.id,
+          member: openMember,
+          onClose: () => setState(() {
+            _memberId = null;
+            _editMember = null;
+          }),
+          onEdit: canStaff
+              ? (m) => setState(() {
+                  _editMember = m;
+                  _addingMember = false;
+                  _role = null;
+                })
+              : null,
+        ),
+        _View.positions when openPosition != null => SizedBox(
+          key: ValueKey('stanowisko ${openPosition.id}'),
+          width: positionSheetWidth,
+          child: _RoleEditor(
+            key: ValueKey('stanowisko ${openPosition.id} ${openPosition.permissions.length}'),
+            restaurantId: restaurant.id,
+            position: openPosition,
+            end: true,
+            members: all,
+            onClose: () => setState(() => _positionId = null),
+            onSaved: (_) => showMessage(context, 'Stanowisko zapisane.', tone: ToastTone.success),
+          ),
+        ),
+        _ => null,
+      },
       sheet: sheets.isEmpty
           ? null
           : SizedBox(
@@ -553,7 +561,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
               width: sideSheetWidth,
               child: IndexedStack(index: sheets.length - 1, sizing: StackFit.expand, children: sheets),
             ),
-      content: TabContent(tab: '$view ${openPosition?.id}', child: content),
+      content: TabContent(tab: '$view', child: content),
     );
   }
 }
@@ -2617,17 +2625,17 @@ String _permissionSummary(StaffPosition p) => p.isAll
     : p.permissions.map((x) => x.label).join(' · ');
 
 /// Stanowiska jak „Roles” w UniFi: nazwa (systemowe z kłódką), uprawnienia i liczba pracowników.
-/// Kliknięcie stanowiska pokazuje jego szczegóły w miejscu tabeli; systemowych nie da się zmienić ani usunąć.
-class _PositionsTable extends ConsumerWidget {
+/// Kliknięcie stanowiska albo „Szczegóły” otwiera okno z prawej ([_RoleEditor.end]), drugie kliknięcie je zamyka.
+/// Systemowych nie da się usunąć ani przemianować, ale można im dodać uprawnienia (0106).
+class _PositionsTable extends StatelessWidget {
   const _PositionsTable({
-    required this.restaurantId,
     required this.positions,
     required this.members,
     required this.query,
     required this.onOpen,
+    this.openId,
   });
 
-  final String restaurantId;
   final List<StaffPosition> positions;
   final List<StaffMember> members;
 
@@ -2635,8 +2643,11 @@ class _PositionsTable extends ConsumerWidget {
   final String query;
   final ValueChanged<StaffPosition> onOpen;
 
+  /// Stanowisko otwarte w oknie z prawej (wiersz podświetlony).
+  final String? openId;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final list = [
       for (final p in positions)
@@ -2654,7 +2665,7 @@ class _PositionsTable extends ConsumerWidget {
                 tableHead(context, 'Nazwa', 3),
                 tableHead(context, 'Uprawnienia', 6),
                 tableHead(context, 'Pracownicy', 0, align: TextAlign.right, width: 88),
-                const SizedBox(width: 96),
+                const SizedBox(width: 112),
               ],
             ),
           ),
@@ -2676,7 +2687,7 @@ class _PositionsTable extends ConsumerWidget {
                     final summary = _permissionSummary(p);
                     final people = members.where((m) => m.positionIds.contains(p.id)).length;
                     return Material(
-                      color: Colors.transparent,
+                      color: p.id == openId ? AppColors.accentTint : Colors.transparent,
                       child: InkWell(
                         onTap: () => onOpen(p),
                         child: SizedBox(
@@ -2700,7 +2711,8 @@ class _PositionsTable extends ConsumerWidget {
                                       if (p.isSystem) ...[
                                         const SizedBox(width: 8),
                                         Tooltip(
-                                          message: 'Dodane przez system, nie da się go zmienić ani usunąć',
+                                          message: 'Dodane przez system: nie da się go usunąć ani zmienić nazwy, '
+                                              'można dodać uprawnienia',
                                           child: Glyph(AppIcons.lock, size: 13, color: AppColors.textMuted),
                                         ),
                                       ],
@@ -2730,25 +2742,18 @@ class _PositionsTable extends ConsumerWidget {
                                   ),
                                 ),
                                 SizedBox(
-                                  width: 96,
-                                  child: p.isSystem
-                                      ? null
-                                      : Row(
-                                          mainAxisAlignment: MainAxisAlignment.end,
-                                          children: [
-                                            IconButton(
-                                              tooltip: 'Zmień',
-                                              visualDensity: VisualDensity.compact,
-                                              icon: const Glyph(AppIcons.pencil, size: 16),
-                                              onPressed: () => onOpen(p),
-                                            ),
-                                            DeleteButton(
-                                              tooltip: 'Usuń',
-                                              compact: true,
-                                              onPressed: () => _deletePosition(context, ref, restaurantId, p),
-                                            ),
-                                          ],
-                                        ),
+                                  width: 112,
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: () => onOpen(p),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: AppColors.accent,
+                                        minimumSize: const Size(0, 34),
+                                      ),
+                                      child: const Text('Szczegóły'),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -3245,9 +3250,14 @@ class _MemberSheetState extends ConsumerState<_MemberSheet> {
   }
 }
 
-/// Stanowisko: nowe w oknie obok panelu (ten sam wygląd co nowy pracownik), a istniejące w miejscu tabeli
-/// ([inline]: uprawnienia w dwóch kolumnach i kto ma to stanowisko). Nazwa i uprawnienia w grupach
-/// z „Zaznacz wszystkie”; systemowe stanowiska tylko do podglądu.
+/// Szerokość okna ze szczegółami stanowiska przy prawej krawędzi.
+const positionSheetWidth = 560.0;
+
+/// Stanowisko: nowe w oknie obok panelu (ten sam wygląd co nowy pracownik), a istniejące w oknie przy prawej krawędzi
+/// nad tabelą ([end]; 03.12.2026, prośba użytkownika: „szczegóły stanowisk zrób tak jak resztę, czyli panel po prawej
+/// stronie”; wcześniej w miejscu tabeli): nazwa, uprawnienia w grupach z „Zaznacz wszystkie” i kto ma to stanowisko.
+/// Systemowe: bez zmiany nazwy i bez „Usuń”, uprawnienia z systemu zablokowane, a kolejne można dodać (0106;
+/// ALL ma zawsze wszystkie).
 class _RoleEditor extends ConsumerStatefulWidget {
   const _RoleEditor({
     super.key,
@@ -3255,23 +3265,23 @@ class _RoleEditor extends ConsumerStatefulWidget {
     required this.onClose,
     required this.onSaved,
     this.position,
-    this.inline = false,
+    this.end = false,
     this.members = const [],
   });
 
   final String restaurantId;
   final StaffPosition? position;
 
-  /// Zamknięcie okna albo powrót do tabeli stanowisk.
+  /// Zamknięcie okna.
   final VoidCallback onClose;
 
   /// Po zapisie: numer stanowiska (nowy przy dodaniu).
   final ValueChanged<String> onSaved;
 
-  /// W miejscu tabeli zamiast okna obok panelu.
-  final bool inline;
+  /// Okno przy prawej krawędzi (szczegóły istniejącego stanowiska) zamiast okna obok panelu.
+  final bool end;
 
-  /// Pracownicy lokalu (w miejscu tabeli: kto ma to stanowisko).
+  /// Pracownicy lokalu (w oknie z prawej: kto ma to stanowisko).
   final List<StaffMember> members;
 
   @override
@@ -3285,6 +3295,13 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
       : {...?widget.position?.permissions};
   bool _busy = false;
 
+  /// Uprawnienia, których nie da się odznaczyć: z systemu przy stanowisku systemowym, przy ALL wszystkie.
+  Set<StaffPermission> get _locked {
+    final position = widget.position;
+    if (position == null || !position.isSystem) return const {};
+    return position.isAll ? {...StaffPermission.values} : {...position.systemPermissions};
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -3292,6 +3309,8 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
   }
 
   Future<void> _save() async {
+    final position = widget.position;
+    if (position != null && position.isSystem) return _saveExtras(position);
     final name = _name.text.trim();
     if (name.isEmpty) {
       showMessage(context, 'Wpisz nazwę stanowiska.');
@@ -3306,7 +3325,7 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
     try {
       final id = await ref.read(repositoryProvider).savePosition(
         restaurantId: widget.restaurantId,
-        id: widget.position?.id,
+        id: position?.id,
         name: name,
         permissions: [
           for (final p in StaffPermission.values)
@@ -3330,6 +3349,29 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
     }
   }
 
+  /// Stanowisko systemowe: zapisują się tylko uprawnienia dodane przez lokal.
+  Future<void> _saveExtras(StaffPosition position) async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(repositoryProvider).setPositionExtras(
+        restaurantId: widget.restaurantId,
+        positionId: position.id,
+        permissions: [
+          for (final p in StaffPermission.values)
+            if (_permissions.contains(p) && !position.systemPermissions.contains(p)) p,
+        ],
+      );
+      ref
+        ..invalidate(positionsProvider(widget.restaurantId))
+        ..invalidate(staffProvider(widget.restaurantId));
+      if (mounted) widget.onSaved(position.id);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e), tone: ToastTone.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _delete() async {
     if (await _deletePosition(context, ref, widget.restaurantId, widget.position!)) widget.onClose();
   }
@@ -3339,6 +3381,8 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
     final text = Theme.of(context).textTheme;
     final position = widget.position;
     final system = position?.isSystem ?? false;
+    final all = position?.isAll ?? false;
+    final locked = _locked;
     final groups = <String, List<StaffPermission>>{};
     for (final p in StaffPermission.values) {
       groups.putIfAbsent(p.group, () => []).add(p);
@@ -3349,25 +3393,21 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
           title: group,
           permissions: list,
           selected: _permissions,
-          enabled: !system,
+          locked: locked,
           onChanged: (p, on) => setState(() => on ? _permissions.add(p) : _permissions.remove(p)),
-          onAll: (on) => setState(() => on ? _permissions.addAll(list) : _permissions.removeAll(list)),
+          onAll: (on) => setState(() {
+            final free = [for (final p in list) if (!locked.contains(p)) p];
+            on ? _permissions.addAll(free) : _permissions.removeAll(free);
+          }),
         ),
     ];
-    final nameField = SheetField(
-      label: 'Nazwa',
-      child: TextField(
-        controller: _name,
-        autofocus: position == null,
-        maxLength: 40,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: sheetInput(hint: 'Barman, Kierownik zmiany, Hostessa'),
-      ),
-    );
-    final heading = SheetHeading('Uprawnienia', trailing: '${_permissions.length} z ${StaffPermission.values.length}');
+    final added = [for (final p in _permissions) if (system && !locked.contains(p)) p].length;
     final hint = Text(
-      system
-          ? 'Stanowisko dodane przez system: nie da się zmienić jego nazwy ani uprawnień.'
+      all
+          ? 'Stanowisko ALL ma zawsze wszystkie uprawnienia, także te dodane w przyszłości.'
+          : system
+          ? 'Stanowisko dodane przez system: nie da się go usunąć ani zmienić jego nazwy. Uprawnień z systemu '
+                '(z kłódką) nie da się odebrać, ale możesz dodać kolejne.'
           : 'Pracownik widzi i otwiera tylko te zakładki i przyciski, do których ma uprawnienia.',
       style: text.bodySmall?.copyWith(color: AppColors.textMuted),
     );
@@ -3378,155 +3418,88 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
             style: TextButton.styleFrom(foregroundColor: AppColors.error),
             child: const Text('Usuń'),
           );
-    final save = system
+    final save = all
         ? null
         : FilledButton(
             onPressed: _busy ? null : _save,
             child: Text(position == null ? 'Dodaj stanowisko' : 'Zapisz'),
           );
-
-    if (!widget.inline) {
-      return SideSheetFrame(
-        title: position == null ? 'Nowe stanowisko' : position.name,
-        onClose: widget.onClose,
-        footer: Row(
-          children: [
-            if (delete != null) ...[delete, const SizedBox(width: 8)],
-            Expanded(child: save ?? const SizedBox.shrink()),
-          ],
-        ),
-        children: [
-          nameField,
-          const SizedBox(height: 24),
-          heading,
-          const SizedBox(height: 4),
-          hint,
-          const SizedBox(height: 12),
-          for (final card in groupCards) ...[card, const SizedBox(height: 10)],
-        ],
-      );
-    }
-
-    // W miejscu tabeli: powrót, nazwa i przyciski u góry, uprawnienia w dwóch kolumnach, obok kto ma stanowisko.
     final people = [for (final m in widget.members) if (position != null && m.positionIds.contains(position.id)) m];
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 32, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed: widget.onClose,
-                style: TextButton.styleFrom(foregroundColor: AppColors.textMuted, minimumSize: const Size(0, 40)),
-                icon: const Glyph(AppIcons.caretLeft, size: 14),
-                label: const Text('Stanowiska'),
-              ),
-              const Spacer(),
-              if (delete != null) ...[delete, const SizedBox(width: 8)],
-              ?save,
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Flexible(child: Text(position?.name ?? '', style: text.headlineSmall)),
-              if (system) ...[
-                const SizedBox(width: 10),
-                Glyph(AppIcons.lock, size: 16, color: AppColors.textMuted),
+
+    return SideSheetFrame(
+      end: widget.end,
+      title: position == null ? 'Nowe stanowisko' : position.name,
+      subtitle: position == null
+          ? null
+          : system
+          ? 'Dodane przez system${added > 0 ? ' · dodane uprawnienia: $added' : ''}'
+          : 'Pracownicy: ${people.length}',
+      onClose: widget.onClose,
+      footer: save == null && delete == null
+          ? null
+          : Row(
+              children: [
+                if (delete != null) ...[delete, const SizedBox(width: 8)],
+                Expanded(child: save ?? const SizedBox.shrink()),
               ],
-            ],
+            ),
+      children: [
+        if (!system) ...[
+          SheetField(
+            label: 'Nazwa',
+            child: TextField(
+              controller: _name,
+              autofocus: position == null,
+              maxLength: 40,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: sheetInput(hint: 'Barman, Kierownik zmiany, Hostessa'),
+            ),
           ),
-          const SizedBox(height: 20),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          const SizedBox(height: 24),
+        ],
+        SheetHeading('Uprawnienia', trailing: '${_permissions.length} z ${StaffPermission.values.length}'),
+        const SizedBox(height: 4),
+        hint,
+        const SizedBox(height: 12),
+        for (final card in groupCards) ...[card, const SizedBox(height: 10)],
+        if (widget.end && position != null) ...[
+          const SizedBox(height: 14),
+          SheetHeading('Pracownicy', trailing: '${people.length}'),
+          const SizedBox(height: 8),
+          if (people.isEmpty)
+            Text('Nikt nie ma tego stanowiska.', style: text.bodySmall?.copyWith(color: AppColors.textMuted))
+          else
+            for (final m in people)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
                   children: [
-                    if (!system) ...[
-                      ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: nameField),
-                      const SizedBox(height: 24),
-                    ],
-                    heading,
-                    const SizedBox(height: 4),
-                    hint,
-                    const SizedBox(height: 12),
-                    LayoutBuilder(
-                      builder: (context, box) {
-                        const gap = 12.0;
-                        final columns = box.maxWidth >= 640 ? 2 : 1;
-                        final width = (box.maxWidth - gap * (columns - 1)) / columns;
-                        return Wrap(
-                          spacing: gap,
-                          runSpacing: gap,
-                          children: [for (final card in groupCards) SizedBox(width: width, child: card)],
-                        );
-                      },
+                    StaffAvatar(
+                      name: m.name,
+                      color: staffColors[m.color % staffColors.length],
+                      size: 26,
+                      dimmed: !m.active,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        m.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodyMedium?.copyWith(color: m.active ? AppColors.text : AppColors.textMuted),
+                      ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 24),
-              SizedBox(
-                width: 260,
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.ring),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text('Pracownicy (${people.length})', style: text.labelLarge?.copyWith(fontFeatures: _tabular)),
-                      const SizedBox(height: 10),
-                      if (people.isEmpty)
-                        Text(
-                          'Nikt nie ma tego stanowiska.',
-                          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                        )
-                      else
-                        for (final m in people)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 5),
-                            child: Row(
-                              children: [
-                                StaffAvatar(
-                                  name: m.name,
-                                  color: staffColors[m.color % staffColors.length],
-                                  size: 26,
-                                  dimmed: !m.active,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    m.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: text.bodyMedium?.copyWith(
-                                      color: m.active ? AppColors.text : AppColors.textMuted,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
-      ),
+      ],
     );
   }
 }
 
 /// Grupa uprawnień w oknie stanowiska (np. Sala, Zamówienia): karta z nazwą, „Zaznacz wszystkie”
-/// i polami wyboru z opisem.
+/// i polami wyboru z opisem. Uprawnienia z [locked] są zaznaczone z kłódką i nie da się ich odznaczyć.
 class _PermissionGroup extends StatelessWidget {
   const _PermissionGroup({
     required this.title,
@@ -3534,7 +3507,7 @@ class _PermissionGroup extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     required this.onAll,
-    this.enabled = true,
+    this.locked = const {},
   });
 
   final String title;
@@ -3543,60 +3516,77 @@ class _PermissionGroup extends StatelessWidget {
   final void Function(StaffPermission p, bool on) onChanged;
   final ValueChanged<bool> onAll;
 
-  /// False: tylko podgląd (systemowe stanowisko).
-  final bool enabled;
+  /// Uprawnienia stanowiska systemowego z systemu (przy ALL wszystkie).
+  final Set<StaffPermission> locked;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final all = permissions.every(selected.contains);
+    final free = [for (final p in permissions) if (!locked.contains(p)) p];
+    final all = free.every(selected.contains);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 4, 6, 8),
       decoration: BoxDecoration(color: AppColors.surfaceRaised, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(title, style: text.labelLarge)),
-              if (enabled)
-              TextButton(
-                onPressed: () => onAll(!all),
-                style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 8)),
-                child: Text(all ? 'Odznacz' : 'Zaznacz wszystkie'),
-              ),
-            ],
+          SizedBox(
+            height: 40,
+            child: Row(
+              children: [
+                Expanded(child: Text(title, style: text.labelLarge)),
+                if (free.isNotEmpty)
+                  TextButton(
+                    onPressed: () => onAll(!all),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: Text(all ? 'Odznacz' : 'Zaznacz wszystkie'),
+                  ),
+              ],
+            ),
           ),
-          if (!enabled) const SizedBox(height: 8),
           for (final p in permissions)
-            InkWell(
-              onTap: enabled ? () => onChanged(p, !selected.contains(p)) : null,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: PanelCheck(
-                        value: selected.contains(p),
-                        onChanged: enabled ? (v) => onChanged(p, v ?? false) : null,
-                      ),
+            Builder(
+              builder: (context) {
+                final fixed = locked.contains(p);
+                final on = fixed || selected.contains(p);
+                return InkWell(
+                  onTap: fixed ? null : () => onChanged(p, !on),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: PanelCheck(value: on, onChanged: fixed ? null : (v) => onChanged(p, v ?? false)),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(p.label, style: text.bodyMedium),
+                              Text(p.description, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                            ],
+                          ),
+                        ),
+                        if (fixed)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 2, 6, 0),
+                            child: Tooltip(
+                              message: 'Z systemu, nie da się odebrać',
+                              child: Glyph(AppIcons.lock, size: 13, color: AppColors.textMuted),
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p.label, style: text.bodyMedium),
-                          Text(p.description, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
         ],
       ),
