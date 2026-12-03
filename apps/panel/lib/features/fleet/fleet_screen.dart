@@ -37,7 +37,7 @@ const _tabular = [FontFeature.tabularFigures()];
 const _plateWidth = 132.0;
 const _vinWidth = 200.0;
 const _courierWidth = 180.0;
-const _checksWidth = 48.0;
+const _detailsWidth = 112.0;
 
 /// Flota (`/flota`, uprawnienie `fleet`) w układzie jak Pracownicy (4.11.2026, prośba użytkownika: lista zamiast
 /// kafli): po lewej zwijany panel z wyszukiwaniem (nazwa, rejestracja, VIN, dzisiejszy dostawca), „Dodaj pojazd”
@@ -59,8 +59,8 @@ class _FleetScreenState extends ConsumerState<FleetScreen> {
   final _closed = <String>{};
   bool _panelOpen = true;
 
-  /// Pojazd z otwartym oknem „Przebieg i zdjęcia” po prawej.
-  Vehicle? _checks;
+  /// Otwarte okno „Szczegóły” po prawej: (vehicle: null) to nowy pojazd.
+  ({Vehicle? vehicle})? _details;
 
   @override
   void dispose() {
@@ -68,14 +68,11 @@ class _FleetScreenState extends ConsumerState<FleetScreen> {
     super.dispose();
   }
 
-  Future<void> _edit(String restaurantId, [Vehicle? vehicle]) async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => _VehicleDialog(restaurantId: restaurantId, vehicle: vehicle),
-    );
-    if (saved == true) ref.invalidate(vehiclesProvider(restaurantId));
-    ref.invalidate(vehicleNotesProvider(restaurantId));
-  }
+  /// Szczegóły pojazdu z prawej (03.12.2026, zamiast okna na środku); bez pojazdu: nowy pojazd. Ten sam pojazd
+  /// drugi raz zamyka okno.
+  void _open([Vehicle? vehicle]) => setState(() {
+    _details = vehicle != null && _details?.vehicle?.id == vehicle.id ? null : (vehicle: vehicle);
+  });
 
   void _toggle<T>(Set<T> set, T value) => setState(() => set.contains(value) ? set.remove(value) : set.add(value));
 
@@ -115,7 +112,14 @@ class _FleetScreenState extends ConsumerState<FleetScreen> {
       search: _search,
       searchHint: 'Szukaj pojazdu',
       onSearch: () => setState(() {}),
-      actions: [if (canEdit) PanelAction(label: 'Dodaj pojazd', onTap: () => _edit(restaurant.id))],
+      actions: [
+        if (canEdit)
+          PanelAction(
+            label: 'Dodaj pojazd',
+            active: _details != null && _details!.vehicle == null,
+            onTap: () => setState(() => _details = (vehicle: null)),
+          ),
+      ],
       children: [
         FilterSection(
           title: 'Rodzaj',
@@ -176,7 +180,7 @@ class _FleetScreenState extends ConsumerState<FleetScreen> {
               title: 'Brak pojazdów',
               message: 'Dodaj auto, skuter albo rower. Dostawcę wybiera się na dany dzień w Grafiku albo Dostawach.',
               actionLabel: canEdit ? 'Dodaj pojazd' : null,
-              onAction: canEdit ? () => _edit(restaurant.id) : null,
+              onAction: canEdit ? () => setState(() => _details = (vehicle: null)) : null,
             )
           : Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 32, 16),
@@ -184,9 +188,8 @@ class _FleetScreenState extends ConsumerState<FleetScreen> {
                 vehicles: vehicles,
                 today: today,
                 notes: notes,
-                onOpen: canEdit ? (v) => _edit(restaurant.id, v) : null,
-                checksOpen: _checks?.id,
-                onChecks: (v) => setState(() => _checks = _checks?.id == v.id ? null : v),
+                onOpen: _open,
+                openId: _details?.vehicle?.id,
               ),
             ),
     );
@@ -196,13 +199,14 @@ class _FleetScreenState extends ConsumerState<FleetScreen> {
       onToggle: () => setState(() => _panelOpen = !_panelOpen),
       panel: panel,
       content: content,
-      // „Przebieg i zdjęcia” z prawej, nad tabelą (25.11.2026, zamiast okna na środku).
-      endSheet: switch (_checks) {
-        final v? => VehicleChecksSheet(
-          key: ValueKey(v.id),
+      // „Szczegóły” z prawej, nad tabelą (03.12.2026): dane auta, notatki, przebieg i zdjęcia.
+      endSheet: switch (_details) {
+        (vehicle: final v) => VehicleDetailsSheet(
+          key: ValueKey(v?.id ?? 'nowy pojazd'),
           restaurantId: restaurant.id,
-          vehicle: v,
-          onClose: () => setState(() => _checks = null),
+          vehicle: v == null ? null : all.where((x) => x.id == v.id).firstOrNull ?? v,
+          canEdit: canEdit,
+          onClose: () => setState(() => _details = null),
         ),
         null => null,
       },
@@ -217,22 +221,20 @@ class _VehicleTable extends StatelessWidget {
     required this.today,
     required this.notes,
     required this.onOpen,
-    required this.onChecks,
-    this.checksOpen,
+    this.openId,
   });
 
   final List<Vehicle> vehicles;
 
-  /// Pojazd z otwartym oknem „Przebieg i zdjęcia”.
-  final String? checksOpen;
+  /// Pojazd z otwartym oknem „Szczegóły”.
+  final String? openId;
 
   /// Kto jeździ danym pojazdem dziś.
   final Map<String, String?> today;
 
   /// Notatki od najnowszej.
   final Map<String, List<Note>> notes;
-  final ValueChanged<Vehicle>? onOpen;
-  final ValueChanged<Vehicle> onChecks;
+  final ValueChanged<Vehicle> onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +253,7 @@ class _VehicleTable extends StatelessWidget {
                 tableHead(context, 'VIN', 0, width: _vinWidth),
                 tableHead(context, 'Dziś', 0, width: _courierWidth),
                 tableHead(context, 'Notatka', 3),
-                const SizedBox(width: _checksWidth),
+                const SizedBox(width: _detailsWidth),
               ],
             ),
           ),
@@ -274,9 +276,8 @@ class _VehicleTable extends StatelessWidget {
                       vehicle: v,
                       courier: today[v.id],
                       notes: notes[v.id] ?? const [],
-                      onTap: onOpen == null ? null : () => onOpen!(v),
-                      onChecks: () => onChecks(v),
-                      checksOpen: checksOpen == v.id,
+                      onTap: () => onOpen(v),
+                      open: openId == v.id,
                     );
                   },
                 ),
@@ -292,18 +293,16 @@ class _VehicleRow extends StatelessWidget {
     required this.courier,
     required this.notes,
     required this.onTap,
-    required this.onChecks,
-    this.checksOpen = false,
+    this.open = false,
   });
 
   final Vehicle vehicle;
   final String? courier;
   final List<Note> notes;
-  final VoidCallback? onTap;
-  final VoidCallback onChecks;
+  final VoidCallback onTap;
 
-  /// Okno „Przebieg i zdjęcia” tego pojazdu jest otwarte.
-  final bool checksOpen;
+  /// Okno „Szczegóły” tego pojazdu jest otwarte: wiersz podświetlony.
+  final bool open;
 
   @override
   Widget build(BuildContext context) {
@@ -312,7 +311,7 @@ class _VehicleRow extends StatelessWidget {
     final muted = text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular);
     final note = notes.firstOrNull;
     return Material(
-      color: Colors.transparent,
+      color: open ? AppColors.accentTint : Colors.transparent,
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
@@ -432,22 +431,15 @@ class _VehicleRow extends StatelessWidget {
                           ),
                         ),
                 ),
+                // „Szczegóły” (03.12.2026, zamiast aparatu „Przebieg i zdjęcia”): to samo okno co kliknięcie wiersza.
                 SizedBox(
-                  width: _checksWidth,
+                  width: _detailsWidth,
                   child: Align(
                     alignment: Alignment.centerRight,
-                    // Aparat w kolorze aplikacji (25.11.2026, prośba użytkownika), przy otwartym oknie wypełniony.
-                    child: IconButton(
-                      tooltip: 'Przebieg i zdjęcia',
-                      onPressed: onChecks,
-                      style: ButtonStyle(
-                        foregroundColor: WidgetStateProperty.resolveWith(
-                          (s) => s.contains(WidgetState.hovered) || s.contains(WidgetState.pressed)
-                              ? Color.lerp(AppColors.accent, Colors.white, 0.3)
-                              : AppColors.accent,
-                        ),
-                      ),
-                      icon: Glyph(checksOpen ? AppIcons.camera.duotone : AppIcons.camera, size: 18),
+                    child: TextButton(
+                      onPressed: onTap,
+                      style: TextButton.styleFrom(foregroundColor: AppColors.accent, minimumSize: const Size(0, 34)),
+                      child: const Text('Szczegóły'),
                     ),
                   ),
                 ),
@@ -460,20 +452,32 @@ class _VehicleRow extends StatelessWidget {
   }
 }
 
-/// Nowy pojazd albo zmiana istniejącego: rodzaj, nazwa, rejestracja i czy jest używany. Dostawcę ma się na dany
-/// dzień (Grafik, Dostawy), nie na stałe.
-/// Istniejący pojazd ma obok notatki (dopisują się od razu, bez „Zapisz”).
-class _VehicleDialog extends ConsumerStatefulWidget {
-  const _VehicleDialog({required this.restaurantId, this.vehicle});
+/// Szczegóły pojazdu z prawej, nad tabelą (03.12.2026, prośba użytkownika: „Przebieg i zdjęcia zamień na Szczegóły,
+/// tam wszystkie informacje o pojeździe: na górze szczegóły auta, na dole przebieg i zdjęcia; okno po kliknięciu
+/// pojazdu usuń i zastąp tym”). U góry rodzaj, nazwa, rejestracja, VIN i czy jest używany (zmiana z uprawnieniem
+/// „Flota”, „Zapisz” na dole), pod nimi notatki (dopisują się od razu), na dole przebieg i zdjęcia z kontroli auta.
+/// Nowy pojazd: sam formularz. Dostawcę ma się na dany dzień (Grafik, Dostawy), nie na stałe.
+class VehicleDetailsSheet extends ConsumerStatefulWidget {
+  const VehicleDetailsSheet({
+    super.key,
+    required this.restaurantId,
+    required this.canEdit,
+    required this.onClose,
+    this.vehicle,
+  });
 
   final String restaurantId;
+
+  /// Null: nowy pojazd.
   final Vehicle? vehicle;
+  final bool canEdit;
+  final VoidCallback onClose;
 
   @override
-  ConsumerState<_VehicleDialog> createState() => _VehicleDialogState();
+  ConsumerState<VehicleDetailsSheet> createState() => _VehicleDetailsSheetState();
 }
 
-class _VehicleDialogState extends ConsumerState<_VehicleDialog> {
+class _VehicleDetailsSheetState extends ConsumerState<VehicleDetailsSheet> {
   late VehicleKind _kind = widget.vehicle?.kind ?? VehicleKind.car;
   late final _name = TextEditingController(text: widget.vehicle?.name ?? '');
   late final _plate = TextEditingController(text: widget.vehicle?.plate ?? '');
@@ -512,7 +516,11 @@ class _VehicleDialogState extends ConsumerState<_VehicleDialog> {
             vin: _kind == VehicleKind.bike || vin.isEmpty ? null : vin,
             active: _active,
           );
-      if (mounted) Navigator.pop(context, true);
+      ref.invalidate(vehiclesProvider(widget.restaurantId));
+      if (!mounted) return;
+      showMessage(context, widget.vehicle == null ? 'Pojazd dodany.' : 'Pojazd zapisany.', tone: ToastTone.success);
+      // Nowy pojazd: okno się zamyka (pojazd jest już w tabeli). Zmiana: okno zostaje otwarte.
+      if (widget.vehicle == null) widget.onClose();
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -533,7 +541,9 @@ class _VehicleDialogState extends ConsumerState<_VehicleDialog> {
     setState(() => _busy = true);
     try {
       await ref.read(repositoryProvider).deleteVehicle(v.id);
-      if (mounted) Navigator.pop(context, true);
+      ref.invalidate(vehiclesProvider(widget.restaurantId));
+      ref.invalidate(vehicleNotesProvider(widget.restaurantId));
+      widget.onClose();
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -544,127 +554,129 @@ class _VehicleDialogState extends ConsumerState<_VehicleDialog> {
   @override
   Widget build(BuildContext context) {
     final vehicle = widget.vehicle;
-    final form = SizedBox(
-      width: 460,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final edit = widget.canEdit;
+    final notes = vehicle == null
+        ? null
+        : ref
+              .watch(vehicleNotesProvider(widget.restaurantId))
+              .whenData((all) => all[vehicle.id] ?? const <Note>[]);
+    return SizedBox(
+      width: vehicleDetailsSheetWidth,
+      child: SideSheetFrame(
+        end: true,
+        title: vehicle == null ? 'Nowy pojazd' : vehicle.name,
+        subtitle: vehicle == null ? null : [vehicle.kind.label, ?vehicle.plate].join(' · '),
+        onClose: widget.onClose,
+        footer: edit
+            ? Row(
+                children: [
+                  if (vehicle != null)
+                    TextButton(
+                      onPressed: _busy ? null : _delete,
+                      style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                      child: const Text('Usuń'),
+                    ),
+                  const Spacer(),
+                  FilledButton(onPressed: _busy ? null : _save, child: Text(vehicle == null ? 'Dodaj pojazd' : 'Zapisz')),
+                ],
+              )
+            : null,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: IconTabs<VehicleKind>(
-              options: [for (final k in VehicleKind.values) (k, vehicleIcon(k), k.label)],
-              selected: _kind,
-              onChanged: (k) => setState(() => _kind = k),
+          const SheetHeading('Szczegóły auta'),
+          const SizedBox(height: 10),
+          IgnorePointer(
+            ignoring: !edit,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: IconTabs<VehicleKind>(
+                options: [for (final k in VehicleKind.values) (k, vehicleIcon(k), k.label)],
+                selected: _kind,
+                onChanged: (k) => setState(() => _kind = k),
+              ),
             ),
           ),
           const SizedBox(height: 16),
-          TextField(
-            controller: _name,
-            autofocus: widget.vehicle == null,
-            maxLength: 80,
-            decoration: const InputDecoration(labelText: 'Nazwa', hintText: 'Na przykład Fiat Panda', counterText: ''),
+          SheetField(
+            label: 'Nazwa',
+            child: TextField(
+              controller: _name,
+              enabled: edit,
+              autofocus: vehicle == null,
+              maxLength: 80,
+              decoration: const InputDecoration(hintText: 'Na przykład Fiat Panda', counterText: ''),
+            ),
           ),
           if (_kind != VehicleKind.bike) ...[
             const SizedBox(height: 14),
-            TextField(
-              controller: _plate,
-              maxLength: 15,
-              textCapitalization: TextCapitalization.characters,
-              inputFormatters: [UpperCaseFormatter()],
-              decoration: const InputDecoration(labelText: 'Rejestracja', hintText: 'BI 12345', counterText: ''),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _vin,
-              maxLength: 17,
-              textCapitalization: TextCapitalization.characters,
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')), UpperCaseFormatter()],
-              style: const TextStyle(letterSpacing: 1, fontFeatures: [FontFeature.tabularFigures()]),
-              decoration: const InputDecoration(labelText: 'VIN', hintText: '17 znaków, z dowodu rejestracyjnego'),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: SheetField(
+                    label: 'Rejestracja',
+                    child: TextField(
+                      controller: _plate,
+                      enabled: edit,
+                      maxLength: 15,
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [UpperCaseFormatter()],
+                      decoration: const InputDecoration(hintText: 'BI 12345', counterText: ''),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 3,
+                  child: SheetField(
+                    label: 'VIN',
+                    child: TextField(
+                      controller: _vin,
+                      enabled: edit,
+                      maxLength: 17,
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')), UpperCaseFormatter()],
+                      style: const TextStyle(letterSpacing: 1, fontFeatures: [FontFeature.tabularFigures()]),
+                      decoration: const InputDecoration(hintText: '17 znaków, z dowodu rejestracyjnego', counterText: ''),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
           const SizedBox(height: 8),
           Row(
             children: [
               Expanded(child: Text('Pojazd w użyciu', style: Theme.of(context).textTheme.titleSmall)),
-              Switch(value: _active, onChanged: (v) => setState(() => _active = v)),
+              Switch(value: _active, onChanged: edit ? (v) => setState(() => _active = v) : null),
             ],
           ),
+          if (vehicle != null && notes != null) ...[
+            const SizedBox(height: 20),
+            const SheetHeading('Notatki'),
+            const SizedBox(height: 10),
+            NotesView(
+              notes: notes,
+              scrollable: false,
+              hint: 'Na przykład przegląd w marcu',
+              onAdd: (body) async {
+                await ref
+                    .read(repositoryProvider)
+                    .addVehicleNote(vehicle.id, body, memberId: ref.read(panelMemberProvider)?.dbMemberId);
+                ref.invalidate(vehicleNotesProvider(widget.restaurantId));
+              },
+              onDelete: (note) async {
+                await ref.read(repositoryProvider).deleteVehicleNote(note.id);
+                ref.invalidate(vehicleNotesProvider(widget.restaurantId));
+              },
+            ),
+            const SizedBox(height: 24),
+            const SheetHeading('Przebieg i zdjęcia'),
+            const SizedBox(height: 10),
+            VehicleChecksList(restaurantId: widget.restaurantId, vehicle: vehicle),
+          ],
         ],
       ),
-    );
-
-    return AlertDialog(
-      title: Text(vehicle == null ? 'Nowy pojazd' : 'Pojazd'),
-      content: vehicle == null
-          ? form
-          : SizedBox(
-              height: 470,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SingleChildScrollView(child: form),
-                  const SizedBox(width: 24),
-                  VerticalDivider(width: 1, color: AppColors.ring),
-                  const SizedBox(width: 24),
-                  SizedBox(
-                    width: 340,
-                    child: _VehicleNotes(restaurantId: widget.restaurantId, vehicleId: vehicle.id),
-                  ),
-                ],
-              ),
-            ),
-      actions: [
-        if (widget.vehicle != null)
-          TextButton(
-            onPressed: _busy ? null : _delete,
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text('Usuń'),
-          ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
-          child: const Text('Anuluj'),
-        ),
-        FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz')),
-      ],
-    );
-  }
-}
-
-/// Notatki o pojeździe w oknie pojazdu, od najnowszej.
-class _VehicleNotes extends ConsumerWidget {
-  const _VehicleNotes({required this.restaurantId, required this.vehicleId});
-
-  final String restaurantId;
-  final String vehicleId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notes = ref.watch(vehicleNotesProvider(restaurantId)).whenData((all) => all[vehicleId] ?? const <Note>[]);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Notatki', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 12),
-        Expanded(
-          child: NotesView(
-            notes: notes,
-            hint: 'Na przykład przegląd w marcu',
-            onAdd: (body) async {
-              await ref
-                  .read(repositoryProvider)
-                  .addVehicleNote(vehicleId, body, memberId: ref.read(panelMemberProvider)?.dbMemberId);
-              ref.invalidate(vehicleNotesProvider(restaurantId));
-            },
-            onDelete: (note) async {
-              await ref.read(repositoryProvider).deleteVehicleNote(note.id);
-              ref.invalidate(vehicleNotesProvider(restaurantId));
-            },
-          ),
-        ),
-      ],
     );
   }
 }

@@ -224,6 +224,31 @@ class SidePanel extends StatelessWidget {
   }
 }
 
+/// Zakładki stron w nagłówku panelu (03.12.2026, prośba użytkownika): dwie strony to ikona i nazwa w obu (jak
+/// Zespół i Stanowiska), trzy i więcej to wybrana z ikoną i nazwą, a pozostałe same ikony z nazwą w podpowiedzi
+/// (jak Sprzedaż, Goście i Inwentaryzacja w Statystykach).
+class PanelTabs<T> extends StatelessWidget {
+  const PanelTabs({super.key, required this.options, required this.selected, required this.onChanged});
+
+  final List<(T, String, AppIconData)> options;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = options.length >= 3;
+    final tabs = SegmentedTabs<T>(
+      options: [for (final (value, label, _) in options) (value, label)],
+      icons: [for (final (_, _, icon) in options) icon],
+      selected: selected,
+      expand: !compact,
+      compact: compact,
+      onChanged: onChanged,
+    );
+    return compact ? Align(alignment: Alignment.centerLeft, child: tabs) : tabs;
+  }
+}
+
 /// Tytuł panelu, gdy nie ma zakładek do wyboru (Grafik albo tylko jedna część Pracowników).
 class PanelTitle extends StatelessWidget {
   const PanelTitle({super.key, required this.icon, required this.title});

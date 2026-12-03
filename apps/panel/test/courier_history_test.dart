@@ -270,7 +270,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Historia'));
+    // Trzy zakładki w panelu: niewybrana to sama ikona z nazwą w podpowiedzi (PanelTabs, 03.12.2026).
+    await tester.tap(find.byTooltip('Historia'));
     await tester.pumpAndSettle();
 
     expect(find.text('Marek · 1 dostawa'), findsOneWidget);

@@ -76,11 +76,9 @@ class _HoursScreenState extends ConsumerState<HoursScreen> {
     ];
 
     final panel = SidePanel(
-      header: SegmentedTabs<bool>(
-        options: const [(true, 'Miesiąc'), (false, 'Tydzień')],
-        icons: const [AppIcons.calendar, AppIcons.calendarDots],
+      header: PanelTabs<bool>(
+        options: const [(true, 'Miesiąc', AppIcons.calendar), (false, 'Tydzień', AppIcons.calendarDots)],
         selected: _monthView,
-        expand: true,
         onChanged: (v) => setState(() => _monthView = v),
       ),
       search: _search,

@@ -182,10 +182,13 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     final usage = _tab == 2 ? ref.watch(inventoryUsageProvider(inventoryQuery)).value : null;
 
     final panel = SidePanel(
-      header: SegmentedTabs<int>(
-        options: const [(0, 'Sprzedaż'), (1, 'Goście'), (2, 'Inwentaryzacja')],
+      header: PanelTabs<int>(
+        options: const [
+          (0, 'Sprzedaż', AppIcons.chartLineUp),
+          (1, 'Goście', AppIcons.users),
+          (2, 'Inwentaryzacja', AppIcons.package),
+        ],
         selected: _tab,
-        expand: true,
         onChanged: (t) => setState(() => _tab = t),
       ),
       children: sales ? _salesFilters(unfiltered) : (_tab == 2 ? _inventoryFilters(usage) : const []),

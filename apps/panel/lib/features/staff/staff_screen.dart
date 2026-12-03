@@ -350,11 +350,9 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
     final panel = SidePanel(
       header: views.length > 1
-          ? SegmentedTabs<_View>(
-              options: [for (final v in views) (v.$1, v.$2)],
-              icons: [for (final v in views) v.$3],
+          ? PanelTabs<_View>(
+              options: views,
               selected: view,
-              expand: true,
               onChanged: (v) => setState(() {
                 _view = v;
                 _search.clear();
@@ -400,24 +398,6 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     final openMember = all.where((m) => m.id == _memberId).firstOrNull;
     final openPosition = positions.where((p) => p.id == _positionId).firstOrNull;
     final content = switch (view) {
-      // Szczegóły pracownika w miejscu tabeli (nie w osobnym oknie), „Zespół” wraca do listy.
-      _View.team when openMember != null => _MemberDetails(
-        key: ValueKey('pracownik ${openMember.id}'),
-        restaurantId: restaurant.id,
-        member: openMember,
-        backLabel: 'Zespół',
-        onBack: () => setState(() {
-          _memberId = null;
-          _editMember = null;
-        }),
-        onEdit: canStaff
-            ? (m) => setState(() {
-                _editMember = m;
-                _addingMember = false;
-                _role = null;
-              })
-            : null,
-      ),
       _View.team => _staffOrEmpty(
         staffAsync,
         onRetry: () => ref.invalidate(staffProvider(restaurant.id)),
@@ -434,7 +414,9 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
             working: week.working,
             shifts: week.shifts,
             me: ref.watch(panelMemberProvider)?.memberId,
-            onOpen: canStaff || canLogins ? (m) => setState(() => _memberId = m.id) : null,
+            onOpen: canStaff || canLogins
+                ? (m) => setState(() => _memberId = _memberId == m.id ? null : m.id)
+                : null,
             selectable: canStaff,
             selected: _selected,
             onSelect: (id, on) => setState(() => on ? _selected.add(id) : _selected.remove(id)),
@@ -545,6 +527,25 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
     return _StaffLayout(
       panel: panel,
+      // Szczegóły pracownika z prawej, nad tabelą (03.12.2026).
+      endSheet: view == _View.team && openMember != null
+          ? _MemberDetails(
+              key: ValueKey('pracownik ${openMember.id}'),
+              restaurantId: restaurant.id,
+              member: openMember,
+              onClose: () => setState(() {
+                _memberId = null;
+                _editMember = null;
+              }),
+              onEdit: canStaff
+                  ? (m) => setState(() {
+                      _editMember = m;
+                      _addingMember = false;
+                      _role = null;
+                    })
+                  : null,
+            )
+          : null,
       sheet: sheets.isEmpty
           ? null
           : SizedBox(
@@ -552,7 +553,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
               width: sideSheetWidth,
               child: IndexedStack(index: sheets.length - 1, sizing: StackFit.expand, children: sheets),
             ),
-      content: TabContent(tab: '$view ${openMember?.id} ${openPosition?.id}', child: content),
+      content: TabContent(tab: '$view ${openPosition?.id}', child: content),
     );
   }
 }
@@ -876,22 +877,20 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                 },
               ),
             ),
-      content: TabContent(
-        tab: openMember?.id ?? 'grafik',
-        child: openMember == null
-            ? content
-            : _MemberDetails(
-                key: ValueKey('pracownik ${openMember.id}'),
-                restaurantId: restaurantId,
-                member: openMember,
-                backLabel: 'Grafik',
-                onBack: () => setState(() {
-                  _memberId = null;
-                  _editMember = null;
-                }),
-                onEdit: canStaff ? (m) => setState(() => _editMember = m) : null,
-              ),
-      ),
+      content: content,
+      // Szczegóły pracownika z prawej, nad grafikiem (03.12.2026).
+      endSheet: openMember == null
+          ? null
+          : _MemberDetails(
+              key: ValueKey('pracownik ${openMember.id}'),
+              restaurantId: restaurantId,
+              member: openMember,
+              onClose: () => setState(() {
+                _memberId = null;
+                _editMember = null;
+              }),
+              onEdit: canStaff ? (m) => setState(() => _editMember = m) : null,
+            ),
     );
   }
 }
@@ -902,11 +901,14 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
 
 /// Wspólny układ list ([SidePanelLayout]) ze stanem zwinięcia panelu, który zostaje między Pracownikami a Grafikiem.
 class _StaffLayout extends ConsumerWidget {
-  const _StaffLayout({required this.panel, required this.content, this.sheet});
+  const _StaffLayout({required this.panel, required this.content, this.sheet, this.endSheet});
 
   final Widget panel;
   final Widget content;
   final Widget? sheet;
+
+  /// Szczegóły pracownika przy prawej krawędzi.
+  final Widget? endSheet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -917,6 +919,7 @@ class _StaffLayout extends ConsumerWidget {
       panel: panel,
       content: content,
       sheet: sheet,
+      endSheet: endSheet,
     );
   }
 }
@@ -1475,22 +1478,24 @@ class _PositionChip extends StatelessWidget {
 
 /// Szczegóły pracownika w miejscu listy (nie w osobnym oknie, prośba użytkownika 31.10.2026): powrót do listy,
 /// dane, uprawnienia, kod do panelu i statystyki z miesiąca. „Edytuj” otwiera okno obok panelu.
+/// Szerokość okna ze szczegółami pracownika przy prawej krawędzi.
+const _memberSheetWidth = 640.0;
+
+/// Szczegóły pracownika przy prawej krawędzi, nad tabelą Zespołu albo Grafikiem (03.12.2026, prośba użytkownika:
+/// „po kliknięciu na pracownika zamiast nowego okna niech pojawia się po prawej stronie, tak jak we Flocie”;
+/// wcześniej w miejscu tabeli z „‹ Zespół”).
 class _MemberDetails extends ConsumerStatefulWidget {
   const _MemberDetails({
     super.key,
     required this.restaurantId,
     required this.member,
-    required this.backLabel,
-    required this.onBack,
+    required this.onClose,
     this.onEdit,
   });
 
   final String restaurantId;
   final StaffMember member;
-
-  /// Napis przycisku powrotu: „Zespół” albo „Grafik”.
-  final String backLabel;
-  final VoidCallback onBack;
+  final VoidCallback onClose;
 
   /// „Edytuj” (tylko z uprawnieniem „Pracownicy”).
   final ValueChanged<StaffMember>? onEdit;
@@ -1532,21 +1537,14 @@ class _MemberDetailsState extends ConsumerState<_MemberDetails> {
     final stats = statsAsync.value;
     final color = staffColors[member.color % staffColors.length];
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 32, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SizedBox(
+      width: _memberSheetWidth,
+      child: SideSheetFrame(
+        end: true,
+        title: 'Pracownik',
+        onClose: widget.onClose,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: widget.onBack,
-              style: TextButton.styleFrom(foregroundColor: AppColors.textMuted, minimumSize: const Size(0, 40)),
-              icon: const Glyph(AppIcons.caretLeft, size: 14),
-              label: Text(widget.backLabel),
-            ),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           Row(
             children: [
               StaffAvatar(name: member.name, color: color, size: 56, dimmed: !member.active),

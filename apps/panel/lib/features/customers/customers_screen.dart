@@ -6,8 +6,19 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/notes_view.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/side_panel.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
+
+const _star = Color(0xFFE0A21B);
+
+/// Szerokość okna klienta przy prawej krawędzi.
+const customerSheetWidth = 560.0;
+
+/// Stałe szerokości wąskich kolumn tabeli klientów; klient, telefon i rezerwacja dzielą resztę.
+const _countWidth = 84.0;
+const _spentWidth = 120.0;
+const _detailsWidth = 112.0;
 
 String _plural(int n, String one, String few, String many) {
   if (n == 1) return '1 $one';
@@ -15,15 +26,15 @@ String _plural(int n, String one, String few, String many) {
   return '$n ${isFew ? few : many}';
 }
 
-String _initials(String name) {
-  final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-  if (parts.isEmpty) return '?';
-  return (parts.first[0] + (parts.length > 1 ? parts.last[0] : '')).toUpperCase();
-}
+String _when(DateTime d) => '${Fmt.dayShort(d)}, ${Fmt.time(d)}';
 
-/// Baza klientów: goście z rezerwacji i zamówień na wynos. Po lewej lista z wyszukiwaniem, po prawej
-/// wybrany klient (liczby, historia wizyt, notatki zespołu) albo podsumowanie wszystkich klientów.
-/// Uprawnienie „Baza klientów”.
+/// Baza klientów: goście z rezerwacji i zamówień na wynos. Uprawnienie „Baza klientów”.
+///
+/// Od 03.12.2026 w nowym układzie jak Flota (prośba użytkownika: „Klienci zaktualizuj do nowego UI”): po lewej
+/// panel z wyszukiwaniem (imię, telefon, firma, NIP, adres) i filtrami z liczbą klientów (W aplikacji Table,
+/// Wizyty, Skąd, Rezerwacja), po prawej kafle z liczbami dla wybranych klientów i tabela w kolejności ostatniej
+/// wizyty. Kliknięty klient otwiera okno przy prawej krawędzi (liczby, adres z aplikacji, notatki, historia);
+/// wcześniej wąska lista po lewej i karta klienta w miejscu podsumowania.
 class CustomersScreen extends ConsumerStatefulWidget {
   const CustomersScreen({super.key});
 
@@ -33,6 +44,12 @@ class CustomersScreen extends ConsumerStatefulWidget {
 
 class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   final _search = TextEditingController();
+  final _app = <bool>{};
+  final _returning = <bool>{};
+  final _source = <String>{};
+  final _booking = <String>{};
+  final _closed = <String>{};
+  bool _panelOpen = true;
   String? _selected;
 
   @override
@@ -41,224 +58,163 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     super.dispose();
   }
 
-  List<Customer> _visible(List<Customer> all) {
-    final query = _search.text.trim().toLowerCase();
-    final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
-    // Kolejność z bazy: ostatnia wizyta pierwsza.
-    return [
-      for (final c in all)
-        if (query.isEmpty ||
-            c.name.toLowerCase().contains(query) ||
-            (c.company?.toLowerCase().contains(query) ?? false) ||
-            (c.address?.toLowerCase().contains(query) ?? false) ||
-            (digits.length >= 3 && (c.phone ?? '').replaceAll(RegExp(r'[^0-9]'), '').contains(digits)) ||
-            (digits.length >= 3 && (c.nip ?? '').contains(digits)))
-          c,
-    ];
-  }
+  void _toggleSet<T>(Set<T> set, T value) => setState(() => set.contains(value) ? set.remove(value) : set.add(value));
 
   void _select(String? key) => setState(() => _selected = _selected == key ? null : key);
+
+  static bool _hasSource(Customer c, String source) =>
+      source == 'reservations' ? c.reservations > 0 || c.visits > 0 : c.orders > 0;
+
+  static bool _hasBooking(Customer c, String booking) =>
+      booking == 'upcoming' ? c.nextReservation != null : c.noShows > 0;
+
+  bool _matches(Customer c, String query, String digits) =>
+      query.isEmpty ||
+      c.name.toLowerCase().contains(query) ||
+      (c.company?.toLowerCase().contains(query) ?? false) ||
+      (c.address?.toLowerCase().contains(query) ?? false) ||
+      (digits.length >= 3 && (c.phone ?? '').replaceAll(RegExp(r'[^0-9]'), '').contains(digits)) ||
+      (digits.length >= 3 && (c.nip ?? '').contains(digits));
 
   @override
   Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider);
     if (restaurant == null) return const LoadingView();
     final async = ref.watch(customersProvider(restaurant.id));
+    final all = async.value ?? const <Customer>[];
 
-    // Bez rzędu z sortowaniem i licznikami nad listą (31.10.2026, prośba użytkownika): liczby są w podsumowaniu.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final query = _search.text.trim().toLowerCase();
+    final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
+    // Kolejność z bazy: ostatnia wizyta pierwsza. Grupa filtrów bez zaznaczenia nie filtruje, a zaznaczone w jednej
+    // grupie łączy „albo”.
+    final visible = [
+      for (final c in all)
+        if ((_app.isEmpty || _app.contains(c.fromApp)) &&
+            (_returning.isEmpty || _returning.contains(c.returning)) &&
+            (_source.isEmpty || _source.any((s) => _hasSource(c, s))) &&
+            (_booking.isEmpty || _booking.any((b) => _hasBooking(c, b))) &&
+            _matches(c, query, digits))
+          c,
+    ];
+
+    final panel = SidePanel(
+      header: const PanelTitle(icon: AppIcons.userList, title: 'Klienci'),
+      search: _search,
+      searchHint: 'Imię, telefon, firma albo adres',
+      onSearch: () => setState(() {}),
       children: [
-        const PageHeader(),
-        Expanded(
-          child: async.when(
-            skipLoadingOnReload: true,
-            loading: () => const LoadingView(),
-            error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(customersProvider(restaurant.id))),
-            data: (all) {
-              if (all.isEmpty) {
-                return const MessageView(
-                  icon: AppIcons.userList,
-                  title: 'Brak klientów',
-                  message: 'Goście z rezerwacji i zamówień na wynos pojawią się tutaj.',
-                );
-              }
-              final list = _visible(all);
-              final selected = all.where((c) => c.key == _selected).firstOrNull;
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(32, 0, 32, 24),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: 320,
-                      child: _CustomerList(
-                        search: _search,
-                        customers: list,
-                        selectedKey: selected?.key,
-                        onSearch: () => setState(() {}),
-                        onSelect: _select,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: TabContent(
-                        tab: selected?.key ?? '',
-                        child: selected == null
-                            ? _Summary(customers: all, onSelect: _select)
-                            : _CustomerDetail(
-                                restaurantId: restaurant.id,
-                                customer: selected,
-                                onClose: () => _select(null),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+        FilterSection(
+          title: 'Aplikacja Table',
+          first: true,
+          open: !_closed.contains('app'),
+          onToggle: () => _toggleSet(_closed, 'app'),
+          options: [
+            for (final (fromApp, label) in const [(true, 'Z kontem w aplikacji'), (false, 'Bez konta')])
+              (
+                label: label,
+                count: all.where((c) => c.fromApp == fromApp).length,
+                checked: _app.contains(fromApp),
+                onChanged: (_) => _toggleSet(_app, fromApp),
+                dot: fromApp ? AppColors.accent : null,
+              ),
+          ],
+        ),
+        FilterSection(
+          title: 'Wizyty',
+          open: !_closed.contains('returning'),
+          onToggle: () => _toggleSet(_closed, 'returning'),
+          options: [
+            for (final (returning, label) in const [(true, 'Powracający'), (false, 'Jeden raz')])
+              (
+                label: label,
+                count: all.where((c) => c.returning == returning).length,
+                checked: _returning.contains(returning),
+                onChanged: (_) => _toggleSet(_returning, returning),
+                dot: returning ? _star : null,
+              ),
+          ],
+        ),
+        FilterSection(
+          title: 'Skąd',
+          open: !_closed.contains('source'),
+          onToggle: () => _toggleSet(_closed, 'source'),
+          options: [
+            for (final (key, label) in const [('reservations', 'Rezerwacje'), ('takeaway', 'Na wynos')])
+              (
+                label: label,
+                count: all.where((c) => _hasSource(c, key)).length,
+                checked: _source.contains(key),
+                onChanged: (_) => _toggleSet(_source, key),
+                dot: key == 'reservations' ? TileColors.violet : TileColors.green,
+              ),
+          ],
+        ),
+        FilterSection(
+          title: 'Rezerwacje',
+          open: !_closed.contains('booking'),
+          onToggle: () => _toggleSet(_closed, 'booking'),
+          options: [
+            for (final (key, label) in const [('upcoming', 'Ma najbliższą rezerwację'), ('no_show', 'Z nieobecnością')])
+              (
+                label: label,
+                count: all.where((c) => _hasBooking(c, key)).length,
+                checked: _booking.contains(key),
+                onChanged: (_) => _toggleSet(_booking, key),
+                dot: key == 'upcoming' ? TileColors.blue : TileColors.rose,
+              ),
+          ],
         ),
       ],
     );
-  }
-}
 
-/// Lista klientów po lewej: wyszukiwanie i wiersze z imieniem i telefonem.
-class _CustomerList extends StatelessWidget {
-  const _CustomerList({
-    required this.search,
-    required this.customers,
-    required this.selectedKey,
-    required this.onSearch,
-    required this.onSelect,
-  });
-
-  final TextEditingController search;
-  final List<Customer> customers;
-  final String? selectedKey;
-  final VoidCallback onSearch;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: TextField(
-              controller: search,
-              onChanged: (_) => onSearch(),
-              decoration: InputDecoration(
-                hintText: 'Imię albo telefon',
-                isDense: true,
-                prefixIcon: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Glyph(AppIcons.search, size: 18, color: AppColors.textMuted),
-                ),
+    final content = async.when(
+      skipLoadingOnReload: true,
+      loading: () => const LoadingView(),
+      error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(customersProvider(restaurant.id))),
+      data: (_) => all.isEmpty
+          ? const MessageView(
+              icon: AppIcons.userList,
+              title: 'Brak klientów',
+              message: 'Goście z rezerwacji i zamówień na wynos pojawią się tutaj.',
+            )
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 32, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SummaryTiles(customers: visible),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: _CustomerTable(customers: visible, openKey: _selected, onOpen: (c) => _select(c.key)),
+                  ),
+                ],
               ),
             ),
-          ),
-          Divider(height: 1, color: AppColors.ring),
-          Expanded(
-            child: customers.isEmpty
-                ? Center(
-                    child: Text(
-                      'Nikogo nie znaleziono',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    itemCount: customers.length,
-                    itemBuilder: (context, i) {
-                      final c = customers[i];
-                      return _CustomerTile(
-                        customer: c,
-                        selected: c.key == selectedKey,
-                        onTap: () => onSelect(c.key),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
     );
-  }
-}
 
-class _CustomerTile extends StatelessWidget {
-  const _CustomerTile({required this.customer, required this.selected, required this.onTap});
-
-  final Customer customer;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final c = customer;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      child: Material(
-        color: selected ? AppColors.accentFill.withValues(alpha: 0.14) : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        c.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.titleSmall?.copyWith(color: selected ? AppColors.accent : null),
-                      ),
-                    ),
-                    if (c.fromApp) ...[
-                      const SizedBox(width: 6),
-                      Glyph(AppIcons.deviceMobile, size: 13, color: AppColors.accent),
-                    ],
-                    if (c.returning) ...[
-                      const SizedBox(width: 4),
-                      const Glyph(AppIcons.starFill, size: 12, color: Color(0xFFE0A21B)),
-                    ],
-                  ],
-                ),
-                Text(
-                  [
-                    c.phone == null ? 'Bez telefonu' : Fmt.phone(c.phone),
-                    ?c.company,
-                    if (c.nip != null) 'NIP ${c.nip}',
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
-                ),
-              ],
+    final selected = all.where((c) => c.key == _selected).firstOrNull;
+    return SidePanelLayout(
+      open: _panelOpen,
+      onToggle: () => setState(() => _panelOpen = !_panelOpen),
+      panel: panel,
+      content: content,
+      endSheet: selected == null
+          ? null
+          : _CustomerSheet(
+              key: ValueKey('klient ${selected.key}'),
+              restaurantId: restaurant.id,
+              customer: selected,
+              onClose: () => _select(null),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
 
-/// Podsumowanie wszystkich klientów, gdy nikt nie jest wybrany.
-class _Summary extends StatelessWidget {
-  const _Summary({required this.customers, required this.onSelect});
+/// Liczby dla klientów widocznych po filtrach: ilu ich jest, ilu wraca, wizyty i wydatki.
+class _SummaryTiles extends StatelessWidget {
+  const _SummaryTiles({required this.customers});
 
   final List<Customer> customers;
-  final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -269,157 +225,248 @@ class _Summary extends StatelessWidget {
     final noShows = all.fold(0, (s, c) => s + c.noShows);
     final orders = all.fold(0, (s, c) => s + c.orders);
     final spent = all.fold(0, (s, c) => s + c.spentGrosze);
-    final loyal = [
-      for (final c in all)
-        if (c.visits + c.orders > 0) c,
-    ]..sort((a, b) => (b.visits + b.orders).compareTo(a.visits + a.orders));
-    final upcoming = [
-      for (final c in all)
-        if (c.nextReservation != null) c,
-    ]..sort((a, b) => a.nextReservation!.compareTo(b.nextReservation!));
+    return Row(
+      children: [
+        Expanded(
+          child: StatTile(
+            label: 'Klienci',
+            value: '${all.length}',
+            hint: 'w aplikacji Table: $fromApp',
+            icon: AppIcons.userList,
+            color: TileColors.blue,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: StatTile(
+            label: 'Powracający',
+            value: '$returning',
+            hint: all.isEmpty ? null : '${(returning * 100 / all.length).round()}% klientów',
+            icon: AppIcons.arrowsClockwise,
+            color: TileColors.green,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: StatTile(
+            label: 'Wizyty',
+            value: '$visits',
+            hint: 'nieobecności: $noShows',
+            icon: AppIcons.calendarCheck,
+            color: TileColors.violet,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: StatTile(
+            label: 'Wydatki',
+            value: Fmt.price(spent),
+            hint: 'na wynos: $orders',
+            icon: AppIcons.money,
+            color: TileColors.amber,
+          ),
+        ),
+      ],
+    );
+  }
+}
 
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: StatTile(
-                  label: 'Klienci',
-                  value: '${all.length}',
-                  hint: 'w aplikacji Table: $fromApp',
-                  icon: AppIcons.userList,
-                  color: TileColors.blue,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: StatTile(
-                  label: 'Powracający',
-                  value: '$returning',
-                  hint: all.isEmpty ? null : '${(returning * 100 / all.length).round()}% klientów',
-                  icon: AppIcons.arrowsClockwise,
-                  color: TileColors.green,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: StatTile(
-                  label: 'Wizyty',
-                  value: '$visits',
-                  hint: 'nieobecności: $noShows',
-                  icon: AppIcons.calendarCheck,
-                  color: TileColors.violet,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: StatTile(
-                  label: 'Wydatki',
-                  value: Fmt.price(spent),
-                  hint: 'na wynos: $orders',
-                  icon: AppIcons.money,
-                  color: TileColors.amber,
-                ),
-              ),
-            ],
+/// Klienci jako tabela jak Flota: klient (konto w aplikacji, powracający, firma albo adres), telefon, wizyty,
+/// zamówienia na wynos, wydatki, najbliższa rezerwacja i „Szczegóły”.
+class _CustomerTable extends StatelessWidget {
+  const _CustomerTable({required this.customers, required this.onOpen, this.openKey});
+
+  final List<Customer> customers;
+  final String? openKey;
+  final ValueChanged<Customer> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 40,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                tableHead(context, 'Klient', 4),
+                tableHead(context, 'Telefon', 2),
+                tableHead(context, 'Wizyty', 0, width: _countWidth),
+                tableHead(context, 'Na wynos', 0, width: _countWidth),
+                tableHead(context, 'Wydatki', 0, width: _spentWidth, align: TextAlign.right),
+                const SizedBox(width: 24),
+                tableHead(context, 'Rezerwacja', 2),
+                const SizedBox(width: _detailsWidth),
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _ShortList(
-                  title: 'Najczęściej wracają',
-                  icon: AppIcons.starFill,
-                  color: TileColors.amber,
-                  customers: loyal.take(8).toList(),
-                  value: (c) => _plural(c.visits + c.orders, 'raz', 'razy', 'razy'),
-                  onSelect: onSelect,
+        ),
+        Divider(height: 1, color: AppColors.ring),
+        Expanded(
+          child: customers.isEmpty
+              ? Center(
+                  child: Text(
+                    'Nikogo nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: customers.length,
+                  separatorBuilder: (_, _) => Divider(height: 1, color: AppColors.ring),
+                  itemBuilder: (context, i) {
+                    final c = customers[i];
+                    return _CustomerRow(customer: c, open: openKey == c.key, onTap: () => onOpen(c));
+                  },
                 ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _ShortList(
-                  title: 'Najbliższe rezerwacje',
-                  icon: AppIcons.calendarDots,
-                  color: TileColors.blue,
-                  customers: upcoming.take(8).toList(),
-                  value: (c) => '${Fmt.dayShort(c.nextReservation!)}, ${Fmt.time(c.nextReservation!)}',
-                  onSelect: onSelect,
+        ),
+      ],
+    );
+  }
+}
+
+class _CustomerRow extends StatelessWidget {
+  const _CustomerRow({required this.customer, required this.open, required this.onTap});
+
+  final Customer customer;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = customer;
+    final body = text.bodyMedium?.copyWith(fontFeatures: _tabular);
+    final muted = text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular);
+    final extra = [?c.company, if (c.nip != null) 'NIP ${c.nip}', ?c.address].join(' · ');
+    return Material(
+      color: open ? AppColors.accentTint : Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                c.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                              ),
+                            ),
+                            if (c.fromApp) ...[
+                              const SizedBox(width: 8),
+                              Tooltip(
+                                message: 'Ma konto w aplikacji Table',
+                                child: Glyph(AppIcons.deviceMobile, size: 14, color: AppColors.accent),
+                              ),
+                            ],
+                            if (c.returning) ...[
+                              const SizedBox(width: 6),
+                              const Tooltip(
+                                message: 'Wraca do lokalu',
+                                child: Glyph(AppIcons.starFill, size: 13, color: _star),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (extra.isNotEmpty) Text(extra, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    c.phone == null ? '—' : Fmt.phone(c.phone),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: c.phone == null ? body?.copyWith(color: AppColors.textMuted) : body,
+                  ),
+                ),
+                SizedBox(
+                  width: _countWidth,
+                  child: Row(
+                    children: [
+                      Text('${c.visits}', style: body),
+                      if (c.noShows > 0) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Nieobecności: ${c.noShows}',
+                          child: Text('−${c.noShows}', style: muted?.copyWith(color: TileColors.rose)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(width: _countWidth, child: Text('${c.orders}', style: body)),
+                SizedBox(
+                  width: _spentWidth,
+                  child: Text(
+                    c.spentGrosze > 0 ? Fmt.price(c.spentGrosze) : '—',
+                    textAlign: TextAlign.right,
+                    style: c.spentGrosze > 0 ? body : body?.copyWith(color: AppColors.textMuted),
+                  ),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  flex: 2,
+                  child: c.nextReservation == null
+                      ? Text('—', style: body?.copyWith(color: AppColors.textMuted))
+                      : Row(
+                          children: [
+                            const Glyph(AppIcons.calendarDots, size: 14, color: TileColors.blue),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _when(c.nextReservation!),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: body,
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+                SizedBox(
+                  width: _detailsWidth,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: onTap,
+                      style: TextButton.styleFrom(foregroundColor: AppColors.accent, minimumSize: const Size(0, 34)),
+                      child: const Text('Szczegóły'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _ShortList extends StatelessWidget {
-  const _ShortList({
-    required this.title,
-    required this.icon,
-    required this.color,
-    required this.customers,
-    required this.value,
-    required this.onSelect,
-  });
-
-  final String title;
-  final AppIconData icon;
-  final Color color;
-  final List<Customer> customers;
-  final String Function(Customer) value;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return PanelCard(
-      title: title,
-      icon: icon,
-      iconColor: color,
-      padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-      child: customers.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Text('Brak', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final c in customers)
-                  InkWell(
-                    onTap: () => onSelect(c.key),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodyMedium),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            value(c),
-                            style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-    );
-  }
-}
-
-/// Wybrany klient: liczby, historia wizyt i zamówień oraz notatki zespołu.
-class _CustomerDetail extends ConsumerWidget {
-  const _CustomerDetail({required this.restaurantId, required this.customer, required this.onClose});
+/// Wybrany klient przy prawej krawędzi, nad tabelą (03.12.2026): dane (telefon, daty, firma, adres, najbliższa
+/// rezerwacja), liczby, adres z aplikacji Table, notatki zespołu i historia wizyt i zamówień.
+class _CustomerSheet extends ConsumerWidget {
+  const _CustomerSheet({super.key, required this.restaurantId, required this.customer, required this.onClose});
 
   final String restaurantId;
   final Customer customer;
@@ -433,263 +480,178 @@ class _CustomerDetail extends ConsumerWidget {
     final history = ref.watch(customerHistoryProvider(query));
     final notes = ref.watch(customerNotesProvider(query));
     final appAddress = ref.watch(customerAppAddressProvider(query)).value;
+    final muted = text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular);
 
-    final dates = [
-      if (c.firstSeen != null) 'Pierwszy raz ${Fmt.dayShort(c.firstSeen!)}',
-      if (c.lastVisit != null) 'Ostatnio ${Fmt.dayShort(c.lastVisit!)}',
-    ];
-
-    final header = Row(
-      children: [
-        Container(
-          width: 52,
-          height: 52,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: AppColors.accentFill.withValues(alpha: 0.16), shape: BoxShape.circle),
-          child: Text(_initials(c.name), style: text.titleMedium?.copyWith(color: AppColors.accent)),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleLarge),
-                  ),
-                  if (c.fromApp) ...[
-                    const SizedBox(width: 10),
-                    Tooltip(
-                      message: 'Ma konto w aplikacji Table',
-                      child: Glyph(AppIcons.deviceMobile, size: 16, color: AppColors.accent),
-                    ),
-                  ],
-                  if (c.returning) ...[
-                    const SizedBox(width: 6),
-                    const Tooltip(
-                      message: 'Wraca do lokalu',
-                      child: Glyph(AppIcons.starFill, size: 15, color: Color(0xFFE0A21B)),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 2),
-              Wrap(
-                spacing: 14,
-                children: [
-                  if (c.phone != null)
-                    SelectableText(
-                      Fmt.phone(c.phone),
-                      style: text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
-                    ),
-                  for (final d in dates) Text(d, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-                ],
-              ),
-              // Dane z zamówień na wynos: firma z NIP-em i ostatni adres dostawy.
-              if (c.company != null || c.nip != null || c.address != null) ...[
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 2,
-                  children: [
-                    // NIP widać też bez nazwy firmy (klient podał tylko NIP przy zamówieniu).
-                    if (c.company != null || c.nip != null)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Glyph(AppIcons.briefcase, size: 14, color: AppColors.textMuted),
-                          const SizedBox(width: 6),
-                          SelectableText(
-                            [?c.company, if (c.nip != null) 'NIP ${c.nip}'].join(' · '),
-                            style: text.bodyMedium,
-                          ),
-                        ],
-                      ),
-                    if (c.address != null)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Glyph(AppIcons.mapPin, size: 14, color: AppColors.textMuted),
-                          const SizedBox(width: 6),
-                          SelectableText(c.address!, style: text.bodyMedium),
-                        ],
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-        if (c.nextReservation != null) ...[
-          PanelPill(
-            '${Fmt.dayShort(c.nextReservation!)}, ${Fmt.time(c.nextReservation!)}',
-            icon: AppIcons.calendarDots,
-          ),
-          const SizedBox(width: 8),
+    Widget info(AppIconData icon, Widget child) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Glyph(icon, size: 15, color: AppColors.textMuted),
+          const SizedBox(width: 10),
+          Expanded(child: child),
         ],
-        IconButton(
-          tooltip: 'Zamknij',
-          onPressed: onClose,
-          icon: const Glyph(AppIcons.close, size: 18),
-        ),
-      ],
-    );
-
-    final tiles = Row(
-      children: [
-        Expanded(
-          child: StatTile(
-            label: 'Wizyty',
-            value: '${c.visits}',
-            hint: _plural(c.reservations, 'rezerwacja', 'rezerwacje', 'rezerwacji'),
-            icon: AppIcons.calendarCheck,
-            color: TileColors.violet,
-          ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: StatTile(
-            label: 'Nieobecności',
-            value: '${c.noShows}',
-            hint: 'odwołane: ${c.cancelled}',
-            icon: AppIcons.calendarX,
-            color: TileColors.rose,
-          ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: StatTile(label: 'Na wynos', value: '${c.orders}', icon: AppIcons.shoppingBag, color: TileColors.green),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: StatTile(
-            label: 'Wydatki',
-            value: Fmt.price(c.spentGrosze),
-            hint: c.visits + c.orders == 0 ? null : 'średnio ${Fmt.price(c.spentGrosze ~/ (c.visits + c.orders))}',
-            icon: AppIcons.money,
-            color: TileColors.amber,
-          ),
-        ),
-      ],
-    );
-
-    final notesCard = PanelCard(
-      title: 'Notatki',
-      icon: AppIcons.notePencil,
-      iconColor: TileColors.blue,
-      child: NotesView(
-        scrollable: false,
-        notes: notes,
-        hint: 'Na przykład alergia na orzechy, ulubiony stolik',
-        onAdd: (body) async {
-          await ref
-              .read(repositoryProvider)
-              .addCustomerNote(restaurantId, c.key, body, memberId: ref.read(panelMemberProvider)?.dbMemberId);
-          ref.invalidate(customerNotesProvider(query));
-        },
-        onDelete: (note) async {
-          await ref.read(repositoryProvider).deleteCustomerNote(note.id);
-          ref.invalidate(customerNotesProvider(query));
-        },
       ),
     );
 
-    // Adres, który gość sam wpisał w aplikacji Table (do dostaw), nad notatkami.
-    final addressCard = appAddress == null
-        ? null
-        : PanelCard(
-            title: 'Adres z aplikacji Table',
-            icon: AppIcons.mapPin,
-            iconColor: TileColors.green,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return SizedBox(
+      width: customerSheetWidth,
+      child: SideSheetFrame(
+        end: true,
+        title: c.name,
+        subtitle: c.phone == null ? 'Bez telefonu' : Fmt.phone(c.phone),
+        onClose: onClose,
+        children: [
+          if (c.fromApp || c.returning) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                SelectableText(appAddress.line, style: text.titleSmall),
-                if (appAddress.entryCode != null) ...[
-                  const SizedBox(height: 6),
-                  Text('Kod do klatki: ${appAddress.entryCode}', style: text.bodyMedium),
-                ],
-                if (appAddress.building != null) ...[
-                  const SizedBox(height: 4),
-                  Text(appAddress.building!, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-                ],
-                if (appAddress.updatedAt != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Zmieniony ${Fmt.dayShort(appAddress.updatedAt!)}',
-                    style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                  ),
-                ],
+                if (c.fromApp) const RowBadge('Konto w aplikacji Table', accent: true),
+                if (c.returning) const RowBadge('Wraca do lokalu'),
               ],
             ),
-          );
-
-    final historyCard = PanelCard(
-      title: 'Historia',
-      icon: AppIcons.clockBack,
-      iconColor: TileColors.violet,
-      padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-      child: history.when(
-        skipLoadingOnReload: true,
-        loading: () => const Padding(padding: EdgeInsets.all(24), child: LoadingView()),
-        error: (e, _) => Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text(errorText(e), style: text.bodyMedium?.copyWith(color: AppColors.error)),
-        ),
-        data: (events) => events.isEmpty
-            ? Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: Text('Brak wizyt', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [for (final e in events) _EventRow(event: e)],
+            const SizedBox(height: 12),
+          ],
+          if (c.phone != null)
+            info(
+              AppIcons.phone,
+              SelectableText(Fmt.phone(c.phone), style: text.bodyMedium?.copyWith(fontFeatures: _tabular)),
+            ),
+          // NIP widać też bez nazwy firmy (klient podał tylko NIP przy zamówieniu).
+          if (c.company != null || c.nip != null)
+            info(
+              AppIcons.briefcase,
+              SelectableText([?c.company, if (c.nip != null) 'NIP ${c.nip}'].join(' · '), style: text.bodyMedium),
+            ),
+          if (c.address != null) info(AppIcons.mapPin, SelectableText(c.address!, style: text.bodyMedium)),
+          if (c.firstSeen != null || c.lastVisit != null)
+            info(
+              AppIcons.clockBack,
+              Text(
+                [
+                  if (c.firstSeen != null) 'Pierwszy raz ${Fmt.dayShort(c.firstSeen!)}',
+                  if (c.lastVisit != null) 'ostatnio ${Fmt.dayShort(c.lastVisit!)}',
+                ].join(', '),
+                style: muted,
               ),
-      ),
-    );
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = box.maxWidth >= 860;
-        return SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            ),
+          if (c.nextReservation != null)
+            info(
+              AppIcons.calendarDots,
+              Text(
+                'Najbliższa rezerwacja: ${_when(c.nextReservation!)}',
+                style: text.bodyMedium?.copyWith(color: TileColors.blue, fontFeatures: _tabular),
+              ),
+            ),
+          const SizedBox(height: 14),
+          Row(
             children: [
-              Card(
-                child: Padding(padding: const EdgeInsets.fromLTRB(20, 16, 12, 16), child: header),
+              Expanded(
+                child: StatTile(
+                  label: 'Wizyty',
+                  value: '${c.visits}',
+                  hint: _plural(c.reservations, 'rezerwacja', 'rezerwacje', 'rezerwacji'),
+                  icon: AppIcons.calendarCheck,
+                  color: TileColors.violet,
+                ),
               ),
-              const SizedBox(height: 16),
-              tiles,
-              const SizedBox(height: 16),
-              if (wide)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 3, child: historyCard),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      flex: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (addressCard != null) ...[addressCard, const SizedBox(height: 16)],
-                          notesCard,
-                        ],
-                      ),
-                    ),
-                  ],
-                )
-              else ...[
-                if (addressCard != null) ...[addressCard, const SizedBox(height: 16)],
-                notesCard,
-                const SizedBox(height: 16),
-                historyCard,
-              ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: StatTile(
+                  label: 'Nieobecności',
+                  value: '${c.noShows}',
+                  hint: 'odwołane: ${c.cancelled}',
+                  icon: AppIcons.calendarX,
+                  color: TileColors.rose,
+                ),
+              ),
             ],
           ),
-        );
-      },
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: StatTile(label: 'Na wynos', value: '${c.orders}', icon: AppIcons.shoppingBag, color: TileColors.green),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: StatTile(
+                  label: 'Wydatki',
+                  value: Fmt.price(c.spentGrosze),
+                  hint: c.visits + c.orders == 0 ? null : 'średnio ${Fmt.price(c.spentGrosze ~/ (c.visits + c.orders))}',
+                  icon: AppIcons.money,
+                  color: TileColors.amber,
+                ),
+              ),
+            ],
+          ),
+          // Adres, który gość sam wpisał w aplikacji Table (do dostaw), nad notatkami.
+          if (appAddress != null) ...[
+            const SizedBox(height: 22),
+            const SheetHeading('Adres z aplikacji Table'),
+            const SizedBox(height: 8),
+            SelectableText(appAddress.line, style: text.titleSmall),
+            if (appAddress.entryCode != null) ...[
+              const SizedBox(height: 4),
+              Text('Kod do klatki: ${appAddress.entryCode}', style: text.bodyMedium),
+            ],
+            if (appAddress.building != null) ...[
+              const SizedBox(height: 4),
+              Text(appAddress.building!, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
+            ],
+            if (appAddress.updatedAt != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Zmieniony ${Fmt.dayShort(appAddress.updatedAt!)}',
+                style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+              ),
+            ],
+          ],
+          const SizedBox(height: 22),
+          const SheetHeading('Notatki'),
+          const SizedBox(height: 10),
+          NotesView(
+            scrollable: false,
+            notes: notes,
+            hint: 'Na przykład alergia na orzechy, ulubiony stolik',
+            onAdd: (body) async {
+              await ref
+                  .read(repositoryProvider)
+                  .addCustomerNote(restaurantId, c.key, body, memberId: ref.read(panelMemberProvider)?.dbMemberId);
+              ref.invalidate(customerNotesProvider(query));
+            },
+            onDelete: (note) async {
+              await ref.read(repositoryProvider).deleteCustomerNote(note.id);
+              ref.invalidate(customerNotesProvider(query));
+            },
+          ),
+          const SizedBox(height: 22),
+          SheetHeading('Historia', trailing: history.value == null ? null : '${history.value!.length}'),
+          const SizedBox(height: 6),
+          history.when(
+            skipLoadingOnReload: true,
+            loading: () => const SizedBox(height: 120, child: LoadingView()),
+            error: (e, _) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(errorText(e), style: text.bodyMedium?.copyWith(color: AppColors.error)),
+            ),
+            data: (events) => events.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text('Brak wizyt', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, e) in events.indexed) ...[
+                        if (i > 0) Divider(height: 1, color: AppColors.ring),
+                        _EventRow(event: e),
+                      ],
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -726,7 +688,7 @@ class _EventRow extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
         children: [
           Glyph(icon, size: 18, color: AppColors.textMuted),
@@ -737,7 +699,7 @@ class _EventRow extends StatelessWidget {
               children: [
                 Text(title, style: text.bodyMedium),
                 Text(
-                  '${Fmt.dayShort(e.at)}, ${Fmt.time(e.at)}',
+                  _when(e.at),
                   style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
                 ),
               ],

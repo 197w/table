@@ -484,11 +484,16 @@ class SegmentedTabs<T> extends StatelessWidget {
     required this.onChanged,
     this.expand = false,
     this.icons,
+    this.compact = false,
   });
 
   final List<(T, String)> options;
   final T selected;
   final ValueChanged<T> onChanged;
+
+  /// Nazwa tylko przy wybranej opcji, pozostałe same ikony (nazwa w podpowiedzi), każda opcja ma szerokość swojej
+  /// treści. Do zakładek z trzema i więcej stronami (03.12.2026, prośba użytkownika; [PanelTabs]). Wymaga [icons].
+  final bool compact;
 
   /// Na całą dostępną szerokość (np. nad osią czasu w Logach, w panelu Pracowników): opcje dzielą ją po równo,
   /// a napisy mają mniejszy margines, żeby zmieściły się trzy. Bez tego każda opcja ma szerokość najdłuższego
@@ -501,19 +506,25 @@ class SegmentedTabs<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selectedIndex = options.indexWhere((o) => o.$1 == selected);
+    final iconOnly = compact && icons != null;
     return _SlidingSegments(
       selectedIndex: selectedIndex,
-      expand: expand,
-      onSelect: (i) {
-        if (i != selectedIndex && i >= 0 && i < options.length) onChanged(options[i].$1);
-      },
+      expand: expand && !iconOnly,
+      natural: iconOnly,
+      // Przeciąganie zakłada równe szerokości opcji, więc w trybie samych ikon go nie ma.
+      onSelect: iconOnly
+          ? null
+          : (i) {
+              if (i != selectedIndex && i >= 0 && i < options.length) onChanged(options[i].$1);
+            },
       children: [
         for (final (i, (value, label)) in options.indexed)
           _TextSegment(
             label: label,
             icon: icons?.elementAtOrNull(i),
             selected: value == selected,
-            padding: expand ? 6 : 14,
+            padding: iconOnly ? 11 : (expand ? 6 : 14),
+            iconOnly: iconOnly && value != selected,
             onTap: () => onChanged(value),
           ),
       ],
@@ -564,12 +575,21 @@ const _segmentDuration = Duration(milliseconds: 340);
 /// Pigułka z opcjami. Jedno podświetlenie przesuwa się między opcjami i dopasowuje szerokość,
 /// zamiast gasnąć w jednej opcji i zapalać się w drugiej.
 class _SlidingSegments extends StatefulWidget {
-  const _SlidingSegments({required this.selectedIndex, required this.children, this.expand = false, this.onSelect});
+  const _SlidingSegments({
+    required this.selectedIndex,
+    required this.children,
+    this.expand = false,
+    this.natural = false,
+    this.onSelect,
+  });
 
   /// -1: nic nie jest wybrane.
   final int selectedIndex;
   final List<Widget> children;
   final bool expand;
+
+  /// Każda opcja ma szerokość swojej treści (tryb samych ikon), a nie najdłuższej.
+  final bool natural;
 
   /// Opcja pod myszą albo palcem przy przeciąganiu po pigułce (opcje mają równe szerokości).
   final ValueChanged<int>? onSelect;
@@ -635,6 +655,7 @@ class _SlidingSegmentsState extends State<_SlidingSegments> with SingleTickerPro
       child: _IndicatorRow(
         selected: widget.selectedIndex,
         expand: widget.expand,
+        natural: widget.natural,
         progress: _progress,
         decoration: BoxDecoration(
           color: dark ? const Color(0xFF26262B) : AppColors.surface,
@@ -665,22 +686,26 @@ class _IndicatorRow extends MultiChildRenderObjectWidget {
     required this.progress,
     required this.decoration,
     required super.children,
+    this.natural = false,
   });
 
   final int selected;
   final bool expand;
+  final bool natural;
   final Animation<double> progress;
   final BoxDecoration decoration;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderIndicatorRow(selected, expand, progress, decoration, createLocalImageConfiguration(context));
+      _RenderIndicatorRow(selected, expand, progress, decoration, createLocalImageConfiguration(context))
+        ..natural = natural;
 
   @override
   void updateRenderObject(BuildContext context, _RenderIndicatorRow renderObject) {
     renderObject
       ..selected = selected
       ..expand = expand
+      ..natural = natural
       ..progress = progress
       ..decoration = decoration
       ..configuration = createLocalImageConfiguration(context);
@@ -700,6 +725,14 @@ class _RenderIndicatorRow extends RenderBox
   set expand(bool value) {
     if (value == _expand) return;
     _expand = value;
+    markNeedsLayout();
+  }
+
+  /// Każda opcja ma szerokość swojej treści.
+  bool _natural = false;
+  set natural(bool value) {
+    if (value == _natural) return;
+    _natural = value;
     markNeedsLayout();
   }
 
@@ -778,12 +811,14 @@ class _RenderIndicatorRow extends RenderBox
 
   // Wszystkie opcje mają szerokość najdłuższej, więc rząd to liczba opcji razy ta szerokość.
   @override
-  double computeMinIntrinsicWidth(double height) =>
-      childCount * _children.fold<double>(0, (m, c) => math.max(m, c.getMinIntrinsicWidth(height)));
+  double computeMinIntrinsicWidth(double height) => _natural
+      ? _children.fold<double>(0, (sum, c) => sum + c.getMinIntrinsicWidth(height))
+      : childCount * _children.fold<double>(0, (m, c) => math.max(m, c.getMinIntrinsicWidth(height)));
 
   @override
-  double computeMaxIntrinsicWidth(double height) =>
-      childCount * _children.fold<double>(0, (m, c) => math.max(m, c.getMaxIntrinsicWidth(height)));
+  double computeMaxIntrinsicWidth(double height) => _natural
+      ? _children.fold<double>(0, (sum, c) => sum + c.getMaxIntrinsicWidth(height))
+      : childCount * _children.fold<double>(0, (m, c) => math.max(m, c.getMaxIntrinsicWidth(height)));
 
   @override
   double computeMinIntrinsicHeight(double width) =>
@@ -801,6 +836,8 @@ class _RenderIndicatorRow extends RenderBox
   /// (gdy miejsca brakuje, równa część dostępnej szerokości), z [_expand] równa część całej dostępnej szerokości.
   List<BoxConstraints> _childConstraints(BoxConstraints constraints) {
     if (childCount == 0) return const [];
+    // Szerokość treści: opcja z nazwą rozsuwa się (AnimatedSize), więc luźne ograniczenie zamiast stałego.
+    if (_natural) return List.filled(childCount, BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: constraints.maxHeight));
     var each = _children.fold<double>(0, (m, c) => math.max(m, c.getMaxIntrinsicWidth(constraints.maxHeight)));
     if (constraints.hasBoundedWidth) {
       final fair = constraints.maxWidth / childCount;
@@ -887,12 +924,16 @@ class _TextSegment extends StatefulWidget {
     required this.onTap,
     this.padding = 14,
     this.icon,
+    this.iconOnly = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final AppIconData? icon;
+
+  /// Sama ikona, nazwa w podpowiedzi ([SegmentedTabs.compact]).
+  final bool iconOnly;
 
   /// Margines napisu z lewej i prawej.
   final double padding;
@@ -907,9 +948,10 @@ class _TextSegmentState extends State<_TextSegment> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Semantics(
+    final segment = Semantics(
       button: true,
       selected: widget.selected,
+      label: widget.iconOnly ? widget.label : null,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -940,8 +982,17 @@ class _TextSegmentState extends State<_TextSegment> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Glyph(widget.icon!, size: 16, color: color),
-                      const SizedBox(width: 7),
-                      Flexible(child: label),
+                      // W trybie samych ikon nazwa wysuwa się zza ikony wybranej opcji.
+                      Flexible(
+                        child: AnimatedSize(
+                          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : _segmentDuration,
+                          curve: AppMotion.easeOut,
+                          alignment: Alignment.centerLeft,
+                          child: widget.iconOnly
+                              ? const SizedBox.shrink()
+                              : Padding(padding: const EdgeInsets.only(left: 7), child: label),
+                        ),
+                      ),
                     ],
                   );
                 },
@@ -951,6 +1002,7 @@ class _TextSegmentState extends State<_TextSegment> {
         ),
       ),
     );
+    return widget.iconOnly ? Tooltip(message: widget.label, child: segment) : segment;
   }
 }
 

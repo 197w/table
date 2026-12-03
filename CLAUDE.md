@@ -534,7 +534,11 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Okno poprawki ma osobny dzień początku i końca (zmiana może trwać przez północ albo dłużej niż dobę; koniec innego
   dnia na liście jako „18:09 (2.10)”). Zmiany i grafik odświeżają się na żywo (`TableLive`: kanał zakłada się od nowa
   po zerwaniu połączenia, a dane i tak co minutę), czas trwającej zmiany rośnie co 30 s (`clockProvider`).
-  Kody rabatowe (uprawnienie `discounts`, `discount_codes`): procent albo kwota, ważność od–do, limit użyć łącznie,
+  Kody rabatowe (uprawnienie `discounts`, `discount_codes`; od 03.12.2026 w nowym układzie, prośba użytkownika:
+  `SidePanel` z zakładkami Kody lokalu / Dla gości, wyszukiwaniem, „Nowy kod” i filtrami Stan (Działa, Zaplanowany,
+  Zakończony, Wyłączony) i Rabat, tabela kodów z włącznikiem w wierszu, a kod i nowy kod w oknie przy prawej krawędzi
+  (`_CodeSheet`, z użyciem i autorem, „Usuń” i „Zapisz”); „Dla gości” to zasady kodów za rezerwację i opinię jako
+  tabela z oknem z prawej, `GuestCodeRulesTable` i `GuestCodeRuleSheet`; wcześniej karty i okna na środku): procent albo kwota, ważność od–do, limit użyć łącznie,
   włączanie; od 0063 minimalna kwota rachunku (`min_total_grosze`; rabat dopiero od niej, liczona od całego rachunku
   przed rabatem, także przy płatności za część; kopiowana do `reservations`/`orders.discount_min_grosze` przy użyciu
   kodu; poniżej progu `panel_order_due` zwraca `discount_missing`, a zamknięcie pokazuje „Brakuje …” i nie liczy
@@ -552,8 +556,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   najwyżej 100 zamkniętych i anulowanych, wiersz z dniem, telefonem i adresem).
   Niezamknięte zamówienia (`/niezamkniete`, uprawnienie `day_close`, `unclosed_screen.dart`, `unclosedOrdersProvider`
   na żywo): otwarte rachunki i niezakończone zamówienia na wynos ze wszystkich dni, z poprzednich dni osobno na górze
-  (czerwone), filtr Wszystkie / Na sali / Na wynos / Dostawy (odbiór i dostawy osobno od 02.12.2026, prośba:
-  „oddziel Na wynos i Dostawy”), kto otworzył, pozycje (niewysłane, na kuchni, do wydania), kwota;
+  (czerwone tło wiersza), kto otworzył, pozycje (niewysłane, na kuchni, do wydania), kwota. Od 03.12.2026 w nowym
+  układzie (prośba użytkownika: „Niezamknięte zamówienia zaktualizuj do nowego UI”): `SidePanel` z wyszukiwaniem
+  (numer, klient, firma, telefon, adres, kto otworzył, dostawca) i filtrami Rodzaj (Na sali, Na wynos, Dostawy;
+  odbiór i dostawy osobno od 02.12.2026, prośba: „oddziel Na wynos i Dostawy”) i Kiedy (Z poprzednich dni,
+  Dzisiaj), po prawej trzy kafle (niezamknięte, z poprzednich dni, do rozliczenia) i tabela (zamówienie z etapem
+  i płatnością, klient i pozycje, otwarte z czasem, kwota, przyciski);
   „Otwórz rachunek” (`/zamowienia?stolik=`), „Otwórz” (Dostawy, Odbiór albo szkic w Zamówieniach), „Zamknij”
   (`SettleDialog`, z `orders_close`). Od 20.11.2026 (0089, prośba użytkownika: „nie da się zamknąć albo anulować
   dostawy”) wszystkie rodzaje są w jednej liście i mają te same akcje: „Zamknij” i „Anuluj” (`orders_close`). Dostawa
@@ -661,7 +669,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Flota (`/flota`, uprawnienie `fleet`, 0045) w układzie jak Pracownicy (4.11.2026, prośba użytkownika: lista zamiast
   kafli; `SidePanel` z „Dodaj pojazd” i filtrami Rodzaj / Stan / Dziś, tabela `_VehicleTable`: pojazd z ikoną
   w kolorze rodzaju i odznaką „Nieużywany”, rejestracja, VIN, dzisiejszy dostawca z zieloną kropką, ostatnia
-  notatka z „+N”, aparat „Przebieg i zdjęcia”; kliknięcie wiersza otwiera okno pojazdu): `vehicles` (auto, skuter,
+  notatka z „+N”, „Szczegóły”; kliknięcie wiersza albo „Szczegóły” otwiera okno pojazdu z prawej): `vehicles` (auto, skuter,
   rower, inny; nazwa, rejestracja unikalna
   w lokalu, VIN 17 znaków bez I/O/Q unikalny w lokalu (0046), w użyciu), `panel_save_vehicle`,
   `panel_delete_vehicle`. Od 0068 auto nie ma stałego dostawcy (`vehicles.member_id` zawsze puste): auto przypisuje się
@@ -681,14 +689,18 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `has_vehicle`: w Dostawach dostawca bez auta jest na czerwono „bez auta” i nie da się go wybrać. Zdjęcia: image_picker 1280 px,
   jakość 72, prywatny zasobnik `vehicle-photos` (`{lokal}/{auto}/{dzień}/...jpg`, `private.can_use_vehicle_photos`).
   Telefon: `vehicle_check.dart` (`VehicleCheckScreen`), otwiera się po zeskanowaniu kodu i przy „Zakończ zmianę”,
-  karta przypomnienia w Dostawach. Panel: w tabeli pojazdów aparat w kolorze aplikacji (przy otwartym oknie
-  duotone) otwiera „Przebieg i zdjęcia” przy prawej krawędzi nad tabelą (`VehicleChecksSheet` w
-  `features/fleet/vehicle_days.dart`, `SidePanelLayout.endSheet`, `SideSheetFrame(end: true)`, 600 px; 25.11.2026,
-  prośba użytkownika: „nie popup, tylko jak przy dodawaniu, po prawej stronie, może zakrywać resztę”; wcześniej
-  okno na środku): 30 dni, dzień po dniu z przejechanymi km, w każdej kontroli wiersz z rodzajem, osobą, godziną
-  i przebiegiem, pod nim zdjęcia z podpisanych adresów, kliknięcie powiększa; zamyka „Zamknij”. Notatki o pojeździe (0047): `vehicle_notes` (autor z zalogowanego pracownika albo
-  „Konto restauracji”, `private.note_author`), `panel_add_vehicle_note`, `panel_delete_vehicle_note`; w oknie pojazdu
-  po prawej, karta pokazuje ostatnią. Stare „Uwagi” (`vehicles.note`) przeszły do notatek z autorem „Uwagi”.
+  karta przypomnienia w Dostawach. Panel: „Szczegóły” w wierszu pojazdu i kliknięcie wiersza otwierają jedno okno
+  przy prawej krawędzi nad tabelą (`VehicleDetailsSheet` w `fleet_screen.dart`, `SidePanelLayout.endSheet`,
+  `SideSheetFrame(end: true)`, `vehicleDetailsSheetWidth` 600 px; 03.12.2026, prośba użytkownika: „Przebieg i zdjęcia
+  zamień na Szczegóły, tam wszystkie informacje o pojeździe: na górze szczegóły auta, na dole przebieg i zdjęcia; okno
+  po kliknięciu pojazdu usuń i zastąp tym”; wcześniej aparat „Przebieg i zdjęcia” z prawej od 25.11.2026 i okno
+  pojazdu na środku): u góry „Szczegóły auta” (rodzaj, nazwa, rejestracja i VIN, „Pojazd w użyciu”; zmiana
+  z uprawnieniem „Flota”, na dole „Usuń” i „Zapisz”), pod nimi Notatki, na dole „Przebieg i zdjęcia”
+  (`VehicleChecksList` w `vehicle_days.dart`): 30 dni, dzień po dniu z przejechanymi km, w każdej kontroli wiersz
+  z rodzajem, osobą, godziną i przebiegiem, pod nim zdjęcia z podpisanych adresów, kliknięcie powiększa. „Dodaj pojazd”
+  otwiera to samo okno z samym formularzem. Ten sam pojazd drugi raz zamyka okno. Notatki o pojeździe (0047):
+  `vehicle_notes` (autor z zalogowanego pracownika albo „Konto restauracji”, `private.note_author`),
+  `panel_add_vehicle_note`, `panel_delete_vehicle_note`; w oknie „Szczegóły”, tabela pokazuje ostatnią. Stare „Uwagi” (`vehicles.note`) przeszły do notatek z autorem „Uwagi”.
 - Stawki i zarobki (0046, 0047): w oknie pracownika rodzaj umowy („Umowa”: zlecenie, zlecenie – student do 26 lat,
   umowa o pracę; `staff_rates.contract`) oraz stawka brutto i netto za godzinę: wpisanie jednej liczy drugą
   (`Payroll` w `models.dart`, 2026 w przybliżeniu: składki 13,71%, zdrowotna 9%, PIT 12%; zlecenie koszty 20%;
@@ -706,10 +718,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (`allowEndOfDay`, `TimeOfDay(hour: 24)`, w bazie `time '24:00'`, kolumny i sprawdzenia `closes > opens` to przyjmują).
 - Klienci (`/klienci`, uprawnienie `customers`, 0045): `panel_customers` łączy rezerwacje (bez blokad) i dostarczone
   zamówienia na wynos po koncie w aplikacji, telefonie (ostatnie 9 cyfr) albo imieniu: wizyty, nieobecności,
-  zamówienia, wydatki, ostatnia wizyta, najbliższa rezerwacja. Bez rzędu nad listą (sortowania i liczników) i bez
-  daty albo liczby przy kliencie na liście (31.10.2026, prośba użytkownika); lista w kolejności ostatniej wizyty,
-  liczby w podsumowaniu. Układ: lista z wyszukiwaniem po lewej, po prawej
-  wybrany klient (liczby, historia `panel_customer_history`, notatki) albo podsumowanie wszystkich. Klucz klienta
+  zamówienia, wydatki, ostatnia wizyta, najbliższa rezerwacja. Od 03.12.2026 w nowym układzie (prośba użytkownika:
+  „Klienci zaktualizuj do nowego UI”; wcześniej wąska lista po lewej bez liczb, 31.10.2026, i karta klienta w miejscu
+  podsumowania): `SidePanel` z wyszukiwaniem (imię, telefon, firma, NIP, adres) i filtrami z liczbą klientów
+  (Aplikacja Table, Wizyty: powracający / jeden raz, Skąd: rezerwacje / na wynos, Rezerwacje: najbliższa /
+  z nieobecnością), po prawej kafle dla klientów po filtrach i tabela w kolejności ostatniej wizyty (klient z ikoną
+  aplikacji i gwiazdką powracającego, firma albo adres, telefon, wizyty z nieobecnościami, na wynos, wydatki,
+  najbliższa rezerwacja, „Szczegóły”). Kliknięty klient otwiera okno przy prawej krawędzi (`_CustomerSheet`,
+  560 px): dane, cztery kafle, adres z aplikacji, notatki i historia (`panel_customer_history`). Klucz klienta
   liczy `private.customer_key` (0047; od 0059 najpierw telefon: numer z konta w aplikacji albo wpisany, ostatnie
   9 cyfr `private.customer_phone_key`, potem konto, potem imię, więc ten sam numer z aplikacji, panelu i rezerwacji
   to jeden klient). Klient z zamówienia na wynos dopisuje się sam do `restaurant_customers` (trigger
@@ -721,6 +737,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   i kartą z `order_payments.member_id`, zarobek ze stawką widoczną od razu, sprzedaż na osobę) i `panel_team_summary`
   (obrót lokalu, goście, pominięcia, napiwki; kafel „Wypłaty z obrotu” = wynagrodzenia brutto / obrót); okres
   Dzisiaj / 7 dni / 14 dni / W tym miesiącu (`TeamPeriod`, `p_from` albo `p_days` albo `p_month`).
+- Opinie (Baza klientów → Opinie, `reviews_screen.dart`; od 03.12.2026 w nowym układzie, prośba użytkownika):
+  `SidePanel` z wyszukiwaniem (gość, treść, odpowiedź) i filtrami Odpowiedź, Weryfikacja i Ocena kuchni zamiast
+  przełącznika Wszystkie / Bez odpowiedzi / Zweryfikowane, kafle ze średnimi ze zweryfikowanych opinii, tabela (gość
+  z weryfikacją, trzy oceny, początek treści, data, odpowiedź, „Odpowiedz” albo „Szczegóły”), a opinia w oknie przy
+  prawej krawędzi (`_ReviewSheet`: oceny, cała treść, pole odpowiedzi z „Opublikuj odpowiedź” i „Usuń odpowiedź”,
+  tylko kierownik i właściciel). Test trzech nowych ekranów: `test/side_sheet_screens_test.dart`.
 - Zakładki nie mają tytułów ani opisów (`PageHeader`: tylko akcje i rząd zakładek); nazwę widać w menu bocznym.
   Przyciski (`actions`) stoją po prawej w tym samym rzędzie co zakładki i filtry (`below`); osobny rząd nad nimi
   tylko z `actionsInRow: false`. Edycja sali ma same akcje (strefy są na planie).
@@ -738,7 +760,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   wzory od użytkownika; `staff_screen.dart`; panel, filtry, uchwyt, `PanelAction` i `RowBadge` są wspólne z Logami,
   Flotą i Statystykami w `shared/side_panel.dart`).
   Po lewej panel (`SidePanel`, 288 px) z zakładkami Zespół / Stanowiska
-  z ikonami jak w UniFi (`SegmentedTabs(expand: true, icons:)`, `AppIcons.list` i `AppIcons.userGear`; według uprawnień
+  z ikonami jak w UniFi (`PanelTabs`, `AppIcons.list` i `AppIcons.userGear`; według uprawnień
   `staff`/`staff_logins` i `positions`), wyszukiwaniem (imię albo telefon), wyborem lokalu pod wyszukiwaniem
   (`_RestaurantPicker`, jak wybór firmy w UniFi; widzi go tylko osoba ze stanowiskiem ALL albo pełny dostęp
   właściciela, zmienia lokal całego panelu), „Dodaj pracownika” („Dodaj stanowisko” w Stanowiskach) i filtrami
@@ -754,9 +776,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   z uprawnieniem `staff`) dostają pasek nad tabelą (`_SelectionBar`: „Aktywny”, „Nieaktywny”, „Zwolnij”;
   `panel_set_staff_status`, 0075). Zwolniony (`staff_members.dismissed_at`) jest nieaktywny, kończy trwającą zmianę
   i znika z przyszłego grafiku, a jego godziny pracy zostają (usunięcie pracownika kasowałoby jego zmiany);
-  „Aktywny” przywraca go. Siebie nie da się wyłączyć ani zwolnić. Kliknięty pracownik pokazuje szczegóły w miejscu
-  listy, nie w osobnym oknie (`_MemberDetails`: „‹ Zespół” wraca, dane, uprawnienia, kod i „Zmień kod”, statystyki
-  z miesiąca; tak samo w Grafiku po kliknięciu nazwiska, „‹ Grafik”). Nowego pracownika dodaje, a istniejącego
+  „Aktywny” przywraca go. Siebie nie da się wyłączyć ani zwolnić. Kliknięty pracownik pokazuje szczegóły w oknie
+  przy prawej krawędzi nad tabelą, jak we Flocie (03.12.2026, prośba użytkownika: „po kliknięciu na pracownika zamiast
+  nowego okna niech pojawia się po prawej stronie w ten sam sposób”; wcześniej w miejscu tabeli z „‹ Zespół”):
+  `_MemberDetails` jako `endSheet` (`SideSheetFrame(end: true)`, 640 px): dane, uprawnienia, kod i „Zmień kod”,
+  statystyki z miesiąca; tak samo w Grafiku po kliknięciu nazwiska, nad grafikiem. Ten sam pracownik drugi raz
+  zamyka okno. Nowego pracownika dodaje, a istniejącego
   zmienia („Edytuj” w szczegółach) okno obok panelu jak „Add New Person” w UniFi (`_MemberSheet` w `_SheetFrame`:
   imię i nazwisko, telefon, stanowisko jako karty po dwie z samą nazwą, bez opisów, i kartą „Nowe stanowisko”,
   dodatkowe stanowiska przyciskiem „+ Dodaj stanowisko”, umowa i stawka, kolor, przy zmianie „Aktywny” i „Usuń”;
@@ -770,6 +795,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Od 16.11.2026 (prośba użytkownika, według zrzutu „Sprzedaż / Goście / Inwentaryzacja”) wszystkie opcje mają tę samą
   szerokość (najdłuższego napisu, a z `expand` równa część całej szerokości; `_RenderIndicatorRow._childConstraints`),
   a wybór można zrobić też przeciągnięciem po pigułce (`onSelect`, opcje pod myszą albo palcem).
+  Zakładki w nagłówku panelu po lewej to `PanelTabs` (`shared/side_panel.dart`; 03.12.2026, prośba użytkownika ze
+  zrzutami „Zespół | Stanowiska” i „Main” z dwiema ikonami): dwie strony to ikona i nazwa w obu, równej szerokości;
+  trzy i więcej to wybrana z ikoną i nazwą, a pozostałe same ikony z nazwą w podpowiedzi (`SegmentedTabs(compact:
+  true)`: segmenty o naturalnej szerokości, napis wjeżdża `AnimatedSize`, bez przeciągania po pigułce). Trzy zakładki
+  mają Statystyki (Sprzedaż, Goście, Inwentaryzacja), Drukarki i terminal (Etykiety, Paragony, Terminal) i Mapa
+  (Kursy, Dostawcy, Historia); dwie: Pracownicy (Zespół, Stanowiska), Godziny pracy (Miesiąc, Tydzień) i Kody
+  rabatowe (Kody lokalu, Dla gości). W testach niewybraną z trzech klika się `find.byTooltip`.
   Rozwijane listy wyboru (od 16.11.2026, prośba: „wszystkie menu takiego wyboru zmieniamy na podobny wygląd”, zrzut
   z UniFi) to `PanelSelect<T>` z `shared/panel_select.dart` zamiast `DropdownButtonFormField` (te same pozycje
   `DropdownMenuItem`, pole pamięta wybór samo i nie reaguje na zmianę `initialValue`, więc inna wartość początkowa

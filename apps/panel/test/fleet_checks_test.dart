@@ -22,7 +22,7 @@ class _Repo implements PanelRepository {
 // Flota → aparat (25.11.2026, prośba użytkownika): „Przebieg i zdjęcia” w oknie przy prawej krawędzi zamiast okna na
 // środku, aparat w kolorze aplikacji.
 void main() {
-  testWidgets('aparat otwiera Przebieg i zdjęcia z prawej, Zamknij zamyka', (tester) async {
+  testWidgets('Szczegóły i kliknięcie pojazdu otwierają okno z prawej: auto, notatki, przebieg i zdjęcia', (tester) async {
     await tester.runAsync(() async {
       await initializeDateFormatting('pl_PL');
       final loader = FontLoader('packages/table_core/Geist');
@@ -31,7 +31,8 @@ void main() {
       }
       await loader.load();
     });
-    tester.view.physicalSize = const Size(1500, 900);
+    // Wysoko, żeby całe okno szczegółów (z przebiegiem na dole) było zbudowane.
+    tester.view.physicalSize = const Size(1500, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     AppColors.use(PanelPalette.dark);
@@ -84,27 +85,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Przebieg i zdjęcia'), findsNothing);
 
-    final camera = find.byTooltip('Przebieg i zdjęcia');
-    // Aparat w kolorze aplikacji.
-    final glyph = tester.widget<IconButton>(find.ancestor(of: find.byType(Glyph), matching: find.byType(IconButton)).last);
-    expect(glyph.style?.foregroundColor?.resolve(const {}), AppColors.accent);
-
-    await tester.tap(camera);
+    // „Szczegóły” (03.12.2026, zamiast aparatu): u góry dane auta, pod nimi notatki, na dole przebieg i zdjęcia.
+    await tester.tap(find.widgetWithText(TextButton, 'Szczegóły'));
     await tester.pumpAndSettle();
+    expect(find.text('Szczegóły auta'), findsOneWidget);
+    expect(find.text('Notatki'), findsOneWidget);
     expect(find.text('Przebieg i zdjęcia'), findsOneWidget);
-    expect(find.text('Fiat Punto · BI 12345'), findsWidgets);
+    expect(find.widgetWithText(TextField, 'Fiat Punto'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Zapisz'), findsOneWidget);
     expect(find.text('130 180 km'), findsOneWidget);
     expect(find.text('130 042 km'), findsOneWidget);
     expect(find.text('Przejechane: 138 km'), findsOneWidget);
     // Okno stoi przy prawej krawędzi, nad tabelą (nie na środku).
-    final sheet = tester.getRect(find.byType(VehicleChecksSheet));
+    final sheet = tester.getRect(find.byType(VehicleDetailsSheet));
     expect(sheet.right, 1500);
-    expect(sheet.width, vehicleChecksSheetWidth);
+    expect(sheet.width, vehicleDetailsSheetWidth);
     expect(find.byType(AlertDialog), findsNothing);
 
-    // Okno zakrywa aparat (może zakrywać resztę), więc zamyka je „Zamknij”.
     await tester.tap(find.byTooltip('Zamknij'));
     await tester.pumpAndSettle();
-    expect(find.text('Przebieg i zdjęcia'), findsNothing);
+    expect(find.byType(VehicleDetailsSheet), findsNothing);
+
+    // Kliknięcie wiersza otwiera to samo okno (bez okna na środku).
+    await tester.tap(find.text('BI 12345').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(VehicleDetailsSheet), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 }

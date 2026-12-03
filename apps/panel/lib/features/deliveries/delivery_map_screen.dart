@@ -325,10 +325,13 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
         ? const <CourseSuggestion>[]
         : suggestCourses(courses: map.courses, seconds: _seconds, now: _now, dismissed: _dismissed);
 
-    final tabs = SegmentedTabs<int>(
-      options: const [(0, 'Kursy'), (1, 'Dostawcy'), (2, 'Historia')],
+    final tabs = PanelTabs<int>(
+      options: const [
+        (0, 'Kursy', AppIcons.moped),
+        (1, 'Dostawcy', AppIcons.users),
+        (2, 'Historia', AppIcons.clockBack),
+      ],
       selected: _tab,
-      expand: true,
       onChanged: (t) => setState(() {
         // Historia ma własną mapę: ta mapa po powrocie zgłosi gotowość od nowa.
         if (t == 2 || _tab == 2) _mapReady = false;

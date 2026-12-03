@@ -7,19 +7,22 @@ import '../../app/app.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/side_panel.dart';
 import '../orders/settle_dialog.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
-/// Filtr listy. „Na wynos” (odbiór) i „Dostawy” osobno od 02.12.2026 (prośba użytkownika: „oddziel Na wynos i Dostawy
-/// w Niezamknięte zamówienia”).
-enum _Filter { all, dineIn, pickup, delivery }
+const _openedWidth = 170.0;
+const _amountWidth = 110.0;
+const _actionsWidth = 290.0;
 
 /// Management → Niezamknięte zamówienia: otwarte rachunki na sali i niezakończone zamówienia na wynos (dostawy
-/// i odbiór) ze wszystkich dni, najstarsze pierwsze, w jednej liście. Te z poprzednich dni są osobno na górze, bo
-/// zwykle ktoś zapomniał zamknąć rachunek. Każde zamówienie, także dostawę w drodze, można stąd zamknąć („Zamknij”,
-/// przy gotówce i karcie przy odbiorze z wyborem, jak gość zapłacił) albo anulować („Anuluj”); „Otwórz” prowadzi
-/// do jego zakładki. Uprawnienie „Podsumowanie dnia”, zamykanie i anulowanie „Zamykanie rachunków”.
+/// i odbiór) ze wszystkich dni, najstarsze pierwsze. Od 03.12.2026 w nowym układzie (prośba użytkownika:
+/// „Niezamknięte zamówienia zaktualizuj do nowego UI”): po lewej panel z wyszukiwaniem i filtrami (Rodzaj: Na sali,
+/// Na wynos, Dostawy; Kiedy: z poprzednich dni, dzisiaj), po prawej liczby i tabela. Te z poprzednich dni są
+/// na czerwono, bo zwykle ktoś zapomniał zamknąć rachunek. Każde zamówienie, także dostawę w drodze, można stąd
+/// zamknąć („Zamknij”, przy gotówce i karcie przy odbiorze z wyborem, jak gość zapłacił) albo anulować („Anuluj”);
+/// „Otwórz” prowadzi do jego zakładki. Uprawnienie „Podsumowanie dnia”, zamykanie i anulowanie „Zamykanie rachunków”.
 class UnclosedOrdersScreen extends ConsumerStatefulWidget {
   const UnclosedOrdersScreen({super.key});
 
@@ -28,7 +31,19 @@ class UnclosedOrdersScreen extends ConsumerStatefulWidget {
 }
 
 class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
-  _Filter _filter = _Filter.all;
+  final _search = TextEditingController();
+  final _kinds = <OrderKind>{};
+  final _when = <bool>{};
+  final _closed = <String>{};
+  bool _panelOpen = true;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _toggle<T>(Set<T> set, T value) => setState(() => set.contains(value) ? set.remove(value) : set.add(value));
 
   @override
   Widget build(BuildContext context) {
@@ -39,74 +54,98 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
     final labels = {for (final t in tables) ?t.id: '${t.isSeat ? 'Miejsce' : 'Stolik'} ${t.label}'};
     String labelOf(PanelOrder o) => o.takeawayLabel ?? labels[o.tableId] ?? 'Bez stolika';
     final all = async.value ?? const <UnclosedOrder>[];
-    final dineIn = all.where((o) => o.stage == null).length;
-    final pickup = all.where((o) => o.stage != null && o.order.kind == OrderKind.pickup).length;
-    final delivery = all.where((o) => o.stage != null && o.order.kind == OrderKind.delivery).length;
+    final now = DateTime.now();
+    final close = ref.watch(dayCloseProvider);
+    bool earlierOf(UnclosedOrder o) => o.fromEarlierDay(now, close);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final query = _search.text.trim().toLowerCase();
+    bool matches(UnclosedOrder e) {
+      if (query.isEmpty) return true;
+      final o = e.order;
+      return [
+        labelOf(o),
+        ?o.customerName,
+        ?o.customerCompany,
+        ?o.customerPhone,
+        ?o.deliveryAddress,
+        ?e.openedBy,
+        ?e.courierName,
+      ].any((t) => t.toLowerCase().contains(query));
+    }
+
+    final visible = [
+      for (final o in all)
+        if ((_kinds.isEmpty || _kinds.contains(o.order.kind)) &&
+            (_when.isEmpty || _when.contains(earlierOf(o))) &&
+            matches(o))
+          o,
+    ];
+    final earlierAll = all.where(earlierOf).toList();
+
+    final panel = SidePanel(
+      header: const PanelTitle(icon: AppIcons.hourglass, title: 'Niezamknięte zamówienia'),
+      search: _search,
+      searchHint: 'Szukaj zamówienia',
+      onSearch: () => setState(() {}),
       children: [
-        PageHeader(
-          below: Align(
-            alignment: Alignment.centerLeft,
-            child: SegmentedTabs<_Filter>(
-              options: [
-                (_Filter.all, 'Wszystkie (${all.length})'),
-                (_Filter.dineIn, 'Na sali ($dineIn)'),
-                (_Filter.pickup, 'Na wynos ($pickup)'),
-                (_Filter.delivery, 'Dostawy ($delivery)'),
-              ],
-              selected: _filter,
-              onChanged: (f) => setState(() => _filter = f),
-            ),
-          ),
+        FilterSection(
+          title: 'Rodzaj',
+          first: true,
+          open: !_closed.contains('kind'),
+          onToggle: () => _toggle(_closed, 'kind'),
+          options: [
+            for (final (kind, label, color) in const [
+              (OrderKind.dineIn, 'Na sali', TileColors.green),
+              (OrderKind.pickup, 'Na wynos', TileColors.blue),
+              (OrderKind.delivery, 'Dostawy', TileColors.violet),
+            ])
+              (
+                label: label,
+                count: all.where((o) => o.order.kind == kind).length,
+                checked: _kinds.contains(kind),
+                onChanged: (_) => _toggle(_kinds, kind),
+                dot: color,
+              ),
+          ],
         ),
-        Expanded(
-          child: async.when(
-            skipLoadingOnReload: true,
-            loading: () => const LoadingView(),
-            error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(unclosedOrdersProvider(restaurant.id))),
-            data: (orders) {
-              if (orders.isEmpty) {
-                return MessageView(
-                  icon: AppIcons.checkCircle.duotone,
-                  title: 'Wszystko zamknięte',
-                  message: 'Nie ma otwartych rachunków ani niezakończonych zamówień na wynos.',
-                );
-              }
-              final now = DateTime.now();
-              final close = ref.watch(dayCloseProvider);
-              final visible = [
-                for (final o in orders)
-                  if (switch (_filter) {
-                    _Filter.all => true,
-                    _Filter.dineIn => o.stage == null,
-                    _Filter.pickup => o.stage != null && o.order.kind == OrderKind.pickup,
-                    _Filter.delivery => o.stage != null && o.order.kind == OrderKind.delivery,
-                  })
-                    o,
-              ];
-              final earlier = [
-                for (final o in visible)
-                  if (o.fromEarlierDay(now, close)) o,
-              ];
-              final today = [
-                for (final o in visible)
-                  if (!o.fromEarlierDay(now, close)) o,
-              ];
-              final earlierAll = orders.where((o) => o.fromEarlierDay(now, close)).toList();
-              Widget tile(UnclosedOrder o) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _OrderTile(
-                  entry: o,
-                  label: labelOf(o.order),
-                  earlier: o.fromEarlierDay(now, close),
-                  restaurantId: restaurant.id,
-                ),
-              );
+        FilterSection(
+          title: 'Kiedy',
+          open: !_closed.contains('when'),
+          onToggle: () => _toggle(_closed, 'when'),
+          options: [
+            (
+              label: 'Z poprzednich dni',
+              count: earlierAll.length,
+              checked: _when.contains(true),
+              onChanged: (_) => _toggle(_when, true),
+              dot: TileColors.rose,
+            ),
+            (
+              label: 'Dzisiaj',
+              count: all.length - earlierAll.length,
+              checked: _when.contains(false),
+              onChanged: (_) => _toggle(_when, false),
+              dot: null,
+            ),
+          ],
+        ),
+      ],
+    );
 
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
+    final content = async.when(
+      skipLoadingOnReload: true,
+      loading: () => const LoadingView(),
+      error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(unclosedOrdersProvider(restaurant.id))),
+      data: (orders) => orders.isEmpty
+          ? MessageView(
+              icon: AppIcons.checkCircle.duotone,
+              title: 'Wszystko zamknięte',
+              message: 'Nie ma otwartych rachunków ani niezakończonych zamówień na wynos.',
+            )
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 32, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
@@ -143,70 +182,87 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  if (visible.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 24),
-                      child: Text(
-                        'Nic w tym filtrze.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppColors.textMuted),
-                      ),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: _UnclosedTable(
+                      orders: visible,
+                      labelOf: labelOf,
+                      earlierOf: earlierOf,
+                      restaurantId: restaurant.id,
                     ),
-                  if (earlier.isNotEmpty) ...[
-                    const _SectionTitle(
-                      icon: AppIcons.warning,
-                      color: TileColors.rose,
-                      title: 'Z poprzednich dni',
-                      hint:
-                          'Zamknij je albo sprawdź, czy ktoś nie zapomniał. Nie liczą się do obrotu, dopóki są otwarte.',
-                    ),
-                    for (final o in earlier) tile(o),
-                    const SizedBox(height: 14),
-                  ],
-                  if (today.isNotEmpty) ...[
-                    _SectionTitle(icon: AppIcons.clock, color: AppColors.textMuted, title: 'Dzisiaj'),
-                    for (final o in today) tile(o),
-                  ],
+                  ),
                 ],
-              );
-            },
-          ),
-        ),
-      ],
+              ),
+            ),
+    );
+
+    return SidePanelLayout(
+      open: _panelOpen,
+      onToggle: () => setState(() => _panelOpen = !_panelOpen),
+      panel: panel,
+      content: content,
     );
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.icon, required this.color, required this.title, this.hint});
+/// Tabela niezamkniętych: zamówienie, klient i pozycje, kiedy otwarte, kwota i akcje.
+class _UnclosedTable extends StatelessWidget {
+  const _UnclosedTable({
+    required this.orders,
+    required this.labelOf,
+    required this.earlierOf,
+    required this.restaurantId,
+  });
 
-  final AppIconData icon;
-  final Color color;
-  final String title;
-  final String? hint;
+  final List<UnclosedOrder> orders;
+  final String Function(PanelOrder) labelOf;
+  final bool Function(UnclosedOrder) earlierOf;
+  final String restaurantId;
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Glyph(icon, size: 18, color: color),
-              const SizedBox(width: 8),
-              Text(title, style: text.titleMedium),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 40,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                tableHead(context, 'Zamówienie', 3),
+                tableHead(context, 'Klient i pozycje', 4),
+                tableHead(context, 'Otwarte', 0, width: _openedWidth),
+                tableHead(context, 'Kwota', 0, width: _amountWidth, align: TextAlign.right),
+                const SizedBox(width: _actionsWidth),
+              ],
+            ),
           ),
-          if (hint != null) ...[
-            const SizedBox(height: 2),
-            Text(hint!, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-          ],
-        ],
-      ),
+        ),
+        Divider(height: 1, color: AppColors.ring),
+        Expanded(
+          child: orders.isEmpty
+              ? Center(
+                  child: Text(
+                    'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: orders.length,
+                  separatorBuilder: (_, _) => Divider(height: 1, color: AppColors.ring),
+                  itemBuilder: (context, i) {
+                    final o = orders[i];
+                    return _OrderTile(
+                      entry: o,
+                      label: labelOf(o.order),
+                      earlier: earlierOf(o),
+                      restaurantId: restaurantId,
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }
@@ -236,6 +292,7 @@ String itemsSummary(PanelOrder o) {
   ].join(' · ');
 }
 
+/// Wiersz tabeli: rachunek albo zamówienie na wynos z akcjami. Z poprzednich dni na czerwono.
 class _OrderTile extends ConsumerWidget {
   const _OrderTile({required this.entry, required this.label, required this.earlier, required this.restaurantId});
 
@@ -278,100 +335,134 @@ class _OrderTile extends ConsumerWidget {
       if (o.customerPhone != null) Fmt.phone(o.customerPhone),
     ].join(' · ');
     final opened = o.openedAt.toLocal();
+    final muted = text.bodySmall?.copyWith(color: AppColors.textMuted);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: earlier ? TileColors.rose.withValues(alpha: 0.45) : AppColors.ring),
-      ),
+      color: earlier ? TileColors.rose.withValues(alpha: 0.06) : null,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
         children: [
-          IconBadge(icon, color: color, size: 40),
-          const SizedBox(width: 14),
           Expanded(
+            flex: 3,
+            child: Row(
+              children: [
+                IconBadge(icon, color: color, size: 32),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (stage != null)
+                            StatusChip(label: stage.label, icon: AppIcons.hourglass, color: AppColors.textMuted),
+                          if (entry.paymentNotice case final notice?)
+                            StatusChip(
+                              label: notice,
+                              icon: entry.payOnDelivery ? AppIcons.money : AppIcons.checkCircle,
+                              color: entry.payOnDelivery ? TileColors.amber : TileColors.green,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 4,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    customer.isEmpty ? itemsSummary(o) : customer,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodyMedium?.copyWith(fontFeatures: _tabular),
+                  ),
+                  Text(
+                    [
+                      if (customer.isNotEmpty) itemsSummary(o),
+                      if (o.deliveryAddress != null && o.deliveryAddress!.isNotEmpty) o.deliveryAddress!,
+                      if (entry.courierName != null) 'dostawca: ${entry.courierName}',
+                      if (entry.openedBy != null) 'otworzył(a): ${entry.openedBy}',
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _openedWidth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(label, style: text.titleMedium),
-                    if (stage != null)
-                      StatusChip(label: stage.label, icon: AppIcons.hourglass, color: AppColors.textMuted),
-                    if (earlier)
-                      StatusChip(label: 'z ${Fmt.dayShort(opened)}', icon: AppIcons.warning, color: TileColors.rose),
-                    if (entry.paymentNotice case final notice?)
-                      StatusChip(
-                        label: notice,
-                        icon: entry.payOnDelivery ? AppIcons.money : AppIcons.checkCircle,
-                        color: entry.payOnDelivery ? TileColors.amber : TileColors.green,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 3),
                 Text(
-                  [
-                    if (customer.isNotEmpty) customer,
-                    itemsSummary(o),
-                    if (o.deliveryAddress != null && o.deliveryAddress!.isNotEmpty) o.deliveryAddress!,
-                    if (entry.courierName != null) 'dostawca: ${entry.courierName}',
-                    if (entry.openedBy != null) 'otworzył(a): ${entry.openedBy}',
-                  ].join(' · '),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+                  '${earlier ? '${Fmt.dayShort(opened)}, ' : ''}${Fmt.time(opened)}',
+                  style: text.bodyMedium?.copyWith(
+                    color: earlier ? TileColors.rose : null,
+                    fontFeatures: _tabular,
+                  ),
+                ),
+                Text(
+                  openFor(DateTime.now().difference(opened)),
+                  style: muted?.copyWith(color: earlier ? TileColors.rose : null, fontFeatures: _tabular),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                Fmt.price(o.billGrosze),
-                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: _tabular),
-              ),
-              Text(
-                '${earlier ? '${Fmt.dayShort(opened)}, ' : ''}${Fmt.time(opened)} · '
-                '${openFor(DateTime.now().difference(opened))}',
-                style: text.bodySmall?.copyWith(
-                  color: earlier ? TileColors.rose : AppColors.textMuted,
-                  fontFeatures: _tabular,
-                ),
-              ),
-            ],
+          SizedBox(
+            width: _amountWidth,
+            child: Text(
+              Fmt.price(o.billGrosze),
+              textAlign: TextAlign.right,
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600, fontFeatures: _tabular),
+            ),
           ),
-          const SizedBox(width: 16),
-          if (canOpen)
-            OutlinedButton(
-              onPressed: () => context.go(_route),
-              child: Text(stage == null ? 'Otwórz rachunek' : 'Otwórz'),
+          SizedBox(
+            width: _actionsWidth,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (canOpen)
+                  TextButton(
+                    onPressed: () => context.go(_route),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 34)),
+                    child: Text(stage == null ? 'Otwórz rachunek' : 'Otwórz'),
+                  ),
+                if (canClose)
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: AppColors.error, minimumSize: const Size(0, 34)),
+                    onPressed: () => _cancel(context, ref),
+                    child: const Text('Anuluj'),
+                  ),
+                if (canSettle) ...[
+                  const SizedBox(width: 4),
+                  FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 34)),
+                    onPressed: stage == null
+                        ? () => showDialog<void>(
+                            context: context,
+                            builder: (_) => SettleDialog(restaurantId: restaurantId, orderId: o.id, title: 'Rachunek · $label'),
+                          )
+                        : () => _finish(context, ref),
+                    child: const Text('Zamknij'),
+                  ),
+                ],
+              ],
             ),
-          if (canClose) ...[
-            const SizedBox(width: 4),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: AppColors.error),
-              onPressed: () => _cancel(context, ref),
-              child: const Text('Anuluj'),
-            ),
-          ],
-          if (canSettle) ...[
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: stage == null
-                  ? () => showDialog<void>(
-                      context: context,
-                      builder: (_) => SettleDialog(restaurantId: restaurantId, orderId: o.id, title: 'Rachunek · $label'),
-                    )
-                  : () => _finish(context, ref),
-              child: const Text('Zamknij'),
-            ),
-          ],
+          ),
         ],
       ),
     );

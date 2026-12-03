@@ -259,10 +259,13 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
     final selected = template.elements.where((e) => e.id == _selectedId).firstOrNull;
 
     final panel = SidePanel(
-      header: SegmentedTabs<_Section>(
-        options: const [(_Section.labels, 'Etykiety'), (_Section.fiscal, 'Paragony'), (_Section.terminal, 'Terminal')],
+      header: PanelTabs<_Section>(
+        options: const [
+          (_Section.labels, 'Etykiety', AppIcons.printer),
+          (_Section.fiscal, 'Paragony', AppIcons.receipt),
+          (_Section.terminal, 'Terminal', AppIcons.creditCard),
+        ],
         selected: _section,
-        expand: true,
         onChanged: (s) => setState(() => _section = s),
       ),
       children: switch (_section) {

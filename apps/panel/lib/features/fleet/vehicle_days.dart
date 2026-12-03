@@ -6,7 +6,6 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
-import '../../shared/side_panel.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -76,19 +75,19 @@ class VehicleDayPicker extends ConsumerWidget {
   }
 }
 
-/// Szerokość okna „Przebieg i zdjęcia” (cztery zdjęcia w rzędzie).
-const vehicleChecksSheetWidth = 600.0;
+/// Szerokość okna „Szczegóły” pojazdu (cztery zdjęcia kontroli w rzędzie).
+const vehicleDetailsSheetWidth = 600.0;
 
-/// Flota → „Przebieg i zdjęcia”: kontrole auta z ostatnich 30 dni, dzień po dniu (kierowca, przebieg na początku
-/// i na końcu zmiany, przejechane kilometry i cztery zdjęcia dookoła; kliknięcie powiększa zdjęcie). Od 25.11.2026
-/// (prośba użytkownika: „niech nie wyskakuje popup, tylko jak przy dodawaniu, po prawej stronie”) okno przy prawej
-/// krawędzi nad tabelą (`SidePanelLayout.endSheet`), a nie okno na środku.
-class VehicleChecksSheet extends ConsumerWidget {
-  const VehicleChecksSheet({super.key, required this.restaurantId, required this.vehicle, required this.onClose});
+/// Przebieg i zdjęcia pojazdu: kontrole auta z ostatnich 30 dni, dzień po dniu (kierowca, przebieg na początku
+/// i na końcu zmiany, przejechane kilometry i cztery zdjęcia dookoła; kliknięcie powiększa zdjęcie). Od 03.12.2026
+/// dolna część okna „Szczegóły” we Flocie (prośba użytkownika: „Przebieg i zdjęcia zamień na Szczegóły: na górze
+/// szczegóły auta, na dole przebieg i zdjęcia”); wcześniej osobne okno „Przebieg i zdjęcia” (od 25.11.2026 przy
+/// prawej krawędzi).
+class VehicleChecksList extends ConsumerWidget {
+  const VehicleChecksList({super.key, required this.restaurantId, required this.vehicle});
 
   final String restaurantId;
   final Vehicle vehicle;
-  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,35 +98,29 @@ class VehicleChecksSheet extends ConsumerWidget {
     for (final c in checks) {
       byDay.putIfAbsent(c.day, () => []).add(c);
     }
-    return SizedBox(
-      width: vehicleChecksSheetWidth,
-      child: SideSheetFrame(
-        end: true,
-        title: 'Przebieg i zdjęcia',
-        subtitle: [vehicle.name, ?vehicle.plate].join(' · '),
-        onClose: onClose,
-        children: [
-          if (async.isLoading && !async.hasValue)
-            const Padding(padding: EdgeInsets.only(top: 80), child: LoadingView())
-          else if (async.hasError && !async.hasValue)
-            ErrorView(error: async.error!, onRetry: () => ref.invalidate(vehicleChecksProvider(query)))
-          else if (checks.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 60),
-              child: MessageView(
-                icon: AppIcons.camera.duotone,
-                title: 'Brak kontroli',
-                message: 'Dostawca robi zdjęcia i wpisuje przebieg w Table for employees na początku i końcu zmiany.',
-              ),
-            )
-          else
-            for (final entry in byDay.entries) ...[
-              _DayHeader(day: entry.key, checks: entry.value),
-              for (final c in entry.value.reversed) _CheckRow(check: c),
-              const SizedBox(height: 12),
-            ],
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (async.isLoading && !async.hasValue)
+          const SizedBox(height: 120, child: LoadingView())
+        else if (async.hasError && !async.hasValue)
+          ErrorView(error: async.error!, onRetry: () => ref.invalidate(vehicleChecksProvider(query)))
+        else if (checks.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: MessageView(
+              icon: AppIcons.camera.duotone,
+              title: 'Brak kontroli',
+              message: 'Dostawca robi zdjęcia i wpisuje przebieg w Table for employees na początku i końcu zmiany.',
+            ),
+          )
+        else
+          for (final entry in byDay.entries) ...[
+            _DayHeader(day: entry.key, checks: entry.value),
+            for (final c in entry.value.reversed) _CheckRow(check: c),
+            const SizedBox(height: 12),
+          ],
+      ],
     );
   }
 }
