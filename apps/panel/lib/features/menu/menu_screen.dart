@@ -144,6 +144,30 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     await _run(() => ref.read(repositoryProvider).deleteItem(item.id), restaurantId, 'Pozycja usunięta.');
   }
 
+  /// „Duplikuj”: kopia zaraz pod oryginałem z nazwą „Pizza (1)” ([menuCopyName]); po zapisie otwiera się okno
+  /// kopii, żeby od razu ją zmienić.
+  Future<void> _duplicateItem(String restaurantId, List<MenuSection> sections, MenuItem item) async {
+    if (_busy) return;
+    final section = sections.where((s) => s.id == item.sectionId).firstOrNull;
+    if (section == null) return;
+    final name = menuCopyName(item.name, [
+      for (final s in sections)
+        for (final i in s.items) i.name,
+    ]);
+    setState(() => _busy = true);
+    try {
+      final id = await ref.read(repositoryProvider).duplicateItem(item, name: name, sectionItems: section.items);
+      ref.invalidate(menuProvider(restaurantId));
+      if (!mounted) return;
+      setState(() => _sheet = _ItemSheetOpen(sectionId: section.id, itemId: id));
+      showMessage(context, 'Dodano kopię „$name”.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _photo(String restaurantId, MenuItem item) async {
     try {
       final picked = await pickImage(ImageSpec.dish);
@@ -330,6 +354,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                       onMoveItem: (g, i, d) => _moveItem(restaurant.id, g.section, i, d),
                       onToggleAvailable: (i) => _toggleAvailable(restaurant.id, i),
                       onDeleteItem: (i) => _deleteItem(restaurant.id, i),
+                      onDuplicateItem: (i) => _duplicateItem(restaurant.id, sections, i),
                     ),
                   ),
                 ),
@@ -419,6 +444,22 @@ String sectionEventRange(DateTime start, DateTime end) {
   return '${at(start)} – ${at(end)}';
 }
 
+/// Nazwa kopii pozycji (03.12.2026, prośba użytkownika: „jak istnieje pizza, to skopiowana ma być pizza (1) i tak
+/// dalej”): „Pizza” → „Pizza (1)”, a gdy „Pizza (1)” już jest, „Pizza (2)” itd. Kopia kopii liczy od tej samej
+/// nazwy („Pizza (1)” → pierwszy wolny numer „Pizza (n)”). [taken]: nazwy pozycji w całym menu (wielkość liter bez
+/// znaczenia). Mieści się w 80 znakach pola nazwy.
+String menuCopyName(String name, Iterable<String> taken) {
+  final base = name.trim().replaceFirst(RegExp(r'\s*\(\d+\)$'), '');
+  final used = {for (final t in taken) t.trim().toLowerCase()};
+  for (var n = 1; ; n++) {
+    final suffix = '($n)';
+    final room = 80 - suffix.length - 1;
+    final head = base.length > room ? base.substring(0, room).trimRight() : base;
+    final candidate = head.isEmpty ? suffix : '$head $suffix';
+    if (!used.contains(candidate.toLowerCase())) return candidate;
+  }
+}
+
 String _positions(int n) {
   if (n == 1) return '1 pozycja';
   final mod10 = n % 10;
@@ -467,6 +508,7 @@ class _MenuTable extends StatelessWidget {
     required this.onMoveItem,
     required this.onToggleAvailable,
     required this.onDeleteItem,
+    required this.onDuplicateItem,
   });
 
   final List<_Group> groups;
@@ -484,6 +526,7 @@ class _MenuTable extends StatelessWidget {
   final void Function(_Group group, int index, int delta) onMoveItem;
   final ValueChanged<MenuItem> onToggleAvailable;
   final ValueChanged<MenuItem> onDeleteItem;
+  final ValueChanged<MenuItem> onDuplicateItem;
 
   @override
   Widget build(BuildContext context) {
@@ -554,6 +597,7 @@ class _MenuTable extends StatelessWidget {
                           onTap: editable ? () => onOpenItem(g.section, g.items[i]) : null,
                           onToggleAvailable: () => onToggleAvailable(g.items[i]),
                           onDelete: () => onDeleteItem(g.items[i]),
+                          onDuplicate: () => onDuplicateItem(g.items[i]),
                         ),
                         Divider(height: 1, color: AppColors.ring),
                       ],
@@ -653,6 +697,7 @@ class _ItemRow extends ConsumerWidget {
     required this.onTap,
     required this.onToggleAvailable,
     required this.onDelete,
+    required this.onDuplicate,
   });
 
   final MenuItem item;
@@ -666,6 +711,7 @@ class _ItemRow extends ConsumerWidget {
   final VoidCallback? onTap;
   final VoidCallback onToggleAvailable;
   final VoidCallback onDelete;
+  final VoidCallback onDuplicate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -808,12 +854,14 @@ class _ItemRow extends ConsumerWidget {
                     icon: Glyph(AppIcons.dotsVertical, size: 16, color: AppColors.textMuted),
                     onSelected: (v) => switch (v) {
                       'edit' => onTap?.call(),
+                      'copy' => onDuplicate(),
                       'up' => onUp?.call(),
                       'down' => onDown?.call(),
                       _ => onDelete(),
                     },
                     itemBuilder: (_) => [
                       const PopupMenuItem(value: 'edit', child: Text('Edytuj')),
+                      const PopupMenuItem(value: 'copy', child: Text('Duplikuj')),
                       PopupMenuItem(value: 'up', enabled: onUp != null, child: const Text('Przesuń wyżej')),
                       PopupMenuItem(value: 'down', enabled: onDown != null, child: const Text('Przesuń niżej')),
                       PopupMenuItem(

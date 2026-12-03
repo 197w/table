@@ -611,6 +611,44 @@ class PanelRepository {
     return _guard(() => _db.from('menu_items').delete().eq('id', itemId));
   }
 
+  /// Kopia pozycji menu pod nazwą [name] („Pizza (1)”), w tej samej sekcji zaraz pod oryginałem: te same
+  /// warianty, dodatki, alergeny, VAT, dostępność, kuchnia, zdjęcie (ten sam plik) i receptura. [sectionItems]:
+  /// pozycje sekcji w obecnej kolejności. Zwraca numer kopii.
+  Future<String> duplicateItem(MenuItem item, {required String name, required List<MenuItem> sectionItems}) {
+    return _guard(() async {
+      final order = [for (final i in sectionItems) i.id];
+      final at = order.indexOf(item.id) + 1;
+      final created = await _db.from('menu_items').insert({
+        'section_id': item.sectionId,
+        'name': name,
+        'description': item.description,
+        'price_grosze': item.priceGrosze,
+        'allergens': item.allergens,
+        'position': at,
+        'variants': [for (final v in item.variants) v.toJson()],
+        'addons': [for (final a in item.addons) a.toJson()],
+        'vat_rate': item.vatRate,
+        'available': item.available,
+        'show_in_kitchen': item.showInKitchen,
+        'photo_url': item.photoUrl,
+      }).select('id').single();
+      final id = created['id'] as String;
+      if (item.ingredients.isNotEmpty) {
+        await _db.rpc<void>('panel_set_menu_item_ingredients', params: {
+          'p_menu_item_id': id,
+          'p_lines': [for (final l in item.ingredients) l.toJson()],
+        });
+      }
+      // Pozycje pod oryginałem schodzą o jedno miejsce; zapis tylko tych, które się zmieniły.
+      order.insert(at, id);
+      final positions = {for (final i in sectionItems) i.id: i.position, id: at};
+      for (var i = 0; i < order.length; i++) {
+        if (positions[order[i]] != i) await _db.from('menu_items').update({'position': i}).eq('id', order[i]);
+      }
+      return id;
+    });
+  }
+
   /// „Skończyło się”: może to zrobić także kelner i kuchnia, nie tylko kierownik.
   Future<void> setItemAvailable(String itemId, bool available) {
     return _guard(

@@ -1256,7 +1256,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Nagłówek sekcji ma „dodaj pozycję”, „zmień sekcję” i przesuwanie. Dodawanie i zmiana dania (`_ItemSheet`: nazwa,
   sekcja z możliwością przeniesienia, cena, opis, warianty, dodatki, receptura w dwóch liniach na wiersz, VAT,
   dostępność, kuchnia, alergeny, zdjęcie po zapisaniu) i sekcji (`_SectionSheet`) otwierają okno obok panelu
-  (`SideSheetFrame`), zamiast okien na środku. Sezonowe działy (0088, prośba: „tworzenie sezonowych sekcji menu na daty
+  (`SideSheetFrame`), zamiast okien na środku. „Duplikuj” w menu „⋯” dania (03.12.2026, prośba użytkownika: „jak
+  istnieje pizza, to skopiowana ma być pizza (1) i tak dalej”) dodaje kopię zaraz pod oryginałem z tymi samymi
+  wariantami, dodatkami, alergenami, VAT, stanem, recepturą i zdjęciem (ten sam plik; usunięcie zdjęcia tylko czyści
+  `photo_url`), a potem otwiera okno kopii (`PanelRepository.duplicateItem`). Nazwa z `menuCopyName`: „Pizza (1)”,
+  dalej pierwszy wolny numer w całym menu bez względu na wielkość liter, kopia kopii liczy od tej samej nazwy
+  („Pizza (1)” → „Pizza (2)”). Test: `test/menu_duplicate_test.dart`.
+  Sezonowe działy (0088, prośba: „tworzenie sezonowych sekcji menu na daty
   okres”): sekcja jest w menu „Zawsze”, w „Sezon” (od dnia do dnia, opcjonalnie „Powtarzaj co roku”; okres może
   przechodzić przez Nowy Rok; gotowe okresy Wiosna, Lato, Jesień, Zima, Święta) albo na „Wydarzenie” (nie sezon
   i wydarzenie naraz, pilnuje tego CHECK). `menu_sections.season_from`, `season_to`, `season_yearly`; wspólna logika
