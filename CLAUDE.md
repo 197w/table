@@ -405,7 +405,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Wymiary stoją w opisie przy wgrywaniu, a powiadomienie po zapisie mówi, gdy plik został przycięty albo był mniejszy
   (może być nieostry). Logo lokalu nie da się już wgrać ani usunąć (27.11.2026, prośba: „usuń możliwość dodania
   logo”; karta Logo i `uploadLogo` usunięte); istniejące `logo_url` (tylko REVE) dalej się wyświetla tam, gdzie
-  dotąd (lista i strona lokalu, przełącznik lokalu w panelu, etykiety), a bez logo są inicjały. Banner leży
+  dotąd (lista i strona lokalu, przełącznik lokalu w panelu, etykiety). Bez logo panel pokazuje inicjały, a Table
+  nic (04.12.2026, prośba użytkownika: „usuń logo w postaci pierwszej litery nazwy, przesuń te rzeczy w lewo”):
+  strona lokalu, karta w Odkrywaj i Kody pokazują `RestaurantLogo` tylko przy `logo_url`. Banner leży
   w zasobniku `restaurant-logos` (`PanelRepository.coverBucket`).
 - Godziny otwarcia po północy (0095, 24.11.2026, prośba użytkownika „dalej nie da się ustawić godziny zamknięcia
   lokalu po północy”): zamknięcie nie później niż otwarcie (12:00–02:00) to zamknięcie następnego dnia, w edytorze

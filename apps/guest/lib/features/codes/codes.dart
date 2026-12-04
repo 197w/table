@@ -182,11 +182,14 @@ class _CodeCardState extends ConsumerState<_CodeCard> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ImageOutline(
-                  radius: 10,
-                  child: RestaurantLogo(name: c.restaurantName, logoUrl: c.restaurantLogo, size: 44, radius: 10),
-                ),
-                const SizedBox(width: 12),
+                // Tylko prawdziwe logo, bez znaku z pierwszą literą (04.12.2026, prośba użytkownika).
+                if (c.restaurantLogo != null) ...[
+                  ImageOutline(
+                    radius: 10,
+                    child: RestaurantLogo(name: c.restaurantName, logoUrl: c.restaurantLogo, size: 44, radius: 10),
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

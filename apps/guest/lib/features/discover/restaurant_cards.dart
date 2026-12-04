@@ -349,11 +349,14 @@ class RestaurantCard extends ConsumerWidget {
                       children: [
                         Row(
                           children: [
-                            ImageOutline(
-                              radius: 8,
-                              child: RestaurantLogo(name: r.name, logoUrl: r.logoUrl, size: 30, radius: 8),
-                            ),
-                            const SizedBox(width: 10),
+                            // Tylko prawdziwe logo, bez znaku z pierwszą literą (04.12.2026, prośba użytkownika).
+                            if (r.logoUrl != null) ...[
+                              ImageOutline(
+                                radius: 8,
+                                child: RestaurantLogo(name: r.name, logoUrl: r.logoUrl, size: 30, radius: 8),
+                              ),
+                              const SizedBox(width: 10),
+                            ],
                             // Dłuższa nazwa przechodzi do drugiej linii zamiast się ucinać.
                             Expanded(
                               child: Text(

@@ -454,11 +454,15 @@ class _Header extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ImageOutline(
-                radius: 14,
-                child: RestaurantLogo(name: r.name, logoUrl: r.logoUrl, size: 56, radius: 14),
-              ),
-              const SizedBox(width: 14),
+              // Tylko prawdziwe logo; bez niego nazwa zaczyna się od lewej, bez znaku z pierwszą literą
+              // (04.12.2026, prośba użytkownika).
+              if (r.logoUrl != null) ...[
+                ImageOutline(
+                  radius: 14,
+                  child: RestaurantLogo(name: r.name, logoUrl: r.logoUrl, size: 56, radius: 14),
+                ),
+                const SizedBox(width: 14),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
