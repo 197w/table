@@ -2,7 +2,9 @@
 /// i tabelom z supabase/migrations.
 library;
 
-import 'dart:ui' show Color;
+import 'dart:ui' show Color, Offset, Rect;
+
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:table_core/table_core.dart';
 
 double? _toDouble(Object? value) {
@@ -309,34 +311,190 @@ class FloorZone {
     required this.widthCm,
     required this.heightCm,
     required this.position,
+    this.plan,
   });
 
   /// Null dla strefy dodanej w edytorze i jeszcze niezapisanej.
   final String? id;
   final String name;
+
+  /// Wymiary dawnej ramki strefy. Plan nie ma już ramki (08.12.2026): wymiary zostały tylko na pusty plan,
+  /// który bez obiektów pokazuje ten obszar.
   final int widthCm;
   final int heightCm;
   final int position;
 
-  FloorZone copyWith({String? name, int? widthCm, int? heightCm}) {
+  /// Podkład: obraz planu pomieszczenia pod rysunkiem (tylko w Edycji sali).
+  final FloorPlanImage? plan;
+
+  FloorZone copyWith({String? name, int? widthCm, int? heightCm, FloorPlanImage? plan, bool clearPlan = false}) {
     return FloorZone(
       id: id,
       name: name ?? this.name,
       widthCm: widthCm ?? this.widthCm,
       heightCm: heightCm ?? this.heightCm,
       position: position,
+      plan: clearPlan ? null : (plan ?? this.plan),
     );
   }
 
   factory FloorZone.fromJson(Map<String, dynamic> json) {
+    final path = json['plan_path'] as String?;
+    final width = (json['plan_width_cm'] as num?)?.toDouble();
+    final height = (json['plan_height_cm'] as num?)?.toDouble();
     return FloorZone(
       id: json['id'] as String,
       name: json['name'] as String,
       widthCm: _toInt(json['width_cm'], 1000),
       heightCm: _toInt(json['height_cm'], 700),
       position: _toInt(json['position']),
+      plan: path == null || width == null || height == null
+          ? null
+          : FloorPlanImage(
+              path: path,
+              xCm: (json['plan_x_cm'] as num?)?.toDouble() ?? 0,
+              yCm: (json['plan_y_cm'] as num?)?.toDouble() ?? 0,
+              widthCm: width,
+              heightCm: height,
+              opacity: (json['plan_opacity'] as num?)?.toDouble() ?? 0.5,
+            ),
     );
   }
+}
+
+/// Podkład strefy: obraz planu pomieszczenia w koszyku floor-plans, lewy górny róg w ([xCm], [yCm])
+/// i wymiary w cm po ustawieniu skali, jak w UniFi Design Center.
+@immutable
+class FloorPlanImage {
+  const FloorPlanImage({
+    required this.path,
+    required this.xCm,
+    required this.yCm,
+    required this.widthCm,
+    required this.heightCm,
+    this.opacity = 0.5,
+  });
+
+  final String path;
+  final double xCm;
+  final double yCm;
+  final double widthCm;
+  final double heightCm;
+  final double opacity;
+
+  Rect get rect => Rect.fromLTWH(xCm, yCm, widthCm, heightCm);
+
+  FloorPlanImage copyWith({double? xCm, double? yCm, double? widthCm, double? heightCm, double? opacity}) {
+    return FloorPlanImage(
+      path: path,
+      xCm: xCm ?? this.xCm,
+      yCm: yCm ?? this.yCm,
+      widthCm: widthCm ?? this.widthCm,
+      heightCm: heightCm ?? this.heightCm,
+      opacity: opacity ?? this.opacity,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is FloorPlanImage &&
+      other.path == path &&
+      other.xCm == xCm &&
+      other.yCm == yCm &&
+      other.widthCm == widthCm &&
+      other.heightCm == heightCm &&
+      other.opacity == opacity;
+
+  @override
+  int get hashCode => Object.hash(path, xCm, yCm, widthCm, heightCm, opacity);
+}
+
+/// Ściana sali: odcinek od [a] do [b] w cm. Ściany o tym samym końcu są połączone w tym punkcie.
+@immutable
+class FloorWall {
+  const FloorWall({
+    required this.id,
+    required this.zone,
+    required this.x1Cm,
+    required this.y1Cm,
+    required this.x2Cm,
+    required this.y2Cm,
+    this.thicknessCm = 12,
+    this.draftKey,
+  });
+
+  final String? id;
+  final String? draftKey;
+  final String zone;
+  final int x1Cm;
+  final int y1Cm;
+  final int x2Cm;
+  final int y2Cm;
+  final int thicknessCm;
+
+  String get key => id ?? draftKey!;
+
+  Offset get a => Offset(x1Cm.toDouble(), y1Cm.toDouble());
+  Offset get b => Offset(x2Cm.toDouble(), y2Cm.toDouble());
+
+  /// Koniec 0 to [a], koniec 1 to [b].
+  Offset end(int i) => i == 0 ? a : b;
+
+  double get length => (b - a).distance;
+
+  FloorWall copyWith({String? zone, Offset? a, Offset? b, int? thicknessCm}) {
+    return FloorWall(
+      id: id,
+      draftKey: draftKey,
+      zone: zone ?? this.zone,
+      x1Cm: a == null ? x1Cm : a.dx.round(),
+      y1Cm: a == null ? y1Cm : a.dy.round(),
+      x2Cm: b == null ? x2Cm : b.dx.round(),
+      y2Cm: b == null ? y2Cm : b.dy.round(),
+      thicknessCm: thicknessCm ?? this.thicknessCm,
+    );
+  }
+
+  /// Ta sama ściana z końcem [i] w punkcie [p].
+  FloorWall withEnd(int i, Offset p) => i == 0 ? copyWith(a: p) : copyWith(b: p);
+
+  Map<String, dynamic> toJson(String restaurantId) => {
+    'id': ?id,
+    'restaurant_id': restaurantId,
+    'zone': zone,
+    'x1_cm': x1Cm,
+    'y1_cm': y1Cm,
+    'x2_cm': x2Cm,
+    'y2_cm': y2Cm,
+    'thickness_cm': thicknessCm,
+  };
+
+  factory FloorWall.fromJson(Map<String, dynamic> json) {
+    return FloorWall(
+      id: json['id'] as String,
+      zone: json['zone'] as String? ?? 'sala',
+      x1Cm: _toInt(json['x1_cm']),
+      y1Cm: _toInt(json['y1_cm']),
+      x2Cm: _toInt(json['x2_cm']),
+      y2Cm: _toInt(json['y2_cm']),
+      thicknessCm: _toInt(json['thickness_cm'], 12),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is FloorWall &&
+      other.id == id &&
+      other.draftKey == draftKey &&
+      other.zone == zone &&
+      other.x1Cm == x1Cm &&
+      other.y1Cm == y1Cm &&
+      other.x2Cm == x2Cm &&
+      other.y2Cm == y2Cm &&
+      other.thicknessCm == thicknessCm;
+
+  @override
+  int get hashCode => Object.hash(id, draftKey, zone, x1Cm, y1Cm, x2Cm, y2Cm, thicknessCm);
 }
 
 class DiningTable {

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
@@ -149,6 +150,12 @@ Color get planChair => _lightTheme ? const Color(0xFFB3B9B6) : const Color(0xFF3
 /// Obrys wyłączonego stolika.
 Color get planLineMuted => _lightTheme ? const Color(0x4D000000) : const Color(0x24FFFFFF);
 
+/// Ściany: wyraźnie ciemniejsze od podłogi w jasnym motywie i jaśniejsze w ciemnym, jak w UniFi Design Center.
+Color get planWall => _lightTheme ? const Color(0xFF6E7471) : const Color(0xFF8E8E97);
+
+/// Podłoga planu (tło pod kratką). Plan nie ma już ramki strefy, więc tło jest na całej powierzchni.
+Color get planFloor => _lightTheme ? AppColors.surface : AppColors.background;
+
 /// Kolor stałych elementów sali: jasnoszary w obu motywach.
 /// W ciemnym motywie przygaszony, żeby na czarnej podłodze nie świecił jak plama.
 Color elementFill(BuildContext context) =>
@@ -156,9 +163,31 @@ Color elementFill(BuildContext context) =>
     ? const Color(0xFF45454C)
     : const Color(0xFFD6D9D7);
 
-/// Strefa sali narysowana w skali: stałe elementy, stoliki z krzesłami i miejsca do rezerwacji.
-/// Pozycje w bazie są w centymetrach. Bez [view] skala dopasowuje strefę do dostępnego miejsca,
-/// z [view] plan stoi tam, gdzie go przybliżono i przesunięto (Edycja sali, jak UniFi Design Center).
+/// Obszar zajęty przez obiekty strefy (stoliki z krzesłami, elementy, ściany i podkład), w cm.
+/// Pusta strefa: jej dawne wymiary od początku planu.
+Rect floorBounds(
+  FloorZone zone, {
+  Iterable<DiningTable> tables = const [],
+  Iterable<FloorElement> elements = const [],
+  Iterable<FloorWall> walls = const [],
+  bool withImage = false,
+}) {
+  const reach = chairGapCm + chairDiameterCm;
+  return planContentBounds(
+        items: [
+          for (final t in tables) PlanBox.of(t).bounds.inflate(t.isSeat ? 0 : reach),
+          for (final e in elements) PlanBox.of(e).bounds,
+        ],
+        walls: walls,
+        image: withImage ? zone.plan?.rect : null,
+      ) ??
+      Rect.fromLTWH(0, 0, zone.widthCm.toDouble(), zone.heightCm.toDouble());
+}
+
+/// Plan strefy w skali: kratka, podkład, stałe elementy, ściany, stoliki z krzesłami i miejsca do rezerwacji.
+/// Pozycje w bazie są w centymetrach. Plan nie ma ramki strefy (08.12.2026, prośba użytkownika: „usuń kwadrat,
+/// w którym jest plan sali”): podłoga i kratka są na całej powierzchni. Bez [view] plan dopasowuje się do
+/// obiektów strefy, z [view] stoi tam, gdzie go przybliżono i przesunięto (Edycja sali, jak UniFi Design Center).
 class FloorCanvas extends StatelessWidget {
   const FloorCanvas({
     super.key,
@@ -168,6 +197,7 @@ class FloorCanvas extends StatelessWidget {
     required this.selectedId,
     required this.onTapTable,
     this.elements = const [],
+    this.walls = const [],
     this.showGrid = true,
     this.onTapEmpty,
     this.onDragTable,
@@ -183,11 +213,14 @@ class FloorCanvas extends StatelessWidget {
     this.interactive = true,
     this.selectedIds = const {},
     this.hoveredId,
+    this.planImage,
+    this.fitPadding = 24,
   });
 
   final FloorZone zone;
   final List<DiningTable> tables;
   final List<FloorElement> elements;
+  final List<FloorWall> walls;
   final TableLook Function(DiningTable) lookOf;
 
   /// Klucz zaznaczonego stolika albo elementu.
@@ -199,8 +232,14 @@ class FloorCanvas extends StatelessWidget {
   /// Obiekt pod kursorem: lekka obwódka w kolorze akcentu.
   final String? hoveredId;
 
-  /// Przybliżenie i przesunięcie planu. Null: strefa dopasowana do miejsca i na środku.
+  /// Przybliżenie i przesunięcie planu. Null: obiekty strefy dopasowane do miejsca i na środku.
   final PlanView? view;
+
+  /// Odstęp od brzegu przy dopasowaniu bez [view], w pikselach.
+  final double fitPadding;
+
+  /// Obraz podkładu strefy ([FloorZone.plan]). Null: bez podkładu.
+  final ImageProvider? planImage;
 
   /// False: plan tylko rysuje, a myszą i dotykiem zajmuje się edytor nad nim.
   final bool interactive;
@@ -235,92 +274,91 @@ class FloorCanvas extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
-        final view = this.view;
-        final scale = view?.scale ??
-            math.min(
-              c.maxWidth / zone.widthCm,
-              c.maxHeight / zone.heightCm,
+        final size = c.biggest;
+        final view = this.view ??
+            PlanView.fit(
+              floorBounds(zone, tables: tables, elements: elements, walls: walls),
+              (Offset.zero & size).deflate(math.min(fitPadding, math.min(size.width, size.height) / 4)),
             );
-        final width = zone.widthCm * scale;
-        final height = zone.heightCm * scale;
 
         DiningTable? chairTable;
         for (final t in tables) {
           if (keyOf(t) == chairEditKey && !t.isSeat) chairTable = t;
         }
+        final image = planImage;
+        final planRect = zone.plan?.rect;
 
-        Widget plan = SizedBox(
-          width: width,
-          height: height,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTapEmpty,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
+        Widget plan = GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTapEmpty,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              if (showGrid)
                 Positioned.fill(
-                  child: DecoratedBox(
-                    // W ciemnym motywie podłoga sali jest ciemniejsza od karty,
-                    // więc plan wygląda jak wgłębienie, a nie kolejne pudełko.
-                    decoration: BoxDecoration(
-                      color: _lightTheme ? AppColors.surface : AppColors.background,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: _lightTheme ? planLine : AppColors.ring),
-                    ),
-                    child: showGrid
-                        ? CustomPaint(
-                            painter: _GridPainter(scale: scale, color: planGrid),
-                          )
-                        : null,
-                  ),
+                  child: CustomPaint(painter: _GridPainter(view: view, color: planGrid)),
                 ),
-                for (final e in elements) _element(context, e, scale),
-                for (final t in tables) _table(context, t, scale),
-                if (chairTable != null) ..._chairHandles(chairTable, scale),
-                if (showGrid && view == null)
-                  Positioned(
-                    right: 8,
-                    bottom: 6,
-                    child: Text(
-                      '${_meters(zone.widthCm)} × ${_meters(zone.heightCm)} m · kratka 50 cm',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textDisabled,
+              if (image != null && planRect != null)
+                Positioned(
+                  left: view.toScreen(planRect.topLeft).dx,
+                  top: view.toScreen(planRect.topLeft).dy,
+                  width: planRect.width * view.scale,
+                  height: planRect.height * view.scale,
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: zone.plan!.opacity,
+                      child: Image(
+                        image: image,
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.medium,
+                        gaplessPlayback: true,
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+              for (final e in elements) _element(context, e, view),
+              if (walls.isNotEmpty)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _WallPainter(
+                        walls: walls,
+                        view: view,
+                        color: planWall,
+                        accent: AppColors.accent,
+                        selected: {
+                          for (final w in walls)
+                            if (_isSelected(w.key)) w.key,
+                        },
+                        hovered: hoveredId,
+                      ),
+                    ),
+                  ),
+                ),
+              for (final t in tables) _table(context, t, view),
+              if (chairTable != null) ..._chairHandles(chairTable, view),
+            ],
           ),
         );
         if (!interactive) plan = IgnorePointer(child: plan);
-        if (view == null) return Center(child: plan);
-        return Stack(
-          clipBehavior: Clip.hardEdge,
-          children: [
-            Positioned(
-              left: view.origin.dx,
-              top: view.origin.dy,
-              width: width,
-              height: height,
-              child: plan,
-            ),
-          ],
-        );
+        return SizedBox(width: size.width, height: size.height, child: plan);
       },
     );
   }
 
-  Widget _element(BuildContext context, FloorElement e, double scale) {
+  Widget _element(BuildContext context, FloorElement e, PlanView view) {
+    final scale = view.scale;
     final w = e.widthCm * scale;
     final h = e.heightCm * scale;
     final extent = math.sqrt(w * w + h * h);
     final selected = _isSelected(e.key);
     final hovered = !selected && e.key == hoveredId;
     final fill = elementFill(context);
+    final center = view.toScreen(Offset(e.xCm.toDouble(), e.yCm.toDouble()));
 
     return Positioned(
-      left: e.xCm * scale - extent / 2,
-      top: e.yCm * scale - extent / 2,
+      left: center.dx - extent / 2,
+      top: center.dy - extent / 2,
       width: extent,
       height: extent,
       child: Center(
@@ -354,7 +392,8 @@ class FloorCanvas extends StatelessWidget {
     );
   }
 
-  Widget _table(BuildContext context, DiningTable t, double scale) {
+  Widget _table(BuildContext context, DiningTable t, PlanView view) {
+    final scale = view.scale;
     final look = lookOf(t);
     final selected = _isSelected(keyOf(t));
     final hovered = !selected && keyOf(t) == hoveredId;
@@ -370,9 +409,11 @@ class FloorCanvas extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final tableW = t.widthCm * scale;
 
+    final center = view.toScreen(Offset(t.xCm.toDouble(), t.yCm.toDouble()));
+
     return Positioned(
-      left: t.xCm * scale - extent / 2,
-      top: t.yCm * scale - extent / 2,
+      left: center.dx - extent / 2,
+      top: center.dy - extent / 2,
       width: extent,
       height: extent,
       child: IgnorePointer(
@@ -471,16 +512,18 @@ class FloorCanvas extends StatelessWidget {
   }
 
   /// Uchwyty krzeseł zaznaczonego stolika w trybie edycji.
-  List<Widget> _chairHandles(DiningTable t, double scale) {
+  List<Widget> _chairHandles(DiningTable t, PlanView view) {
+    final scale = view.scale;
     final chairs = chairsOf(t);
     final size = chairDiameterCm * scale + 8;
     return [
       for (var i = 0; i < chairs.length; i++)
         () {
           final p = rotateOffset(Offset(chairs[i].x, chairs[i].y), t.rotation.toDouble());
+          final at = view.toScreen(Offset(t.xCm + p.dx, t.yCm + p.dy));
           return Positioned(
-            left: (t.xCm + p.dx) * scale - size / 2,
-            top: (t.yCm + p.dy) * scale - size / 2,
+            left: at.dx - size / 2,
+            top: at.dy - size / 2,
             width: size,
             height: size,
             child: MouseRegion(
@@ -505,50 +548,108 @@ class FloorCanvas extends StatelessWidget {
   }
 }
 
-String _meters(int cm) {
-  final m = cm / 100;
-  return m == m.roundToDouble()
-      ? m.toStringAsFixed(0)
-      : m.toStringAsFixed(1).replaceAll('.', ',');
-}
-
+/// Kratka na całym planie, w osiach planu: co 50 cm, po przybliżeniu bledsza co 10 cm,
+/// po mocnym oddaleniu rzadsza (co 1 m albo 5 m), żeby nie zlała się w szarą plamę.
 class _GridPainter extends CustomPainter {
-  _GridPainter({required this.scale, required this.color});
+  _GridPainter({required this.view, required this.color});
 
-  final double scale;
+  final PlanView view;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final from = view.toCm(Offset.zero);
+    final to = view.toCm(size.bottomRight(Offset.zero));
+
+    void lines(double step, Paint paint, {int skipEvery = 0}) {
+      for (var i = (from.dx / step).floor(); i <= (to.dx / step).ceil(); i++) {
+        if (skipEvery > 0 && i % skipEvery == 0) continue;
+        final x = view.toScreen(Offset(i * step, 0)).dx;
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+      }
+      for (var i = (from.dy / step).floor(); i <= (to.dy / step).ceil(); i++) {
+        if (skipEvery > 0 && i % skipEvery == 0) continue;
+        final y = view.toScreen(Offset(0, i * step)).dy;
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      }
+    }
+
     final thin = Paint()
       ..color = color
       ..strokeWidth = 1;
-    // Po mocnym przybliżeniu dochodzi bledsza kratka co 10 cm.
-    final minor = 10 * scale;
-    if (minor >= 12) {
-      final faint = Paint()
-        ..color = color.withValues(alpha: color.a * 0.45)
-        ..strokeWidth = 1;
-      for (var i = 1; i * minor < size.width; i++) {
-        if (i % 5 != 0) canvas.drawLine(Offset(i * minor, 0), Offset(i * minor, size.height), faint);
-      }
-      for (var i = 1; i * minor < size.height; i++) {
-        if (i % 5 != 0) canvas.drawLine(Offset(0, i * minor), Offset(size.width, i * minor), faint);
-      }
+    if (10 * view.scale >= 12) {
+      lines(
+        10,
+        Paint()
+          ..color = color.withValues(alpha: color.a * 0.45)
+          ..strokeWidth = 1,
+        skipEvery: 5,
+      );
     }
-    final step = 50 * scale;
-    if (step < 6) return;
-    for (var x = step; x < size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), thin);
+    const steps = [50.0, 100.0, 500.0, 1000.0];
+    final step = steps.firstWhere((s) => s * view.scale >= 8, orElse: () => steps.last);
+    lines(step, thin);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridPainter old) => old.view != view || old.color != color;
+}
+
+/// Ściany strefy jednym kształtem: narożniki połączonych ścian schodzą się pod kątem ([wallOutlines]).
+/// Zaznaczone ściany w kolorze akcentu, ściana pod kursorem lekko podświetlona.
+class _WallPainter extends CustomPainter {
+  _WallPainter({
+    required this.walls,
+    required this.view,
+    required this.color,
+    required this.accent,
+    required this.selected,
+    required this.hovered,
+  });
+
+  final List<FloorWall> walls;
+  final PlanView view;
+  final Color color;
+  final Color accent;
+  final Set<String> selected;
+  final String? hovered;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outlines = wallOutlines(walls);
+    Path path(Iterable<List<Offset>> polygons) {
+      final p = Path();
+      for (final polygon in polygons) {
+        p.addPolygon([for (final point in polygon) view.toScreen(point)], true);
+      }
+      return p;
     }
-    for (var y = step; y < size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), thin);
+
+    canvas.drawPath(path([...outlines.walls.values, ...outlines.hubs]), Paint()..color = color);
+    if (selected.isNotEmpty) {
+      canvas.drawPath(
+        path([
+          for (final e in outlines.walls.entries)
+            if (selected.contains(e.key)) e.value,
+        ]),
+        Paint()..color = accent,
+      );
+    }
+    if (hovered case final key? when !selected.contains(key)) {
+      if (outlines.walls[key] case final polygon?) {
+        canvas.drawPath(path([polygon]), Paint()..color = accent.withValues(alpha: 0.45));
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _GridPainter old) =>
-      old.scale != scale || old.color != color;
+  bool shouldRepaint(covariant _WallPainter old) =>
+      !identical(old.walls, walls) ||
+      old.view != view ||
+      old.color != color ||
+      old.accent != accent ||
+      !setEquals(old.selected, selected) ||
+      old.hovered != hovered;
 }
 
 class _TablePainter extends CustomPainter {

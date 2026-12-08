@@ -13,6 +13,7 @@ import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
 import '../reservations/reservations_screen.dart' show StatusPill;
 import 'floor_canvas.dart';
+import 'floor_plan_file.dart';
 import 'plan_geometry.dart';
 
 part 'floor_plan_input.dart';
@@ -26,6 +27,7 @@ enum _Tool {
   select(AppIcons.cursor, 'Zaznacz', 'V'),
   pan(AppIcons.move, 'Przesuń widok', 'H'),
   wall(AppIcons.wall, 'Ściana', 'W'),
+  room(AppIcons.blueprint, 'Pokój', 'P'),
   element(AppIcons.rectangle, 'Element stały', 'R'),
   table(AppIcons.diningTable, 'Stolik', 'T'),
   seat(AppIcons.circle, 'Miejsce', 'M');
@@ -38,9 +40,12 @@ enum _Tool {
 
   /// Podpowiedź nad paskiem, gdy narzędzie jest wybrane.
   String? get hint => switch (this) {
-    _Tool.select => 'Przeciągnij puste miejsce, żeby przesunąć widok, z Shift: zaznacz kilka. Prawy przycisk: menu.',
+    _Tool.select =>
+      'Przeciągnij puste miejsce, żeby przesunąć widok, z Shift: zaznacz kilka. Narożnik ściany przeciągasz za punkt.',
     _Tool.pan => 'Przeciągnij, żeby przesunąć widok. Kółko myszy przybliża.',
-    _Tool.wall => 'Klikaj kolejne narożniki. Enter, Esc albo dwuklik kończy ścianę, Shift: dowolny kąt.',
+    _Tool.wall =>
+      'Klikaj kolejne narożniki albo wpisz długość i Enter. Esc, dwuklik albo prawy przycisk kończy, Shift: dowolny kąt.',
+    _Tool.room => 'Przeciągnij od narożnika do narożnika: pokój z czterech połączonych ścian.',
     _Tool.element => 'Przeciągnij, żeby narysować prostokąt. Samo kliknięcie wstawia 2 × 0,6 m.',
     _Tool.table => 'Kliknij na planie, żeby postawić stolik 4-osobowy.',
     _Tool.seat => 'Kliknij na planie, żeby postawić miejsce, na przykład hoker przy barze.',
@@ -150,8 +155,10 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
   List<FloorZone> _zones = [];
   List<DiningTable> _tables = [];
   List<FloorElement> _elements = [];
+  List<FloorWall> _walls = [];
   final List<String> _deletedTables = [];
   final List<String> _deletedElements = [];
+  final List<String> _deletedWalls = [];
   final List<String> _deletedZones = [];
   bool _dirty = false;
   bool _saving = false;
@@ -190,6 +197,27 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
   _Gesture? _gesture;
   Offset? _pointerPx;
   Offset? _wallStart;
+
+  /// Pierwszy narożnik rysowanej ściany: powrót do niego zamyka pokój.
+  Offset? _wallChainStart;
+
+  /// Ściana, na której środku zaczęto rysować: dzieli się, gdy powstanie pierwsza nowa ściana.
+  String? _wallStartSplit;
+
+  /// Długość wpisywana z klawiatury podczas rysowania ściany.
+  String _wallTyped = '';
+
+  /// Punkt ściany pod kursorem (można go przeciągnąć) i ściany z podpisem długości.
+  Offset? _hoverJoint;
+  Set<String> _labelWalls = const {};
+
+  /// Podkład: ustawianie skali (dwa punkty i długość), przesuwanie, ukrycie na czas pracy i wysyłanie pliku.
+  bool _calibrating = false;
+  Offset? _calibrateStart;
+  Offset? _calibrateEnd;
+  bool _movingPlan = false;
+  bool _planHidden = false;
+  bool _uploadingPlan = false;
   DateTime _lastWallClick = DateTime(0);
   Offset _lastWallClickPx = Offset.zero;
   final Map<int, Offset> _touches = {};
@@ -206,8 +234,10 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     zones: _zones,
     tables: _tables,
     elements: _elements,
+    walls: _walls,
     deletedTables: [..._deletedTables],
     deletedElements: [..._deletedElements],
+    deletedWalls: [..._deletedWalls],
     deletedZones: [..._deletedZones],
     dirty: _dirty,
     zoneName: _zoneName,
@@ -232,12 +262,16 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     _zones = s.zones;
     _tables = s.tables;
     _elements = s.elements;
+    _walls = s.walls;
     _deletedTables
       ..clear()
       ..addAll(s.deletedTables);
     _deletedElements
       ..clear()
       ..addAll(s.deletedElements);
+    _deletedWalls
+      ..clear()
+      ..addAll(s.deletedWalls);
     _deletedZones
       ..clear()
       ..addAll(s.deletedZones);
@@ -246,7 +280,10 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     _lastAction = null;
     _undoGeneration++;
     _selection.removeWhere(
-      (key) => !_tables.any((t) => FloorCanvas.keyOf(t) == key) && !_elements.any((e) => e.key == key),
+      (key) =>
+          !_tables.any((t) => FloorCanvas.keyOf(t) == key) &&
+          !_elements.any((e) => e.key == key) &&
+          !_walls.any((w) => w.key == key),
     );
   }
 
@@ -288,6 +325,15 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
   void _resetTools() {
     _tool = _Tool.select;
     _wallStart = null;
+    _wallChainStart = null;
+    _wallStartSplit = null;
+    _wallTyped = '';
+    _calibrating = false;
+    _calibrateStart = null;
+    _calibrateEnd = null;
+    _movingPlan = false;
+    _labelWalls = const {};
+    _hoverJoint = null;
     _gesture = null;
     _band = null;
     _draft = null;
@@ -301,12 +347,15 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     List<FloorZone> zones,
     List<DiningTable> tables,
     List<FloorElement> elements,
+    List<FloorWall> walls,
   ) {
     _zones = orderedZones(zones, tables);
     _tables = [...tables];
     _elements = [...elements];
+    _walls = [...walls];
     _deletedTables.clear();
     _deletedElements.clear();
+    _deletedWalls.clear();
     _deletedZones.clear();
     _history.clear();
     _future.clear();
@@ -368,7 +417,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
         (frame != null && frame.zone.name == zone.name
             ? snapPoint(frame.view.toCm(frame.area.center), 10)
             : Offset(zone.widthCm / 2, zone.heightCm / 2));
-    return (p.dx.round().clamp(0, zone.widthCm), p.dy.round().clamp(0, zone.heightCm));
+    return (planCm(p.dx), planCm(p.dy));
   }
 
   void _addTable(
@@ -467,7 +516,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     });
   }
 
-  /// Zaznaczone stoliki, miejsca i elementy, w kolejności rysowania.
+  /// Zaznaczone stoliki, miejsca i elementy, w kolejności rysowania (bez ścian, które mają [_selectedWalls]).
   List<Object> _selectedItems() => [
     for (final e in _elements)
       if (_selection.contains(e.key)) e,
@@ -475,24 +524,69 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
       if (_selection.contains(FloorCanvas.keyOf(t))) t,
   ];
 
+  List<FloorWall> _selectedWalls() => [
+    for (final w in _walls)
+      if (_selection.contains(w.key)) w,
+  ];
+
+  /// Całe zaznaczenie: ściany, elementy i stoliki.
+  List<Object> _selectedObjects() => [..._selectedWalls(), ..._selectedItems()];
+
+  /// Ściany strefy [zone] zamienione na [walls]; ściany innych stref zostają.
+  void _setZoneWalls(String zone, List<FloorWall> walls) {
+    _walls = [
+      for (final w in _walls)
+        if (w.zone != zone) w,
+      ...walls,
+    ];
+  }
+
+  /// Porządek po zmianie ścian: bez zerowych odcinków i powtórzeń (zapisane trafiają do usunięcia).
+  void _tidyZoneWalls(String zone) {
+    final zoneWalls = [
+      for (final w in _walls)
+        if (w.zone == zone) w,
+    ];
+    final kept = tidyWalls(zoneWalls);
+    if (kept.length == zoneWalls.length) return;
+    final keys = {for (final w in kept) w.key};
+    for (final w in zoneWalls) {
+      if (keys.contains(w.key)) continue;
+      if (w.id != null) _deletedWalls.add(w.id!);
+      _selection.remove(w.key);
+    }
+    _setZoneWalls(zone, kept);
+  }
+
+  /// Przesuwa punkt połączenia ścian strefy z [from] do [to] (pole długości w panelu ściany).
+  void _moveJoint(String zone, Offset from, Offset to) {
+    _setZoneWalls(zone, [
+      for (final w in _walls)
+        if (w.zone == zone) w.copyWith(a: w.a == from ? to : null, b: w.b == from ? to : null),
+    ]);
+    _tidyZoneWalls(zone);
+  }
+
   void _copy() {
-    final items = _selectedItems();
+    final items = _selectedObjects();
     if (items.isEmpty) return;
     _clipboard = items;
     showMessage(context, 'Skopiowano. Wklej skrótem Ctrl+V.');
   }
 
-  /// Wstawia kopie stolików, miejsc i elementów 50 cm obok oryginałów, w tym samym układzie.
+  /// Wstawia kopie stolików, miejsc, elementów i ścian 50 cm obok oryginałów, w tym samym układzie
+  /// (skopiowane ściany są połączone między sobą tak jak oryginały).
   void _paste(List<Object> items, FloorZone zone) {
     if (items.isEmpty) return;
     _remember();
     final stamp = DateTime.now().microsecondsSinceEpoch;
     final taken = {for (final t in _tables) t.label};
     var tableCount = _tables.length;
-    int cx(int x) => (x + 50).clamp(0, zone.widthCm);
-    int cy(int y) => (y + 50).clamp(0, zone.heightCm);
+    int cx(int x) => planCm(x + 50.0);
+    int cy(int y) => planCm(y + 50.0);
     final tables = <DiningTable>[];
     final elements = <FloorElement>[];
+    final walls = <FloorWall>[];
     for (final (i, item) in items.indexed) {
       if (item is DiningTable) {
         tableCount++;
@@ -528,23 +622,41 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
           rotation: item.rotation,
           shape: item.shape,
         ));
+      } else if (item is FloorWall) {
+        walls.add(FloorWall(
+          id: null,
+          draftKey: 'sciana-$stamp-$i',
+          zone: zone.name,
+          x1Cm: cx(item.x1Cm),
+          y1Cm: cy(item.y1Cm),
+          x2Cm: cx(item.x2Cm),
+          y2Cm: cy(item.y2Cm),
+          thicknessCm: item.thicknessCm,
+        ));
       }
     }
     setState(() {
       _tables = [..._tables, ...tables];
       _elements = [..._elements, ...elements];
+      _walls = [..._walls, ...walls];
+      _tidyZoneWalls(zone.name);
       _selection
         ..clear()
-        ..addAll([for (final t in tables) FloorCanvas.keyOf(t), for (final e in elements) e.key]);
-      _clipboard = [...elements, ...tables];
+        ..addAll([
+          for (final t in tables) FloorCanvas.keyOf(t),
+          for (final e in elements) e.key,
+          for (final w in walls)
+            if (_walls.any((x) => x.key == w.key)) w.key,
+        ]);
+      _clipboard = [...walls, ...elements, ...tables];
       _dirty = true;
     });
   }
 
-  /// Przesuwa zaznaczone obiekty: każdy o swoje [delta] w cm, w granicach strefy.
+  /// Przesuwa zaznaczone stoliki i elementy: każdy o swoje [delta] w cm.
   void _shiftSelection(FloorZone zone, Offset Function(Object item) delta) {
-    int x(int v, double d) => (v + d).round().clamp(0, zone.widthCm);
-    int y(int v, double d) => (v + d).round().clamp(0, zone.heightCm);
+    int x(int v, double d) => planCm(v + d);
+    int y(int v, double d) => planCm(v + d);
     _tables = [
       for (final t in _tables)
         if (_selection.contains(FloorCanvas.keyOf(t)))
@@ -572,7 +684,14 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
   void _nudge(FloorZone zone, Offset delta) {
     if (_selection.isEmpty) return;
     _remember('strzałki');
-    setState(() => _shiftSelection(zone, (_) => delta));
+    setState(() {
+      _shiftSelection(zone, (_) => delta);
+      final walls = {for (final w in _selectedWalls()) w.key};
+      if (walls.isNotEmpty) {
+        _setZoneWalls(zone.name, moveWalls([for (final w in _walls) if (w.zone == zone.name) w], walls, delta));
+        _tidyZoneWalls(zone.name);
+      }
+    });
   }
 
   /// Obraca każdy zaznaczony obiekt wokół jego środka (menu pod prawym przyciskiem myszy).
@@ -668,14 +787,15 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
       for (final e in _elements)
         if (_selection.contains(e.key)) e,
     ];
-    if (tables.isEmpty && elements.isEmpty) return;
+    final walls = _selectedWalls();
+    if (tables.isEmpty && elements.isEmpty && walls.isEmpty) return;
     if (tables.any((t) => t.id != null)) {
-      final single = tables.length == 1 && elements.isEmpty;
+      final single = tables.length == 1 && elements.isEmpty && walls.isEmpty;
       final ok = await confirm(
         context,
         title: single
             ? 'Usunąć ${tables.first.isSeat ? 'miejsce' : 'stolik'} ${tables.first.label}?'
-            : 'Usunąć zaznaczone (${tables.length + elements.length})?',
+            : 'Usunąć zaznaczone (${tables.length + elements.length + walls.length})?',
         message:
             'Jeśli stolik ma przyszłe rezerwacje, zapis się nie uda. Wtedy wyłącz stolik zamiast go usuwać.',
         action: 'Usuń',
@@ -688,8 +808,10 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
       final keys = {..._selection};
       _tables = _tables.where((t) => !keys.contains(FloorCanvas.keyOf(t))).toList();
       _elements = _elements.where((e) => !keys.contains(e.key)).toList();
+      _walls = _walls.where((w) => !keys.contains(w.key)).toList();
       _deletedTables.addAll([for (final t in tables) ?t.id]);
       _deletedElements.addAll([for (final e in elements) ?e.id]);
+      _deletedWalls.addAll([for (final w in walls) ?w.id]);
       _selection.clear();
       _dirty = true;
     });
@@ -710,7 +832,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
       ];
       _zoneName = name;
       _selection.clear();
-      _wallStart = null;
+      _resetTools();
       _dirty = true;
     });
   }
@@ -725,6 +847,9 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
         ];
         _elements = [
           for (final e in _elements) e.zone == zone.name ? e.copyWith(zone: updated.name) : e,
+        ];
+        _walls = [
+          for (final w in _walls) w.zone == zone.name ? w.copyWith(zone: updated.name) : w,
         ];
         _zoneName = updated.name;
         _viewZone = updated.name;
@@ -741,7 +866,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     final ok = await confirm(
       context,
       title: 'Usunąć strefę „${zone.name}”?',
-      message: 'Strefa nie ma stolików. Jej elementy stałe i ściany też znikną.',
+      message: 'Strefa nie ma stolików. Jej elementy stałe, ściany i podkład też znikną.',
       action: 'Usuń',
       destructive: true,
     );
@@ -753,6 +878,9 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
       final gone = _elements.where((e) => e.zone == zone.name).toList();
       _elements = _elements.where((e) => e.zone != zone.name).toList();
       _deletedElements.addAll([for (final e in gone) ?e.id]);
+      final goneWalls = _walls.where((w) => w.zone == zone.name).toList();
+      _walls = _walls.where((w) => w.zone != zone.name).toList();
+      _deletedWalls.addAll([for (final w in goneWalls) ?w.id]);
       _zoneName = null;
       _selection.clear();
       _dirty = true;
@@ -777,11 +905,14 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
         deletedTableIds: _deletedTables,
         elements: _elements,
         deletedElementIds: _deletedElements,
+        walls: _walls,
+        deletedWallIds: _deletedWalls,
       );
       ref
         ..invalidate(zonesProvider(restaurantId))
         ..invalidate(tablesProvider(restaurantId))
-        ..invalidate(elementsProvider(restaurantId));
+        ..invalidate(elementsProvider(restaurantId))
+        ..invalidate(wallsProvider(restaurantId));
       if (!mounted) return;
       // Edycja trwa dalej na świeżych danych z bazy (nowe stoliki mają już id).
       setState(() {
@@ -795,7 +926,8 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
       ref
         ..invalidate(zonesProvider(restaurantId))
         ..invalidate(tablesProvider(restaurantId))
-        ..invalidate(elementsProvider(restaurantId));
+        ..invalidate(elementsProvider(restaurantId))
+        ..invalidate(wallsProvider(restaurantId));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -817,6 +949,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     final zonesAsync = ref.watch(zonesProvider(restaurant.id));
     final tablesAsync = ref.watch(tablesProvider(restaurant.id));
     final elementsAsync = ref.watch(elementsProvider(restaurant.id));
+    final wallsAsync = ref.watch(wallsProvider(restaurant.id));
     final today = dateOnly(_now);
     final reservations =
         ref.watch(reservationsProvider((restaurantId: restaurant.id, day: today))).value ??
@@ -833,9 +966,10 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     if (!zonesAsync.hasValue || !tablesAsync.hasValue) return const LoadingView();
 
     // Kierownik edytuje od razu; reszta obsługi widzi salę na żywo z rezerwacjami.
-    final loading = zonesAsync.isLoading || tablesAsync.isLoading || elementsAsync.isLoading;
+    final loading =
+        zonesAsync.isLoading || tablesAsync.isLoading || elementsAsync.isLoading || wallsAsync.isLoading;
     if (restaurant.canManage && (_mode == _Mode.live || _reload) && !loading) {
-      _loadDraft(zonesAsync.value!, tablesAsync.value!, elementsAsync.value ?? const []);
+      _loadDraft(zonesAsync.value!, tablesAsync.value!, elementsAsync.value ?? const [], wallsAsync.value ?? const []);
     }
     final editing = _mode == _Mode.edit;
     if (restaurant.canManage && !editing) return const LoadingView();
@@ -843,6 +977,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     final zones = editing ? _zones : zonesAsync.value!;
     final tables = editing ? _tables : tablesAsync.value!;
     final elements = editing ? _elements : (elementsAsync.value ?? const <FloorElement>[]);
+    final walls = editing ? _walls : (wallsAsync.value ?? const <FloorWall>[]);
 
     // Stoliki ze strefą, której nie ma w tabeli stref, pokazujemy w strefie o domyślnych wymiarach.
     final zoneList = orderedZones(zones, tables);
@@ -878,7 +1013,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
                 )
               : Padding(
                   padding: const EdgeInsets.fromLTRB(32, 0, 32, 24),
-                  child: _workspace(zoneList, tables, elements, reservations, editing),
+                  child: _workspace(restaurant.id, zoneList, tables, elements, walls, reservations, editing),
                 ),
         ),
       ],
@@ -891,11 +1026,11 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
   void _switchZone(String name) => setState(() {
     _zoneName = name;
     _selection.clear();
-    _wallStart = null;
+    _resetTools();
     _hoverKey = null;
   });
 
-  /// Część planu, w której mieści się strefa po „Dopasuj”: bez pływających paneli wokół.
+  /// Część planu, w której mieści się wszystko ze strefy po „Dopasuj”: bez pływających paneli wokół.
   Rect _fitArea(Size size, bool editing) => Rect.fromLTRB(
     72,
     76,
@@ -904,12 +1039,11 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     math.max(140, size.height - (editing ? 124 : 32)),
   );
 
-  /// Widok dla strefy: dopasowany przy pierwszym rysowaniu, po zmianie strefy i po zmianie
-  /// rozmiaru okna, dopóki obsługa sama nie przybliżyła albo nie przesunęła planu.
-  PlanView _viewFor(FloorZone zone, Rect area) {
-    final fit = PlanView.fit(zone, area);
+  /// Widok dla strefy: dopasowany do jej obiektów ([bounds]) przy pierwszym rysowaniu, po zmianie strefy
+  /// i po zmianie rozmiaru okna, dopóki obsługa sama nie przybliżyła albo nie przesunęła planu.
+  PlanView _viewFor(FloorZone zone, Rect bounds, Rect area) {
     if (_view == null || _viewZone != zone.name || (!_viewTouched && area != _viewArea)) {
-      _view = fit;
+      _view = PlanView.fit(bounds, area);
       _viewZone = zone.name;
       _viewTouched = false;
     }
@@ -920,19 +1054,20 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
   /// Plan na całą kartę, a nad nim pływające panele jak w UniFi Design Center: strefy w lewym górnym
   /// rogu, właściwości po prawej, przybliżanie w lewym dolnym rogu i narzędzia na dole.
   Widget _workspace(
+    String restaurantId,
     List<FloorZone> zones,
     List<DiningTable> tables,
     List<FloorElement> elements,
+    List<FloorWall> walls,
     List<PanelReservation> reservations,
     bool editing,
   ) {
     final zone = _currentZone(zones);
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        // Tło wokół strefy: w ciemnym motywie między podłogą sali a kartami, w jasnym szare jak strona.
-        color: dark ? Color.lerp(AppColors.background, AppColors.surface, 0.45) : AppColors.background,
+        // Podłoga planu na całej karcie: plan nie ma już ramki strefy (08.12.2026).
+        color: planFloor,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: AppColors.ring),
       ),
@@ -940,16 +1075,25 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
         builder: (context, box) {
           final size = box.biggest;
           final area = _fitArea(size, editing);
-          final view = _viewFor(zone, area);
           final inZone = tables.where((t) => t.zone == zone.name).toList();
           final zoneElements = elements.where((e) => e.zone == zone.name).toList();
+          final zoneWalls = walls.where((w) => w.zone == zone.name).toList();
+          final bounds = floorBounds(
+            zone,
+            tables: inZone,
+            elements: zoneElements,
+            walls: zoneWalls,
+            withImage: editing,
+          );
+          final view = _viewFor(zone, bounds, area);
           _frame = _PlanFrame(
             zone: zone,
             tables: inZone,
             elements: zoneElements,
+            walls: zoneWalls,
             view: view,
             area: area,
-            fitScale: PlanView.fit(zone, area).scale,
+            fitScale: PlanView.fit(bounds, area).scale,
             editing: editing,
           );
           // Podpowiedź zaznaczania tylko wtedy, gdy nic nie jest zaznaczone, żeby nie zasłaniała pracy.
@@ -959,7 +1103,9 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
             children: [
               // Plan rysuje się przy każdym ruchu myszy; osobna warstwa nie odrysowuje paneli z cieniem.
               Positioned.fill(
-                child: RepaintBoundary(child: _plan(zone, inZone, zoneElements, reservations, editing, view)),
+                child: RepaintBoundary(
+                  child: _plan(zone, inZone, zoneElements, zoneWalls, reservations, editing, view),
+                ),
               ),
               Positioned(
                 left: 16,
@@ -1004,7 +1150,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
                     child: editing
-                        ? _inspector(zone, tables, elements)
+                        ? _inspector(restaurantId, zone, tables, elements)
                         : _livePanel(tables, reservations),
                   ),
                 ),
@@ -1024,7 +1170,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
               Positioned(
                 left: 72,
                 bottom: 20,
-                child: IgnorePointer(child: _ScaleBar(zone: zone, scale: view.scale, showZone: !editing)),
+                child: IgnorePointer(child: _ScaleBar(scale: view.scale)),
               ),
               if (editing)
                 Positioned(
@@ -1052,11 +1198,10 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
                             options: [for (final t in _Tool.values) (t, t.icon, t.label)],
                             tooltips: [for (final t in _Tool.values) '${t.label}  ${t.shortcut}'],
                             selected: _tool,
-                            onChanged: (t) => setState(() {
-                              _tool = t;
-                              _wallStart = null;
+                            onChanged: (t) {
+                              if (_frame case final f?) _setTool(f, t);
                               _canvasFocus.requestFocus();
-                            }),
+                            },
                           ),
                         ),
                       ],
@@ -1091,6 +1236,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     FloorZone zone,
     List<DiningTable> inZone,
     List<FloorElement> zoneElements,
+    List<FloorWall> zoneWalls,
     List<PanelReservation> reservations,
     bool editing,
     PlanView view,
@@ -1128,19 +1274,24 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
         const SingleActivator(LogicalKeyboardKey.keyC, meta: true): _copy,
         const SingleActivator(LogicalKeyboardKey.keyV, control: true): () => _paste(_clipboard, zone),
         const SingleActivator(LogicalKeyboardKey.keyV, meta: true): () => _paste(_clipboard, zone),
-        const SingleActivator(LogicalKeyboardKey.keyD, control: true): () => _paste(_selectedItems(), zone),
-        const SingleActivator(LogicalKeyboardKey.keyD, meta: true): () => _paste(_selectedItems(), zone),
+        const SingleActivator(LogicalKeyboardKey.keyD, control: true): () => _paste(_selectedObjects(), zone),
+        const SingleActivator(LogicalKeyboardKey.keyD, meta: true): () => _paste(_selectedObjects(), zone),
         const SingleActivator(LogicalKeyboardKey.keyA, control: true): _selectAll,
         const SingleActivator(LogicalKeyboardKey.keyA, meta: true): _selectAll,
       },
     };
 
+    // Podkład widać tylko w edycji (kierownik); plik przychodzi z prywatnego koszyka.
+    final planPath = editing && !_planHidden ? zone.plan?.path : null;
+    final planBytes = planPath == null ? null : ref.watch(floorPlanBytesProvider(planPath)).value;
     final canvas = FloorCanvas(
       view: view,
       interactive: false,
       zone: zone,
       tables: inZone,
       elements: zoneElements,
+      walls: zoneWalls,
+      planImage: planBytes == null ? null : MemoryImage(planBytes),
       selectedId: null,
       selectedIds: _selection,
       hoveredId: _gesture == null ? _hoverKey : null,
@@ -1197,7 +1348,11 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     setState(() {
       _selection
         ..clear()
-        ..addAll([for (final e in frame.elements) e.key, for (final t in frame.tables) FloorCanvas.keyOf(t)]);
+        ..addAll([
+          for (final w in frame.walls) w.key,
+          for (final e in frame.elements) e.key,
+          for (final t in frame.tables) FloorCanvas.keyOf(t),
+        ]);
     });
   }
 
@@ -1213,6 +1368,102 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
 
   TableLook _liveLook(DiningTable t, List<PanelReservation> reservations) =>
       liveTableLook(t, reservations, _viewTime, seatedCountsNow: true);
+
+  /// Długość ściany z panelu: koniec przesuwa się wzdłuż ściany razem z przyłączonymi do niego ścianami.
+  void _setWallLength(FloorWall wall, int length) {
+    if (wall.length < 0.5) return;
+    final dir = (wall.b - wall.a) / wall.length;
+    final to = planPoint(wall.a + dir * length.toDouble());
+    if (to == wall.b) return;
+    _remember('sciana-${wall.key}');
+    setState(() {
+      _moveJoint(wall.zone, wall.b, to);
+      _dirty = true;
+    });
+  }
+
+  void _setWallThickness(FloorWall wall, int thickness) {
+    if (thickness == wall.thicknessCm) return;
+    _remember('sciana-${wall.key}');
+    setState(() {
+      _walls = [
+        for (final w in _walls)
+          if (w.key == wall.key) w.copyWith(thicknessCm: thickness) else w,
+      ];
+      _dirty = true;
+    });
+  }
+
+  /// Dzieli ścianę na pół: w środku powstaje punkt, który można przeciągnąć (na przykład pod wnękę).
+  void _splitInHalf(FloorWall wall) {
+    final mid = planPoint((wall.a + wall.b) / 2);
+    if (mid == wall.a || mid == wall.b) return;
+    _remember();
+    setState(() {
+      _splitWallAt(wall.zone, mid);
+      _selection.clear();
+      _dirty = true;
+    });
+  }
+
+  /// Podkład strefy z dysku: obraz zmniejszony do 4096 px, wysłany do prywatnego koszyka. Na start podkład
+  /// wypełnia widoczną część planu, a potem trzeba ustawić skalę (dwa punkty o znanej odległości).
+  Future<void> _uploadPlan(String restaurantId, FloorZone zone) async {
+    final PickedPlan? picked;
+    try {
+      picked = await pickFloorPlan();
+    } on FormatException catch (e) {
+      if (mounted) showMessage(context, e.message);
+      return;
+    }
+    if (picked == null || !mounted) return;
+    setState(() => _uploadingPlan = true);
+    try {
+      final path = await ref.read(repositoryProvider).uploadFloorPlan(
+        restaurantId: restaurantId,
+        bytes: picked.bytes,
+        extension: picked.extension,
+      );
+      if (!mounted) return;
+      final frame = _frame;
+      final visible = frame == null
+          ? Rect.fromLTWH(0, 0, zone.widthCm.toDouble(), zone.heightCm.toDouble())
+          : Rect.fromPoints(frame.view.toCm(frame.area.topLeft), frame.view.toCm(frame.area.bottomRight));
+      final aspect = picked.height / picked.width;
+      var width = visible.width;
+      if (width * aspect > visible.height) width = visible.height / aspect;
+      width = width.clamp(100, 40000).toDouble();
+      final current = _zones.firstWhere((z) => z.name == zone.name, orElse: () => zone);
+      _updateZone(
+        current,
+        current.copyWith(
+          plan: FloorPlanImage(
+            path: path,
+            xCm: (visible.center.dx - width / 2).roundToDouble(),
+            yCm: (visible.center.dy - width * aspect / 2).roundToDouble(),
+            widthCm: width.roundToDouble(),
+            heightCm: (width * aspect).roundToDouble().clamp(10, 40000).toDouble(),
+            opacity: current.plan?.opacity ?? 0.5,
+          ),
+        ),
+      );
+      setState(() {
+        _resetTools();
+        _selection.clear();
+        _planHidden = false;
+        _calibrating = true;
+      });
+      _canvasFocus.requestFocus();
+      showMessage(
+        context,
+        'Plan wgrany. Ustaw skalę: kliknij dwa punkty o znanej odległości, na przykład końce ściany, i wpisz jej długość.',
+      );
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _uploadingPlan = false);
+    }
+  }
 
   Widget _livePanel(List<DiningTable> tables, List<PanelReservation> reservations) {
     final text = Theme.of(context).textTheme;
@@ -1325,14 +1576,29 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     );
   }
 
-  Widget _inspector(FloorZone zone, List<DiningTable> tables, List<FloorElement> elements) {
+  Widget _inspector(String restaurantId, FloorZone zone, List<DiningTable> tables, List<FloorElement> elements) {
     if (_selection.length > 1) {
       return _Floating.card(
         child: _SelectionInspector(
           count: _selection.length,
           onAlign: (a) => _align(zone, a),
           onDistribute: (axis) => _distribute(zone, axis),
-          onDuplicate: () => _paste(_selectedItems(), zone),
+          onDuplicate: () => _paste(_selectedObjects(), zone),
+          onDelete: _deleteSelection,
+          onClose: () => setState(_selection.clear),
+        ),
+      );
+    }
+    final wall = _selectedKey == null ? null : _wallByKey(_selectedKey!);
+    if (wall != null) {
+      return _Floating.card(
+        child: _WallInspector(
+          key: ValueKey('sciana-${wall.key}-$_undoGeneration'),
+          wall: wall,
+          onLength: (cm) => _setWallLength(wall, cm),
+          onThickness: (cm) => _setWallThickness(wall, cm),
+          onSplit: () => _splitInHalf(wall),
+          onDuplicate: () => _paste([wall], zone),
           onDelete: _deleteSelection,
           onClose: () => setState(_selection.clear),
         ),
@@ -1376,6 +1642,34 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
               tableCount: tables.where((t) => t.zone == zone.name).length,
               onChanged: (updated) => _updateZone(zone, updated),
               onDelete: () => _deleteZone(zone),
+              uploading: _uploadingPlan,
+              calibrating: _calibrating,
+              moving: _movingPlan,
+              hidden: _planHidden,
+              onUpload: () => _uploadPlan(restaurantId, zone),
+              onCalibrate: () => setState(() {
+                _resetTools();
+                _selection.clear();
+                _calibrating = true;
+                _planHidden = false;
+                _canvasFocus.requestFocus();
+              }),
+              onMove: () => setState(() {
+                final moving = !_movingPlan;
+                _resetTools();
+                _movingPlan = moving;
+                _planHidden = false;
+                _canvasFocus.requestFocus();
+              }),
+              onOpacity: (v) {
+                final plan = zone.plan;
+                if (plan != null) _updateZone(zone, zone.copyWith(plan: plan.copyWith(opacity: v)));
+              },
+              onToggleHidden: () => setState(() => _planHidden = !_planHidden),
+              onRemove: () {
+                _updateZone(zone, zone.copyWith(clearPlan: true));
+                setState(_resetTools);
+              },
             ),
           ),
         ],
@@ -1492,15 +1786,11 @@ class _ViewControls extends StatelessWidget {
   }
 }
 
-/// Podziałka w lewym dolnym rogu: odcinek o okrągłej długości w bieżącym przybliżeniu i wymiary strefy.
+/// Podziałka w lewym dolnym rogu: odcinek o okrągłej długości w bieżącym przybliżeniu.
 class _ScaleBar extends StatelessWidget {
-  const _ScaleBar({required this.zone, required this.scale, required this.showZone});
+  const _ScaleBar({required this.scale});
 
-  final FloorZone zone;
   final double scale;
-
-  /// Wymiary strefy obok podziałki. W edycji stoją przy krawędziach planu, bo tu jest pasek narzędzi.
-  final bool showZone;
 
   @override
   Widget build(BuildContext context) {
@@ -1511,34 +1801,23 @@ class _ScaleBar extends StatelessWidget {
       color: AppColors.textMuted,
       fontFeatures: _tabular,
     );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(cm >= 100 ? metersLabel(cm.toDouble()) : '$cm cm', style: style),
-            const SizedBox(height: 3),
-            Container(
-              width: cm * scale,
-              height: 6,
-              decoration: BoxDecoration(
-                border: Border(
-                  left: BorderSide(color: AppColors.textMuted, width: 1.5),
-                  right: BorderSide(color: AppColors.textMuted, width: 1.5),
-                  bottom: BorderSide(color: AppColors.textMuted, width: 1.5),
-                ),
-              ),
+        Text(cm >= 100 ? metersLabel(cm.toDouble()) : '$cm cm', style: style),
+        const SizedBox(height: 3),
+        Container(
+          width: cm * scale,
+          height: 6,
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: AppColors.textMuted, width: 1.5),
+              right: BorderSide(color: AppColors.textMuted, width: 1.5),
+              bottom: BorderSide(color: AppColors.textMuted, width: 1.5),
             ),
-          ],
-        ),
-        if (showZone) ...[
-          const SizedBox(width: 14),
-          Text(
-            'Strefa ${metersLabel(zone.widthCm.toDouble()).replaceAll(' m', '')} × ${metersLabel(zone.heightCm.toDouble())}',
-            style: style,
           ),
-        ],
+        ),
       ],
     );
   }
@@ -1854,6 +2133,16 @@ class _ZoneInspector extends StatefulWidget {
     required this.tableCount,
     required this.onChanged,
     required this.onDelete,
+    required this.uploading,
+    required this.calibrating,
+    required this.moving,
+    required this.hidden,
+    required this.onUpload,
+    required this.onCalibrate,
+    required this.onMove,
+    required this.onOpacity,
+    required this.onToggleHidden,
+    required this.onRemove,
   });
 
   final FloorZone zone;
@@ -1861,51 +2150,49 @@ class _ZoneInspector extends StatefulWidget {
   final ValueChanged<FloorZone> onChanged;
   final VoidCallback onDelete;
 
+  // Podkład: plan pomieszczenia pod rysunkiem, jak w UniFi Design Center.
+  final bool uploading;
+  final bool calibrating;
+  final bool moving;
+  final bool hidden;
+  final VoidCallback onUpload;
+  final VoidCallback onCalibrate;
+  final VoidCallback onMove;
+  final ValueChanged<double> onOpacity;
+  final VoidCallback onToggleHidden;
+  final VoidCallback onRemove;
+
   @override
   State<_ZoneInspector> createState() => _ZoneInspectorState();
 }
 
 class _ZoneInspectorState extends State<_ZoneInspector> {
   late final _name = TextEditingController(text: widget.zone.name);
-  late final _width = TextEditingController(text: '${widget.zone.widthCm}');
-  late final _height = TextEditingController(text: '${widget.zone.heightCm}');
-
-  @override
-  void didUpdateWidget(covariant _ZoneInspector old) {
-    super.didUpdateWidget(old);
-    // Wymiary zmienione przeciąganiem krawędzi strefy na planie.
-    if (old.zone.widthCm != widget.zone.widthCm) _width.text = '${widget.zone.widthCm}';
-    if (old.zone.heightCm != widget.zone.heightCm) _height.text = '${widget.zone.heightCm}';
-  }
 
   @override
   void dispose() {
     _name.dispose();
-    _width.dispose();
-    _height.dispose();
     super.dispose();
   }
 
-  /// Zatwierdza pola po Enter albo wyjściu z pola. Zły wpis wraca do bieżącej wartości.
+  /// Zatwierdza nazwę po Enter albo wyjściu z pola. Pusta wraca do bieżącej.
   void _apply() {
     final z = widget.zone;
-    final w = parseInt(_width.text);
-    final h = parseInt(_height.text);
     final name = _name.text.trim();
-    if (name.isEmpty || w == null || h == null || w < 200 || h < 200 || w > 10000 || h > 10000) {
-      showMessage(context, 'Podaj nazwę i wymiary strefy od 200 do 10 000 cm.');
+    if (name.isEmpty || name.length > 40) {
+      showMessage(context, 'Podaj nazwę strefy, do 40 znaków.');
       _name.text = z.name;
-      _width.text = '${z.widthCm}';
-      _height.text = '${z.heightCm}';
       return;
     }
-    if (name == z.name && w == z.widthCm && h == z.heightCm) return;
-    widget.onChanged(z.copyWith(name: name, widthCm: w, heightCm: h));
+    if (name == z.name) return;
+    widget.onChanged(z.copyWith(name: name));
   }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final plan = widget.zone.plan;
+    final muted = text.bodySmall?.copyWith(color: AppColors.textMuted);
     return PanelCard(
       title: 'Strefa',
       child: Column(
@@ -1919,18 +2206,93 @@ class _ZoneInspectorState extends State<_ZoneInspector> {
               onSubmitted: (_) => _apply(),
             ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: _NumberField(controller: _width, label: 'Szerokość', suffix: 'cm', onCommit: _apply)),
-              const SizedBox(width: 10),
-              Expanded(child: _NumberField(controller: _height, label: 'Głębokość', suffix: 'cm', onCommit: _apply)),
-            ],
-          ),
           const SizedBox(height: 18),
+          Text('Plan pomieszczenia', style: text.titleSmall),
+          const SizedBox(height: 4),
+          if (plan == null) ...[
+            Text(
+              'Wgraj rzut lokalu (PNG albo JPG), ustaw jego skalę i odrysuj na nim ściany narzędziem Ściana albo Pokój. '
+              'Plan widać tylko tutaj, w Edycji sali.',
+              style: muted,
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: widget.uploading ? null : widget.onUpload,
+              icon: const Glyph(AppIcons.image, size: 16),
+              label: Text(widget.uploading ? 'Wysyłanie…' : 'Wgraj plan'),
+            ),
+          ] else ...[
+            Text(
+              widget.calibrating
+                  ? 'Kliknij na planie dwa punkty o znanej odległości (z Shift poziomo albo pionowo), potem wpisz ją. '
+                        'Esc przerywa.'
+                  : widget.moving
+                  ? 'Przeciągnij plan pod rysunkiem. Esc albo „Gotowe” kończy.'
+                  : '${metersLabel(plan.widthCm).replaceAll(' m', '')} × ${metersLabel(plan.heightCm)} w skali planu.',
+              style: muted?.copyWith(fontFeatures: _tabular),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    // Węższe wcięcie: „Ustaw skalę” mieści się wtedy w jednej linii w panelu 320 px.
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
+                    onPressed: widget.onCalibrate,
+                    icon: const Glyph(AppIcons.lineSegment, size: 16),
+                    label: const Text('Ustaw skalę'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
+                    onPressed: widget.onMove,
+                    icon: Glyph(widget.moving ? AppIcons.check : AppIcons.move, size: 16),
+                    label: Text(widget.moving ? 'Gotowe' : 'Przesuń'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text('Widoczność', style: muted),
+                Expanded(
+                  child: Slider(
+                    value: plan.opacity.clamp(0.1, 1),
+                    min: 0.1,
+                    divisions: 9,
+                    label: '${(plan.opacity * 100).round()}%',
+                    onChanged: widget.onOpacity,
+                  ),
+                ),
+                IconButton(
+                  tooltip: widget.hidden ? 'Pokaż plan' : 'Ukryj plan na czas pracy',
+                  onPressed: widget.onToggleHidden,
+                  icon: Glyph(widget.hidden ? AppIcons.eyeSlash : AppIcons.eye, size: 16),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: widget.uploading ? null : widget.onUpload,
+                  child: Text(widget.uploading ? 'Wysyłanie…' : 'Zmień plik'),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: widget.onRemove,
+                  style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                  child: const Text('Usuń plan'),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
           Text(
-            'Stolików w strefie: ${widget.tableCount}. Kliknij stolik na planie, żeby zmienić jego wymiary, liczbę miejsc '
-            'i obrót. Wymiary strefy zmienisz też, przeciągając jej prawą albo dolną krawędź.',
+            'Stolików w strefie: ${widget.tableCount}. Kliknij stolik albo ścianę na planie, żeby zmienić '
+            'wymiary. Narożnik ściany przeciągasz za punkt, a połączone ściany idą za nim.',
             style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 12),
@@ -1940,6 +2302,154 @@ class _ZoneInspectorState extends State<_ZoneInspector> {
             child: const Text('Usuń strefę'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Panel zaznaczonej ściany: długość (koniec przesuwa się wzdłuż ściany razem z przyłączonymi ścianami),
+/// grubość, podział na pół i usuwanie.
+class _WallInspector extends StatefulWidget {
+  const _WallInspector({
+    super.key,
+    required this.wall,
+    required this.onLength,
+    required this.onThickness,
+    required this.onSplit,
+    required this.onDuplicate,
+    required this.onDelete,
+    required this.onClose,
+  });
+
+  final FloorWall wall;
+  final ValueChanged<int> onLength;
+  final ValueChanged<int> onThickness;
+  final VoidCallback onSplit;
+  final VoidCallback onDuplicate;
+  final VoidCallback onDelete;
+  final VoidCallback onClose;
+
+  @override
+  State<_WallInspector> createState() => _WallInspectorState();
+}
+
+class _WallInspectorState extends State<_WallInspector> {
+  late final _length = TextEditingController(text: '${widget.wall.length.round()}');
+  late final _thickness = TextEditingController(text: '${widget.wall.thicknessCm}');
+
+  @override
+  void didUpdateWidget(covariant _WallInspector old) {
+    super.didUpdateWidget(old);
+    // Długość zmieniona przeciąganiem punktu na planie.
+    if (old.wall.length.round() != widget.wall.length.round()) _length.text = '${widget.wall.length.round()}';
+    if (old.wall.thicknessCm != widget.wall.thicknessCm) _thickness.text = '${widget.wall.thicknessCm}';
+  }
+
+  @override
+  void dispose() {
+    _length.dispose();
+    _thickness.dispose();
+    super.dispose();
+  }
+
+  void _applyLength() {
+    final w = widget.wall;
+    final v = parseInt(_length.text);
+    if (v == null || v < 5 || v > 20000) {
+      showMessage(context, 'Długość ściany od 5 do 20 000 cm.');
+      _length.text = '${w.length.round()}';
+      return;
+    }
+    if (v != w.length.round()) widget.onLength(v);
+  }
+
+  void _applyThickness() {
+    final w = widget.wall;
+    final v = parseInt(_thickness.text);
+    if (v == null || v < 4 || v > 100) {
+      showMessage(context, 'Grubość ściany od 4 do 100 cm.');
+      _thickness.text = '${w.thicknessCm}';
+      return;
+    }
+    if (v != w.thicknessCm) widget.onThickness(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget.wall;
+    final text = Theme.of(context).textTheme;
+    final degrees = ((math.atan2(w.b.dy - w.a.dy, w.b.dx - w.a.dx) * 180 / math.pi).round() % 180 + 180) % 180;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('Ściana', style: text.titleMedium)),
+                IconButton(
+                  tooltip: 'Zamknij',
+                  icon: const Glyph(AppIcons.close, size: 16),
+                  onPressed: widget.onClose,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Kąt $degrees°. Przeciągnij punkt na końcu ściany, żeby przesunąć narożnik razem z połączonymi ścianami, '
+              'albo samą ścianę, żeby rozciągnąć pokój.',
+              style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _NumberField(controller: _length, label: 'Długość', suffix: 'cm', onCommit: _applyLength),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _NumberField(
+                    controller: _thickness,
+                    label: 'Grubość',
+                    suffix: 'cm',
+                    onCommit: _applyThickness,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: widget.onSplit,
+                    icon: const Glyph(AppIcons.arrowsSplit, size: 16),
+                    label: const Text('Podziel'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: widget.onDuplicate,
+                    icon: const Glyph(AppIcons.copy, size: 16),
+                    label: const Text('Duplikuj'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: widget.onDelete,
+                style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                child: const Text('Usuń ścianę'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2315,19 +2825,21 @@ Future<String?> _askText(
   BuildContext context, {
   required String title,
   required String label,
+  String action = 'Dodaj',
 }) {
   return showDialog<String>(
     context: context,
-    builder: (context) => _TextDialog(title: title, label: label),
+    builder: (context) => _TextDialog(title: title, label: label, action: action),
   );
 }
 
 /// Okno z jednym polem tekstowym. Kontroler żyje tak długo jak okno.
 class _TextDialog extends StatefulWidget {
-  const _TextDialog({required this.title, required this.label});
+  const _TextDialog({required this.title, required this.label, required this.action});
 
   final String title;
   final String label;
+  final String action;
 
   @override
   State<_TextDialog> createState() => _TextDialogState();
@@ -2367,7 +2879,7 @@ class _TextDialogState extends State<_TextDialog> {
           style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
           child: const Text('Anuluj'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Dodaj')),
+        FilledButton(onPressed: _submit, child: Text(widget.action)),
       ],
     );
   }
@@ -2450,8 +2962,8 @@ class _ElementInspectorState extends State<_ElementInspector> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Ściana, bar, filar albo donica. Na planie jest jasnoszary, bez napisu, i nie da się go zarezerwować. '
-            'Wymiary i obrót zmienisz też uchwytami na planie.',
+            'Bar, filar, lada albo donica. Na planie jest jasnoszary, bez napisu, i nie da się go zarezerwować. '
+            'Wymiary i obrót zmienisz też uchwytami na planie. Ściany rysuj narzędziem Ściana albo Pokój.',
             style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 14),
@@ -2610,8 +3122,10 @@ class _Snapshot {
     required this.zones,
     required this.tables,
     required this.elements,
+    required this.walls,
     required this.deletedTables,
     required this.deletedElements,
+    required this.deletedWalls,
     required this.deletedZones,
     required this.dirty,
     required this.zoneName,
@@ -2620,8 +3134,10 @@ class _Snapshot {
   final List<FloorZone> zones;
   final List<DiningTable> tables;
   final List<FloorElement> elements;
+  final List<FloorWall> walls;
   final List<String> deletedTables;
   final List<String> deletedElements;
+  final List<String> deletedWalls;
   final List<String> deletedZones;
   final bool dirty;
   final String? zoneName;

@@ -158,7 +158,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0104, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0107, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -949,40 +949,77 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Nowa rezerwacja z aplikacji: dźwięk i powiadomienie Table z przyciskiem „Pokaż” (`ReservationAlerts`), systemowe
   powiadomienie Windows tylko, gdy okno panelu jest w tle.
 - Plan sali: strefy w `floor_zones`, stoliki w `dining_tables` z pozycją środka w cm (`x_cm`, `y_cm`),
-  obrotem i kształtem. Stolika z przyszłymi rezerwacjami nie da się usunąć (trigger), trzeba go wyłączyć.
+  obrotem i kształtem, ściany w `floor_walls` (0107). Stolika z przyszłymi rezerwacjami nie da się usunąć
+  (trigger), trzeba go wyłączyć.
 - Edycja sali działa jak UniFi Design Center (od 1.11.2026, prośba użytkownika; `floor_screen.dart`, obsługa myszy,
   dotyku i klawiatury w `floor_plan_input.dart`, geometria w `plan_geometry.dart`). Plan na całą kartę, nad nim
   pływające panele: strefy i „+” w lewym górnym rogu, po prawej właściwości (nic nie zaznaczone: „Dodaj na plan”
   z gotowymi stolikami 2-, 4-, 6-osobowym, okrągłym, miejscem i elementem stałym do przeciągnięcia albo kliknięcia,
-  pod nim Strefa; kilka zaznaczonych: wyrównanie, równe odstępy, Duplikuj, Usuń), w lewym dolnym rogu Cofnij,
-  Ponów, Dopasuj, Przybliż, Oddal i podziałka, na dole pasek narzędzi (`IconTabs`): Zaznacz V, Przesuń widok H,
-  Ściana W, Element stały R, Stolik T, Miejsce M, z podpowiedzią nad paskiem (przy zaznaczaniu tylko wtedy, gdy nic
-  nie jest zaznaczone). Od 2.11.2026 (użytkownik: „tragiczna pod względem działania”): kierownik (`canManage`)
-  edytuje od razu, bez „Edytuj układ” (`_loadDraft` w build: na start, po zapisie na świeżych danych z id i po
-  „Odrzuć zmiany”; nagłówek „Odrzuć zmiany” i „Zapisz układ”, oba tylko przy zmianach); reszta obsługi widzi salę
-  na żywo. Pola wymiarów (stolik, element, strefa) zapisują się po Enter albo wyjściu z pola (`_Commit`, bez
-  „Zastosuj”; zły wpis wraca do bieżącej wartości), a zmiana z panelu nie zabiera zaznaczenia (`_update`). Widok
-  (`PlanView`: skala px/cm i początek strefy) zmienia tylko obraz: kółko myszy przybliża wokół kursora, gładzik
-  i dwa palce przesuwają i przybliżają, przeciąganie pustego miejsca, spacja, środkowy przycisk albo „Przesuń
-  widok” przesuwa, Ctrl+0 dopasowuje, Ctrl+plus/minus. Zaznaczanie: klik (stolik także za krzesło), Shift albo Ctrl
-  dodaje, ramka tylko z Shift albo Ctrl po pustym miejscu (obiekty, które przecina), Ctrl+A. Prawy przycisk:
-  menu (`_contextMenu`; na obiekcie Duplikuj, Obróć o 90°, Kopiuj, Usuń, na pustym miejscu Wklej, Zaznacz
-  wszystko, Dopasuj widok). Przeciąganie przesuwa całe zaznaczenie, a złapany obiekt staje na kratce co 10 cm
-  (linie prowadzące do krawędzi i środków innych obiektów i strefy mają pierwszeństwo, Alt bez przyciągania),
-  strzałki o 10 cm (Shift 50, Alt 1). Jeden zaznaczony ma uchwyty: rogi i boki
+  pod nim Strefa; jedna ściana: „Ściana”; kilka zaznaczonych: wyrównanie, równe odstępy, Duplikuj, Usuń), w lewym
+  dolnym rogu Cofnij, Ponów, Dopasuj, Przybliż, Oddal i podziałka, na dole pasek narzędzi (`IconTabs`): Zaznacz V,
+  Przesuń widok H, Ściana W, Pokój P, Element stały R, Stolik T, Miejsce M, z podpowiedzią nad paskiem (przy
+  zaznaczaniu tylko wtedy, gdy nic nie jest zaznaczone). Od 2.11.2026 (użytkownik: „tragiczna pod względem
+  działania”): kierownik (`canManage`) edytuje od razu, bez „Edytuj układ” (`_loadDraft` w build: na start, po
+  zapisie na świeżych danych z id i po „Odrzuć zmiany”; nagłówek „Odrzuć zmiany” i „Zapisz układ”, oba tylko przy
+  zmianach); reszta obsługi widzi salę na żywo. Pola w panelu po prawej zapisują się po Enter albo wyjściu z pola
+  (`_Commit`, bez „Zastosuj”; zły wpis wraca do bieżącej wartości), a zmiana z panelu nie zabiera zaznaczenia
+  (`_update`); kliknięcie planu po wpisie oddaje planowi klawiaturę (plan prosi o fokus jeszcze raz po zdarzeniu,
+  bo pole oddaje go całemu ekranowi). Widok (`PlanView`: skala px/cm i przesunięcie) zmienia tylko obraz: kółko
+  myszy przybliża wokół kursora, gładzik i dwa palce przesuwają i przybliżają, przeciąganie pustego miejsca,
+  spacja, środkowy przycisk albo „Przesuń widok” przesuwa, Ctrl+0 dopasowuje, Ctrl+plus/minus. Zaznaczanie: klik
+  (stolik także za krzesło, ściana za odcinek), Shift albo Ctrl dodaje, ramka tylko z Shift albo Ctrl po pustym
+  miejscu (obiekty, które przecina, też ściany), Ctrl+A. Prawy przycisk: menu (`_contextMenu`; na obiekcie
+  Duplikuj, Obróć o 90° (bez niego przy samych ścianach), Kopiuj, Usuń, na ścianie „Podziel ścianę tutaj”, na
+  pustym miejscu Wklej, Zaznacz wszystko, Dopasuj widok). Przeciąganie przesuwa całe zaznaczenie, a złapany obiekt
+  staje na kratce co 10 cm (linie prowadzące do krawędzi i środków innych obiektów mają pierwszeństwo, Alt bez
+  przyciągania), strzałki o 10 cm (Shift 50, Alt 1). Jeden zaznaczony stolik albo element ma uchwyty: rogi i boki
   (wymiary co 5 cm, przeciwna krawędź stoi), kółko obrotu nad krzesłami (co 15°, Shift co 1°), krzesła (krzesło
-  zaznaczonego stolika przesuwa samo krzesło, niezaznaczonego łapie cały stolik); cienka
-  ściana ma uchwyty tylko na końcach. Krawędzie strefy (prawa, dolna, róg) zmieniają jej wymiary co 10 cm, a w edycji
-  wymiary strefy są przy górnej i lewej krawędzi. Ściana to element stały 12 cm (`wallElement`, wydłużony o pół
-  grubości, żeby narożniki się domykały, kąt 0–179°): klik w kolejne narożniki, kąt co 15° (Shift dowolny),
-  przyciąganie do końców innych ścian, Enter, Esc, dwuklik albo prawy przycisk kończy i wraca do zaznaczania
-  (`_finishWall`, kolejna ściana od W). Plan i pływające panele mają osobne warstwy (`RepaintBoundary`), żeby ruch
-  myszy nie odrysowywał cieni paneli. Delete usuwa zaznaczenie
-  (pyta tylko o zapisane stoliki), Ctrl+C/V/D kopiuje kilka obiektów naraz, Ctrl+Z i Ctrl+Shift+Z albo Ctrl+Y.
-  Na żywo ten sam plan: klik stolika pokazuje jego rezerwacje, przeciąganie przesuwa widok. Rezerwacje i Logi
-  używają `FloorCanvas` bez widoku (strefa dopasowana do miejsca; podpis stolika może wystawać poza mały blat,
-  `OverflowBox`). Zmiana nazwy strefy przenosi też jej elementy,
-  a usunięcie pustej strefy usuwa jej elementy stałe.
+  zaznaczonego stolika przesuwa samo krzesło, niezaznaczonego łapie cały stolik).
+  Ściany od 8.12.2026 (prośba użytkownika: „ściany działają tragicznie, nie łączą się w punktach, nie tak jak
+  w UniFi Design Center”; wcześniej obrócone prostokąty 12 cm w `floor_elements`, których końce po zaokrągleniu
+  kąta rozjeżdżały się o kilka cm): ściana to odcinek od punktu do punktu w pełnych cm z grubością
+  (`floor_walls`: `x1_cm`, `y1_cm`, `x2_cm`, `y2_cm`, `thickness_cm` 4–100, domyślnie 12; model `FloorWall`,
+  `wallsProvider`, zapis razem z układem w `saveFloor`). Ściany o dokładnie tym samym końcu są połączone
+  (`wallJoints`): rysunek (`wallOutlines`, `_WallPainter` w `floor_canvas.dart`) domyka narożniki skosem, a gdzie
+  schodzą się trzy ściany albo kąt jest bardzo ostry, dokłada wielokąt środka. Przeciągnięcie punktu (kropka na
+  końcu ściany; zaznaczona ściana ma uchwyty na obu końcach) przesuwa koniec wszystkich ścian w tym punkcie
+  (`_JointGesture`, `_moveJoint`): łączy się z innym punktem do 10 px, wyrównuje poziomo albo pionowo do drugiego
+  końca i do innych punktów (6 px), poza tym kratka co 5 cm (Alt co 1 cm). Przeciągnięcie samej ściany połączonej
+  z innymi przesuwa ją tylko w poprzek (co 5 cm), a sąsiednie ściany się rozciągają (`moveWalls`); przesunięcie
+  kilku obiektów naraz przesuwa też ich punkty. Rysowanie (W): klik w kolejne narożniki, punkt łączy się
+  z punktem innej ściany (10 px), a kliknięty środek innej ściany dzieli ją w tym miejscu (8 px,
+  `_splitWallAt`); poza tym kąt co 15° z wyrównaniem do innych punktów (Shift dowolny). Wpisane cyfry podczas
+  rysowania to długość („350” cm, „3,5” albo „4 m” metry, `parseLengthCm`), Enter stawia ścianę w kierunku
+  kursora. Zamknięcie obrysu w punkcie startu, Enter, Esc, dwuklik albo prawy przycisk kończy i wraca do
+  zaznaczania (`_finishWall`). Pokój (P): przeciągnięcie od narożnika do narożnika daje cztery połączone ściany,
+  zaznaczone (`_finishRoom`, najmniej 30 cm). `tidyWalls` usuwa ściany zerowej długości i powtórzone. Panel
+  „Ściana” (`_WallInspector`): kąt, Długość (przesuwa drugi koniec wzdłuż ściany razem z połączonymi), Grubość,
+  „Podziel” (na pół, punkt w środku do przeciągnięcia, np. pod wnękę), Duplikuj, „Usuń ścianę”. Na planie
+  długości ścian (zaznaczonych, pod kursorem, rysowanej), kropki punktów przy rysowaniu i kółko przyciągnięcia.
+  Migracja 0107 przepisała dawne ściany (prostokąty o krótszym boku 12 cm) na odcinki i złączyła końce bliżej
+  niż 8 cm. Panel sprzed 0107 (0.55.0 i starsze) ich nie pokazuje.
+  Plan nie ma ramki strefy (8.12.2026, prośba: „usuń kwadrat w Edycja sali i w Rezerwacje, w którym jest plan
+  sali”): kratka i podłoga na całej karcie (`_GridPainter`, `planFloor`), obiekty mogą stać w dowolnym miejscu
+  ±200 m (`planLimitCm`, sprawdzenia `x_cm`/`y_cm` w bazie od 0107), a widok dopasowuje się do obiektów, ścian
+  i podkładu (`floorBounds`, `PlanView.fit`; pusta strefa pokazuje dawne wymiary `floor_zones.width_cm`
+  × `height_cm`, których panel już nie zmienia). Panel Strefa ma tylko nazwę.
+  Podkład (8.12.2026, prośba: „dodaj możliwość wgrania planu pomieszczenia, żeby precyzyjnie odwzorować
+  pomieszczenie jak w UniFi Design Center”): Strefa → „Plan pomieszczenia” → „Wgraj plan” (PNG, JPG albo WebP,
+  `floor_plan_file.dart`: dłuższy bok najwyżej 4096 px, PNG zostaje PNG do 12 MB, reszta JPG 90 na białym tle;
+  PDF nie). Plik w prywatnym zasobniku `floor-plans` (`<lokal>/plan-<ms>.png|jpg`, tylko kierownik i właściciel,
+  `private.can_manage_floor_plan`; panel pobiera go `download`, `floorPlanBytesProvider`), położenie i wymiary
+  w cm w `floor_zones.plan_path`, `plan_x_cm`, `plan_y_cm`, `plan_width_cm`, `plan_height_cm`, `plan_opacity`
+  (`FloorPlanImage`), zapis z układem. Po wgraniu plan wypełnia widok i od razu włącza się „Ustaw skalę”: dwa
+  kliknięcia na planie w punktach o znanej odległości (Shift poziomo albo pionowo), potem wpisana długość, a plan
+  skaluje się wokół pierwszego punktu. „Przesuń” przeciąga plan, suwak „Widoczność” 10–100%, oko chowa go na
+  czas pracy, „Zmień plik”, „Usuń plan”. Podkład widać tylko w Edycji sali, pod stolikami i ścianami;
+  Rezerwacje go nie pokazują. Plan i pływające panele mają osobne warstwy (`RepaintBoundary`), żeby ruch myszy
+  nie odrysowywał cieni paneli. Delete usuwa zaznaczenie (pyta tylko o zapisane stoliki), Ctrl+C/V/D kopiuje
+  kilka obiektów naraz (ściany też), Ctrl+Z i Ctrl+Shift+Z albo Ctrl+Y.
+  Na żywo ten sam plan: klik stolika pokazuje jego rezerwacje, przeciąganie przesuwa widok. Rezerwacje używają
+  `FloorCanvas` bez widoku (plan dopasowany do stolików i ścian strefy; podpis stolika może wystawać poza mały
+  blat, `OverflowBox`). Zmiana nazwy strefy przenosi też jej elementy i ściany, a usunięcie pustej strefy usuwa
+  jej elementy stałe i ściany.
 - Kliknięcie stolika na planie w „Rezerwacjach” otwiera menu tylko w obszarze planu, obok stolika i jego krzeseł.
   W menu „Nowa rezerwacja” otwiera okno z tym stolikiem. W „Nowej rezerwacji” stolik: „Dobierz automatycznie”
   albo „Wybierz stolik”. „Edycja sali” pokazuje zajętość stolików tylko teraz (bez innej godziny).

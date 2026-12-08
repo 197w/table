@@ -207,7 +207,8 @@ class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
                       ..invalidate(reservationsProvider(query))
                       ..invalidate(tablesProvider(restaurant.id))
                       ..invalidate(zonesProvider(restaurant.id))
-                      ..invalidate(elementsProvider(restaurant.id));
+                      ..invalidate(elementsProvider(restaurant.id))
+                      ..invalidate(wallsProvider(restaurant.id));
                     showMessage(context, 'Odświeżono rezerwacje.');
                   },
                 ),
@@ -234,6 +235,7 @@ class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
                     ref.watch(zonesProvider(restaurant.id)).value ?? const <FloorZone>[];
                 final elements =
                     ref.watch(elementsProvider(restaurant.id)).value ?? const <FloorElement>[];
+                final walls = ref.watch(wallsProvider(restaurant.id)).value ?? const <FloorWall>[];
 
                 // Strefa pokazywana na planie i grupy łączenia jej stolików.
                 final zoneList = orderedZones(zones, tables);
@@ -391,6 +393,7 @@ class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
                         zones: zones,
                         tables: tables,
                         elements: elements,
+                        walls: walls,
                         reservations: all,
                         day: day,
                         zoneName: zoneName,
@@ -1293,6 +1296,7 @@ class _PlanPanel extends StatefulWidget {
     required this.zones,
     required this.tables,
     required this.elements,
+    required this.walls,
     required this.reservations,
     required this.day,
     required this.zoneName,
@@ -1311,6 +1315,7 @@ class _PlanPanel extends StatefulWidget {
   final List<FloorZone> zones;
   final List<DiningTable> tables;
   final List<FloorElement> elements;
+  final List<FloorWall> walls;
   final List<PanelReservation> reservations;
   final DateTime day;
   final String? zoneName;
@@ -1441,6 +1446,7 @@ class _PlanPanelState extends State<_PlanPanel> {
                 zone: zone,
                 tables: inZone,
                 elements: w.elements.where((e) => e.zone == zone.name).toList(),
+                walls: w.walls.where((e) => e.zone == zone.name).toList(),
                 // Kratka pomaga przy rozstawianiu, więc jest tylko w zakładce „Edycja sali”.
                 showGrid: false,
                 selectedId: null,

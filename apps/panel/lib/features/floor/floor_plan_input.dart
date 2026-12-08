@@ -2,11 +2,15 @@ part of 'floor_screen.dart';
 
 // Obsługa planu w Edycji sali jak w UniFi Design Center: kółko myszy przybliża wokół kursora,
 // przeciąganie pustego miejsca przesuwa widok (z Shift albo Ctrl zaznacza ramką), spacja albo środkowy
-// przycisk też przesuwa widok, prawy przycisk otwiera menu obiektu, a narzędzia z paska rysują ściany
-// i elementy oraz stawiają stoliki. Stolik łapie się za blat albo za krzesło.
+// przycisk też przesuwa widok, prawy przycisk otwiera menu obiektu, a narzędzia z paska rysują ściany,
+// pokoje i elementy oraz stawiają stoliki. Stolik łapie się za blat albo za krzesło.
+//
+// Ściany (od 08.12.2026, prośba użytkownika: „ściany się nie łączą w punktach, ma działać jak w UniFi Design
+// Center”) to odcinki między punktami. Ściany o wspólnym punkcie są połączone: przeciągnięcie punktu przesuwa
+// koniec każdej z nich, a przesunięcie ściany rozciąga ściany do niej przyłączone.
 
 /// Pozycje menu pod prawym przyciskiem myszy.
-enum _MenuAction { duplicate, rotate, copy, delete, paste, selectAll, fit }
+enum _MenuAction { duplicate, rotate, split, copy, delete, paste, selectAll, fit }
 
 /// Plan z ostatniego rysowania: mysz i klawiatura liczą na tym samym widoku, który widać.
 class _PlanFrame {
@@ -14,6 +18,7 @@ class _PlanFrame {
     required this.zone,
     required this.tables,
     required this.elements,
+    required this.walls,
     required this.view,
     required this.area,
     required this.fitScale,
@@ -23,16 +28,18 @@ class _PlanFrame {
   final FloorZone zone;
   final List<DiningTable> tables;
   final List<FloorElement> elements;
+  final List<FloorWall> walls;
   final PlanView view;
 
   /// Część planu wolna od pływających paneli.
   final Rect area;
 
-  /// Skala, w której cała strefa mieści się w [area].
+  /// Skala, w której wszystko na planie strefy mieści się w [area].
   final double fitScale;
   final bool editing;
 
-  double get minScale => fitScale * 0.4;
+  /// Oddalić można zawsze do 2 px na metr, żeby narysować nawet duży lokal.
+  double get minScale => math.min(0.02, fitScale * 0.4);
   double get maxScale => math.max(4, fitScale * 2);
 }
 
@@ -80,6 +87,10 @@ class _MoveGesture extends _Gesture {
     required this.starts,
     required this.bounds,
     required this.anchor,
+    required this.walls,
+    required this.wallKeys,
+    required this.others,
+    this.axis,
   });
 
   final Offset startCm;
@@ -87,11 +98,21 @@ class _MoveGesture extends _Gesture {
   /// Środek złapanego obiektu na początku gestu: bez linii prowadzących staje on na kratce co 10 cm.
   final Offset anchor;
 
-  /// Środki przesuwanych obiektów na początku gestu.
+  /// Środki przesuwanych obiektów (dla ścian środek odcinka) na początku gestu.
   final Map<String, Offset> starts;
 
   /// Wspólny obrys przesuwanych obiektów na początku gestu.
   final Rect bounds;
+
+  /// Ściany strefy na początku gestu i klucze przesuwanych. Ściany przyłączone do nich się rozciągają.
+  final List<FloorWall> walls;
+  final Set<String> wallKeys;
+
+  /// Obrysy obiektów, które stoją w miejscu (do linii prowadzących).
+  final List<Rect> others;
+
+  /// Jedna połączona ściana przesuwa się tylko w poprzek: pokój się rozciąga, a kąty zostają.
+  final Offset? axis;
 }
 
 class _ResizeGesture extends _Gesture {
@@ -123,18 +144,49 @@ class _BandGesture extends _Gesture {
   final Set<String> base;
 }
 
-class _ZoneGesture extends _Gesture {
-  _ZoneGesture(super.pointer, this.zoneName, {required this.width, required this.height});
+/// Przeciąganie punktu połączenia ścian: wszystkie końce w tym punkcie idą razem.
+class _JointGesture extends _Gesture {
+  _JointGesture(
+    super.pointer, {
+    required this.point,
+    required this.walls,
+    required this.downPx,
+    required this.hitKey,
+    required this.touch,
+  });
 
-  final String zoneName;
-  final bool width;
-  final bool height;
+  /// Punkt na początku gestu.
+  final Offset point;
+
+  /// Ściany strefy na początku gestu.
+  final List<FloorWall> walls;
+  final Offset downPx;
+
+  /// Ściana albo element pod punktem: samo kliknięcie go zaznacza.
+  final String? hitKey;
+  final bool touch;
+  bool moved = false;
 }
 
 class _DrawGesture extends _Gesture {
   _DrawGesture(super.pointer, this.startCm);
 
   final Offset startCm;
+}
+
+/// Pokój: prostokąt z czterech połączonych ścian, od narożnika do narożnika.
+class _RoomGesture extends _Gesture {
+  _RoomGesture(super.pointer, this.startCm);
+
+  final Offset startCm;
+}
+
+/// Przesuwanie podkładu strefy (tryb „Przesuń podkład”).
+class _PlanMoveGesture extends _Gesture {
+  _PlanMoveGesture(super.pointer, this.startCm, this.planStart);
+
+  final Offset startCm;
+  final Offset planStart;
 }
 
 /// Dwa palce: przybliżanie i przesuwanie widoku.
@@ -146,15 +198,14 @@ class _PinchGesture extends _Gesture {
 }
 
 /// Uchwyt na ekranie: zmiana wymiarów ([resize]: strona −1, 0 albo 1 na osiach kształtu), obrót,
-/// krzesło zaznaczonego stolika ([chair]) albo krawędź strefy ([zoneWidth], [zoneHeight]).
+/// krzesło zaznaczonego stolika ([chair]) albo punkt zaznaczonej ściany ([joint], w cm).
 class _Handle {
   const _Handle(
     this.px, {
     this.resize,
     this.rotate = false,
     this.chair,
-    this.zoneWidth = false,
-    this.zoneHeight = false,
+    this.joint,
     this.from,
   });
 
@@ -162,13 +213,31 @@ class _Handle {
   final Offset? resize;
   final bool rotate;
   final int? chair;
-  final bool zoneWidth;
-  final bool zoneHeight;
+  final Offset? joint;
 
   /// Początek kreski prowadzącej do uchwytu obrotu (środek górnej krawędzi).
   final Offset? from;
+}
 
-  bool get isZone => zoneWidth || zoneHeight;
+/// Punkt ściany pod kursorem po przyciąganiu: punkt połączenia ([joint]), punkt na innej ścianie
+/// ([splitKey]: ta ściana podzieli się w tym miejscu) albo kratka i kąt, z liniami wyrównania.
+class _WallSnap {
+  const _WallSnap(this.point, {this.joint = false, this.splitKey, this.guideX, this.guideY});
+
+  final Offset point;
+  final bool joint;
+  final String? splitKey;
+  final double? guideX;
+  final double? guideY;
+}
+
+/// Najbliższa wartość z [values] w odległości [tolerance] od [v].
+double? _nearest(Iterable<double> values, double v, double tolerance) {
+  double? best;
+  for (final x in values) {
+    if ((x - v).abs() <= tolerance && (best == null || (x - v).abs() < (best - v).abs())) best = x;
+  }
+  return best;
 }
 
 extension _PlanInput on _FloorScreenState {
@@ -194,13 +263,32 @@ extension _PlanInput on _FloorScreenState {
         ]
       : f.elements;
 
-  String _keyOf(Object item) => item is DiningTable ? FloorCanvas.keyOf(item) : (item as FloorElement).key;
+  List<FloorWall> _zoneWalls(_PlanFrame f) => f.editing
+      ? [
+          for (final w in _walls)
+            if (w.zone == f.zone.name) w,
+        ]
+      : f.walls;
+
+  String _keyOf(Object item) => switch (item) {
+    final DiningTable t => FloorCanvas.keyOf(t),
+    final FloorElement e => e.key,
+    final FloorWall w => w.key,
+    _ => throw ArgumentError.value(item, 'item', 'Stolik, element albo ściana'),
+  };
 
   /// Czy obiekt stoi w strefie planu. Stolik przeniesiony w panelu do innej strefy zostaje zaznaczony,
   /// ale na tym planie nie ma już uchwytów i nie jedzie z resztą zaznaczenia.
   bool _inZone(Object item, _PlanFrame f) =>
-      (item is DiningTable ? item.zone : (item as FloorElement).zone) == f.zone.name;
+      switch (item) {
+        final DiningTable t => t.zone,
+        final FloorElement e => e.zone,
+        final FloorWall w => w.zone,
+        _ => null,
+      } ==
+      f.zone.name;
 
+  /// Stolik albo element stały o kluczu (ściany ma [_wallByKey]).
   Object? _itemByKey(String key) {
     for (final t in _tables) {
       if (FloorCanvas.keyOf(t) == key) return t;
@@ -211,12 +299,35 @@ extension _PlanInput on _FloorScreenState {
     return null;
   }
 
+  FloorWall? _wallByKey(String key) {
+    for (final w in _walls) {
+      if (w.key == key) return w;
+    }
+    return null;
+  }
+
   /// Punkt na kratce co 10 cm (z Alt co 1 cm).
   Offset _snap(Offset cm) =>
       _alt ? Offset(cm.dx.roundToDouble(), cm.dy.roundToDouble()) : snapPoint(cm, 10);
 
-  /// Stolik albo element pod punktem planu, od wierzchu. Najpierw blaty, potem krzesła (krzesło należy
-  /// do swojego stolika, więc za nie też się go łapie), na końcu elementy stałe. Na żywo tylko stoliki.
+  /// Ściana pod punktem planu (najbliższa), z zapasem 4 px wokół jej grubości.
+  FloorWall? _hitWall(_PlanFrame f, Offset cm) {
+    final tolerance = 4 / f.view.scale;
+    FloorWall? best;
+    var bestDistance = double.infinity;
+    for (final w in _zoneWalls(f)) {
+      final d = projectOnSegment(w.a, w.b, cm).distance;
+      if (d <= w.thicknessCm / 2 + tolerance && d < bestDistance) {
+        best = w;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
+  /// Stolik, ściana albo element pod punktem planu, od wierzchu. Najpierw blaty, potem krzesła (krzesło należy
+  /// do swojego stolika, więc za nie też się go łapie), potem ściany, na końcu elementy stałe.
+  /// Na żywo tylko stoliki.
   Object? _hitItem(_PlanFrame f, Offset cm) {
     final tolerance = 4 / f.view.scale;
     final tables = _zoneTables(f).reversed.toList();
@@ -230,25 +341,46 @@ extension _PlanInput on _FloorScreenState {
       }
     }
     if (!f.editing) return null;
+    if (_hitWall(f, cm) case final wall?) return wall;
     for (final e in _zoneElements(f).reversed) {
       if (PlanBox.of(e).contains(cm, tolerance: tolerance)) return e;
     }
     return null;
   }
 
-  /// Uchwyty na ekranie: wymiary, obrót i krzesła zaznaczonego obiektu oraz krawędzie strefy.
+  /// Punkt połączenia ścian pod kursorem (do 9 px). Końce zaznaczonej ściany wygrywają z sąsiednimi.
+  Offset? _hitJoint(_PlanFrame f, Offset px) {
+    final selected = _selectedKey == null ? null : _wallByKey(_selectedKey!);
+    Offset? best;
+    var bestDistance = 9.0;
+    for (final p in wallJoints(_zoneWalls(f)).keys) {
+      final bonus = selected != null && (p == selected.a || p == selected.b) ? 3.0 : 0.0;
+      final d = (f.view.toScreen(p) - px).distance - bonus;
+      if (d <= bestDistance) {
+        best = p;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
+  /// Uchwyty na ekranie: wymiary, obrót i krzesła zaznaczonego obiektu albo punkty zaznaczonej ściany.
   List<_Handle> _handles(_PlanFrame f) {
-    if (!f.editing || _tool != _Tool.select) return const [];
+    if (!f.editing || _tool != _Tool.select || _calibrating || _movingPlan) return const [];
     final view = f.view;
-    final list = <_Handle>[];
     final key = _selectedKey;
-    final item = key == null ? null : _itemByKey(key);
+    if (key == null) return const [];
+    if (_wallByKey(key) case final wall? when wall.zone == f.zone.name) {
+      return [for (final p in [wall.a, wall.b]) _Handle(view.toScreen(p), joint: p)];
+    }
+    final list = <_Handle>[];
+    final item = _itemByKey(key);
     if (item != null && _inZone(item, f) && !(item is DiningTable && item.isSeat)) {
       final box = PlanBox.of(item);
       final hw = box.size.width / 2;
       final hh = box.size.height / 2;
       Offset at(double x, double y) => view.toScreen(box.toPlan(Offset(x, y)));
-      // Uchwyty krótkiego boku zlewałyby się w jeden: ściana ma tylko uchwyty na końcach.
+      // Uchwyty krótkiego boku zlewałyby się w jeden: wąski element ma tylko uchwyty na końcach.
       final wide = box.size.width * view.scale >= 24;
       final tall = box.size.height * view.scale >= 24;
       if (wide && tall) {
@@ -281,21 +413,13 @@ extension _PlanInput on _FloorScreenState {
         }
       }
     }
-    final zone = _zoneNow(f);
-    final w = zone.widthCm.toDouble();
-    final h = zone.heightCm.toDouble();
-    list
-      ..add(_Handle(view.toScreen(Offset(w, h / 2)), zoneWidth: true))
-      ..add(_Handle(view.toScreen(Offset(w / 2, h)), zoneHeight: true))
-      ..add(_Handle(view.toScreen(Offset(w, h)), zoneWidth: true, zoneHeight: true));
     return list;
   }
 
-  /// Uchwyt zaznaczonego obiektu pod kursorem: najpierw wymiary i obrót, potem krzesła.
+  /// Uchwyt zaznaczonego obiektu pod kursorem: najpierw wymiary, obrót i punkty ściany, potem krzesła.
   _Handle? _hitObjectHandle(_PlanFrame f, Offset px) {
     _Handle? chair;
     for (final h in _handles(f)) {
-      if (h.isZone) continue;
       final d = (h.px - px).distance;
       if (h.chair == null && d <= 10) return h;
       if (h.chair != null && chair == null && d <= chairDiameterCm / 2 * f.view.scale + 3) chair = h;
@@ -303,19 +427,9 @@ extension _PlanInput on _FloorScreenState {
     return chair;
   }
 
-  _Handle? _hitZoneHandle(_PlanFrame f, Offset px) {
-    for (final h in _handles(f)) {
-      if (h.isZone && (h.px - px).distance <= 10) return h;
-    }
-    return null;
-  }
-
   MouseCursor _handleCursor(_Handle h) {
-    if (h.chair != null) return SystemMouseCursors.move;
+    if (h.chair != null || h.joint != null) return SystemMouseCursors.move;
     if (h.rotate) return SystemMouseCursors.grab;
-    if (h.zoneWidth && h.zoneHeight) return SystemMouseCursors.resizeUpLeftDownRight;
-    if (h.zoneWidth) return SystemMouseCursors.resizeLeftRight;
-    if (h.zoneHeight) return SystemMouseCursors.resizeUpDown;
     final key = _selectedKey;
     final item = key == null ? null : _itemByKey(key);
     if (item == null) return SystemMouseCursors.move;
@@ -332,6 +446,11 @@ extension _PlanInput on _FloorScreenState {
     final f = _frame;
     if (f == null) return;
     _canvasFocus.requestFocus();
+    // Pole w panelu po prawej (np. długość ściany) traci fokus przy kliknięciu obok już po tym zdarzeniu i oddaje
+    // go całemu ekranowi, więc plan prosi o fokus jeszcze raz po nim: inaczej skróty (P, W, Esc) przestają działać.
+    scheduleMicrotask(() {
+      if (mounted) _canvasFocus.requestFocus();
+    });
     final touch = e.kind == PointerDeviceKind.touch;
     if (touch) {
       _touches[e.pointer] = e.localPosition;
@@ -346,9 +465,11 @@ extension _PlanInput on _FloorScreenState {
     _pointerPx = px;
 
     if (e.buttons & kSecondaryMouseButton != 0) {
-      // Prawy przycisk kończy rysowanie ściany, a przy zaznaczaniu otwiera menu obiektu albo planu.
+      // Prawy przycisk kończy rysowanie ściany i ustawianie skali, a przy zaznaczaniu otwiera menu.
       if (_wallStart != null) {
         _finishWall();
+      } else if (_calibrating || _movingPlan) {
+        _stopPlanModes();
       } else if (f.editing && _tool == _Tool.select && _gesture == null) {
         _contextMenu(f, e.position, cm);
       }
@@ -371,10 +492,24 @@ extension _PlanInput on _FloorScreenState {
       );
       return;
     }
+    if (_calibrating) {
+      _calibrateClick(f, cm);
+      return;
+    }
+    if (_movingPlan) {
+      if (_zoneNow(f).plan case final plan?) {
+        _gesture = _PlanMoveGesture(e.pointer, cm, Offset(plan.xCm, plan.yCm));
+        _set(() => _cursor = SystemMouseCursors.grabbing);
+      }
+      return;
+    }
 
     switch (_tool) {
       case _Tool.wall:
         _wallClick(f, px, cm);
+        return;
+      case _Tool.room:
+        _gesture = _RoomGesture(e.pointer, _wallPoint(f, cm, segments: false).point);
         return;
       case _Tool.element:
         _gesture = _DrawGesture(e.pointer, _snap(cm));
@@ -387,8 +522,14 @@ extension _PlanInput on _FloorScreenState {
         break;
     }
 
+    final additive = _shift || _ctrl;
     final handle = _hitObjectHandle(f, px);
-    final selected = _selectedKey == null ? null : _itemByKey(_selectedKey!);
+    if (handle?.joint case final p?) {
+      _startJoint(f, e.pointer, p, px, _selectedKey, touch);
+      return;
+    }
+    final selectedKey = _selectedKey;
+    final selected = selectedKey == null ? null : _itemByKey(selectedKey);
     if (handle != null && selected != null) {
       _gesture = switch (handle) {
         _Handle(chair: final chair?) => _ChairGesture(e.pointer, _keyOf(selected), chair),
@@ -398,22 +539,27 @@ extension _PlanInput on _FloorScreenState {
       return;
     }
     final hit = _hitItem(f, cm);
-    if (hit == null) {
-      final zoneHandle = _hitZoneHandle(f, px);
-      if (zoneHandle != null) {
-        _gesture = _ZoneGesture(
-          e.pointer,
-          f.zone.name,
-          width: zoneHandle.zoneWidth,
-          height: zoneHandle.zoneHeight,
-        );
+    final key = hit == null ? null : _keyOf(hit);
+    // Punkt ściany łapie się przed samą ścianą i elementem, ale nie przed stolikiem.
+    if (hit is! DiningTable && !additive) {
+      if (_hitJoint(f, px) case final p?) {
+        _startJoint(f, e.pointer, p, px, key, touch);
         return;
       }
     }
-    final key = hit == null ? null : _keyOf(hit);
-    final additive = _shift || _ctrl;
     if (key != null && !additive && !_selection.contains(key)) _set(() => _select(key));
     _gesture = _Press(e.pointer, downPx: px, downCm: cm, hitKey: key, additive: additive, touch: touch);
+  }
+
+  void _startJoint(_PlanFrame f, int pointer, Offset point, Offset px, String? hitKey, bool touch) {
+    _gesture = _JointGesture(
+      pointer,
+      point: point,
+      walls: _zoneWalls(f),
+      downPx: px,
+      hitKey: hitKey,
+      touch: touch,
+    );
   }
 
   void _onPointerMove(PointerMoveEvent e) {
@@ -431,7 +577,7 @@ extension _PlanInput on _FloorScreenState {
     final px = e.localPosition;
     final cm = f.view.toCm(px);
     _pointerPx = px;
-    if (g is _ResizeGesture || g is _RotateGesture || g is _ChairGesture || g is _ZoneGesture) {
+    if (g is _ResizeGesture || g is _RotateGesture || g is _ChairGesture || g is _PlanMoveGesture) {
       if (!g.remembered) _remember();
       g.remembered = true;
     }
@@ -445,18 +591,8 @@ extension _PlanInput on _FloorScreenState {
           _panTo(pan, px);
         } else if (g.hitKey case final key?) {
           if (g.additive) _selection.add(key);
-          final items = _selectedItems().where((item) => _inZone(item, f)).toList();
-          if (items.isEmpty) return;
-          _remember();
-          final starts = {for (final item in items) _keyOf(item): PlanBox.of(item).center};
-          final bounds = items.map((i) => PlanBox.of(i).bounds).reduce((a, b) => a.expandToInclude(b));
-          final move = _MoveGesture(
-            g.pointer,
-            startCm: g.downCm,
-            starts: starts,
-            bounds: bounds,
-            anchor: starts[key] ?? bounds.center,
-          );
+          final move = _startMove(f, g, key);
+          if (move == null) return;
           _gesture = move;
           _moveTo(f, move, cm);
         } else {
@@ -476,13 +612,69 @@ extension _PlanInput on _FloorScreenState {
         _chairTo(g, cm);
       case _BandGesture():
         _bandTo(f, g, cm);
-      case _ZoneGesture():
-        _zoneTo(g, cm);
+      case _JointGesture():
+        if (!g.moved && (px - g.downPx).distance < (g.touch ? 8 : 4)) return;
+        if (!g.remembered) _remember();
+        g
+          ..remembered = true
+          ..moved = true;
+        _jointTo(f, g, cm);
       case _DrawGesture():
         _drawTo(g, cm);
+      case _RoomGesture():
+        _roomTo(f, g, cm);
+      case _PlanMoveGesture():
+        _planMoveTo(f, g, cm);
       case _PinchGesture():
         break;
     }
+  }
+
+  /// Początek przesuwania zaznaczenia: stoliki, elementy i ściany razem. Null: nic do przesunięcia.
+  _MoveGesture? _startMove(_PlanFrame f, _Press g, String key) {
+    final items = _selectedItems().where((item) => _inZone(item, f)).toList();
+    final walls = _zoneWalls(f);
+    final moving = [
+      for (final w in walls)
+        if (_selection.contains(w.key)) w,
+    ];
+    if (items.isEmpty && moving.isEmpty) return null;
+    _remember();
+    final starts = {
+      for (final item in items) _keyOf(item): PlanBox.of(item).center,
+      for (final w in moving) w.key: (w.a + w.b) / 2,
+    };
+    final bounds = [
+      for (final item in items) PlanBox.of(item).bounds,
+      for (final w in moving) wallBounds(w),
+    ].reduce((a, b) => a.expandToInclude(b));
+    final points = {for (final w in moving) ...[w.a, w.b]};
+    final others = [
+      for (final item in <Object>[..._zoneElements(f), ..._zoneTables(f)])
+        if (!starts.containsKey(_keyOf(item))) PlanBox.of(item).bounds,
+      for (final w in walls)
+        if (!starts.containsKey(w.key) && !points.contains(w.a) && !points.contains(w.b)) wallBounds(w),
+    ];
+    Offset? axis;
+    if (items.isEmpty && moving.length == 1 && moving.first.length > 0) {
+      final w = moving.first;
+      final connected = walls.any((o) => o.key != w.key && (points.contains(o.a) || points.contains(o.b)));
+      if (connected) {
+        final dir = (w.b - w.a) / w.length;
+        axis = Offset(-dir.dy, dir.dx);
+      }
+    }
+    return _MoveGesture(
+      g.pointer,
+      startCm: g.downCm,
+      starts: starts,
+      bounds: bounds,
+      anchor: starts[key] ?? bounds.center,
+      walls: walls,
+      wallKeys: {for (final w in moving) w.key},
+      others: others,
+      axis: axis,
+    );
   }
 
   void _onPointerUp(PointerUpEvent e) {
@@ -497,9 +689,17 @@ extension _PlanInput on _FloorScreenState {
     _gesture = null;
     switch (g) {
       case _Press():
-        _click(g);
+        _clickKey(g.hitKey, additive: g.additive);
+      case _JointGesture():
+        if (g.moved) {
+          _set(() => _tidyZoneWalls(f.zone.name));
+        } else {
+          _clickKey(g.hitKey, additive: false);
+        }
       case _DrawGesture():
         _finishDraw(f, g);
+      case _RoomGesture():
+        _finishRoom(f);
       default:
         break;
     }
@@ -513,23 +713,24 @@ extension _PlanInput on _FloorScreenState {
     if (g == null) return;
     if (g is _PinchGesture ? _touches.isNotEmpty : g.pointer != e.pointer) return;
     _gesture = null;
+    if (g is _JointGesture && g.moved && _frame != null) _set(() => _tidyZoneWalls(_frame!.zone.name));
     _clearFeedback();
   }
 
-  /// Po geście znikają ramka, linie prowadzące i wymiar przy kursorze.
+  /// Po geście znikają ramka, linie prowadzące, wymiar przy kursorze i podpisy długości ścian.
   void _clearFeedback() => _set(() {
     _band = null;
     _draft = null;
     _measure = null;
     _guides = (x: null, y: null);
+    _labelWalls = const {};
   });
 
-  void _click(_Press p) {
-    final key = p.hitKey;
+  void _clickKey(String? key, {required bool additive}) {
     _set(() {
       if (key == null) {
-        if (!p.additive) _selection.clear();
-      } else if (p.additive) {
+        if (!additive) _selection.clear();
+      } else if (additive) {
         if (!_selection.remove(key)) _selection.add(key);
       } else {
         _select(key);
@@ -542,20 +743,26 @@ extension _PlanInput on _FloorScreenState {
     if (f != null) _hover(f, e.localPosition);
   }
 
-  /// Kursor i podświetlenie obiektu pod myszą.
+  /// Kursor i podświetlenie obiektu albo punktu ściany pod myszą.
   void _hover(_PlanFrame f, Offset px) {
     final cm = f.view.toCm(px);
     String? key;
+    Offset? joint;
     MouseCursor cursor;
     if (_spaceDown || (f.editing && _tool == _Tool.pan)) {
       cursor = SystemMouseCursors.grab;
-    } else if (f.editing && _tool != _Tool.select) {
+    } else if (f.editing && _movingPlan) {
+      cursor = SystemMouseCursors.grab;
+    } else if (f.editing && (_calibrating || _tool != _Tool.select)) {
       cursor = SystemMouseCursors.precise;
     } else {
       final item = _hitItem(f, cm);
-      final handle = f.editing ? (_hitObjectHandle(f, px) ?? (item == null ? _hitZoneHandle(f, px) : null)) : null;
+      final handle = f.editing ? _hitObjectHandle(f, px) : null;
+      joint = f.editing && handle == null && item is! DiningTable ? _hitJoint(f, px) : null;
       if (handle != null) {
         cursor = _handleCursor(handle);
+      } else if (joint != null) {
+        cursor = SystemMouseCursors.move;
       } else {
         key = item == null ? null : _keyOf(item);
         // Puste miejsce: rączka, bo przeciąganie przesuwa widok (z Shift albo Ctrl ramka zaznaczania).
@@ -565,11 +772,12 @@ extension _PlanInput on _FloorScreenState {
       }
     }
     _pointerPx = px;
-    // Rysowana ściana idzie za kursorem, więc wtedy odświeżamy przy każdym ruchu.
-    final drawingWall = f.editing && _tool == _Tool.wall && _wallStart != null;
-    if (key != _hoverKey || cursor != _cursor || drawingWall) {
+    // Rysowana ściana, pokój i linia skali idą za kursorem, więc wtedy odświeżamy przy każdym ruchu.
+    final follow = f.editing && (_tool == _Tool.wall || _tool == _Tool.room || _calibrating);
+    if (key != _hoverKey || cursor != _cursor || joint != _hoverJoint || follow) {
       _set(() {
         _hoverKey = key;
+        _hoverJoint = joint;
         _cursor = cursor;
       });
     }
@@ -646,24 +854,18 @@ extension _PlanInput on _FloorScreenState {
     });
   }
 
-  /// Przesuwa zaznaczenie za kursorem: krawędzie i środki przyciągają się do innych obiektów
-  /// i strefy (linie prowadzące), a bez nich złapany obiekt staje na kratce co 10 cm. Alt wyłącza przyciąganie.
+  /// Przesuwa zaznaczenie za kursorem: krawędzie i środki przyciągają się do innych obiektów (linie
+  /// prowadzące), a bez nich złapany obiekt staje na kratce co 10 cm. Alt wyłącza przyciąganie.
+  /// Jedna połączona ściana idzie tylko w poprzek, co 5 cm.
   void _moveTo(_PlanFrame f, _MoveGesture m, Offset cm) {
-    final zone = _zoneNow(f);
     var d = cm - m.startCm;
     double? guideX;
     double? guideY;
-    if (!_alt) {
-      final others = [
-        for (final item in <Object>[..._zoneElements(f), ..._zoneTables(f)])
-          if (!m.starts.containsKey(_keyOf(item))) PlanBox.of(item).bounds,
-      ];
-      final s = snapToGuides(
-        m.bounds.shift(d),
-        others,
-        Size(zone.widthCm.toDouble(), zone.heightCm.toDouble()),
-        6 / f.view.scale,
-      );
+    if (m.axis case final axis?) {
+      final along = d.dx * axis.dx + d.dy * axis.dy;
+      d = axis * (_alt ? along.roundToDouble() : snapTo(along, 5));
+    } else if (!_alt) {
+      final s = snapToGuides(m.bounds.shift(d), m.others, 6 / f.view.scale);
       final a = m.anchor;
       d = Offset(
         s.dx == null ? snapTo(a.dx + d.dx, 10) - a.dx : d.dx + s.dx!,
@@ -672,20 +874,22 @@ extension _PlanInput on _FloorScreenState {
       guideX = s.guideX;
       guideY = s.guideY;
     }
-    int x(double v) => v.round().clamp(0, zone.widthCm);
-    int y(double v) => v.round().clamp(0, zone.heightCm);
     _set(() {
       _tables = [
         for (final t in _tables)
           if (m.starts[FloorCanvas.keyOf(t)] case final s?)
-            t.copyWith(xCm: x(s.dx + d.dx), yCm: y(s.dy + d.dy))
+            t.copyWith(xCm: planCm(s.dx + d.dx), yCm: planCm(s.dy + d.dy))
           else
             t,
       ];
       _elements = [
         for (final e in _elements)
-          if (m.starts[e.key] case final s?) e.copyWith(xCm: x(s.dx + d.dx), yCm: y(s.dy + d.dy)) else e,
+          if (m.starts[e.key] case final s?) e.copyWith(xCm: planCm(s.dx + d.dx), yCm: planCm(s.dy + d.dy)) else e,
       ];
+      if (m.wallKeys.isNotEmpty) {
+        _setZoneWalls(f.zone.name, moveWalls(m.walls, m.wallKeys, d));
+        if (m.axis != null) _measure = '${d.distance.round()} cm';
+      }
       _guides = (x: guideX, y: guideY);
       _dirty = true;
     });
@@ -693,15 +897,14 @@ extension _PlanInput on _FloorScreenState {
 
   /// Zmiana wymiarów uchwytem co 5 cm (z Alt co 1 cm); przeciwna krawędź zostaje w miejscu.
   void _resizeTo(_PlanFrame f, _ResizeGesture g, Offset cm) {
-    final zone = _zoneNow(f);
     final start = g.start;
     final isTable = start is DiningTable;
     final box = PlanBox.of(start);
     final r = resizeBox(box, g.handle, cm, min: isTable ? 30 : 5, max: isTable ? 1000 : 5000, step: _alt ? 1 : 5);
     final w = r.size.width.round();
     final h = r.size.height.round();
-    final x = r.center.dx.round().clamp(0, zone.widthCm);
-    final y = r.center.dy.round().clamp(0, zone.heightCm);
+    final x = planCm(r.center.dx);
+    final y = planCm(r.center.dy);
     _set(() {
       switch (start) {
         case DiningTable():
@@ -775,27 +978,52 @@ extension _PlanInput on _FloorScreenState {
         ..addAll([
           for (final item in <Object>[..._zoneElements(f), ..._zoneTables(f)])
             if (PlanBox.of(item).bounds.overlaps(rect)) _keyOf(item),
+          for (final w in _zoneWalls(f))
+            if (wallBounds(w).overlaps(rect)) w.key,
         ]);
     });
   }
 
-  /// Wymiary strefy przeciąganiem prawej albo dolnej krawędzi, co 10 cm.
-  void _zoneTo(_ZoneGesture g, Offset cm) {
-    final step = _alt ? 1.0 : 10.0;
+  /// Punkt połączenia idzie za kursorem razem z końcami wszystkich ścian w nim. Przyciąga się do innego
+  /// punktu (do 10 px; ściany się wtedy łączą), do pionu i poziomu drugiego końca przyłączonych ścian
+  /// i innych punktów (do 6 px), a poza tym co 5 cm (z Alt co 1 cm).
+  void _jointTo(_PlanFrame f, _JointGesture g, Offset cm) {
+    final scale = f.view.scale;
+    final points = {for (final w in g.walls) ...[w.a, w.b]}..remove(g.point);
+    final far = [
+      for (final w in g.walls)
+        if (w.a == g.point && w.b != g.point) w.b else if (w.b == g.point && w.a != g.point) w.a,
+    ];
+    Offset? merge;
+    var best = 10 / scale;
+    for (final p in points) {
+      final d = (p - cm).distance;
+      if (d <= best) {
+        merge = p;
+        best = d;
+      }
+    }
+    var p = merge ?? (_alt ? Offset(cm.dx.roundToDouble(), cm.dy.roundToDouble()) : snapPoint(cm, 5));
+    double? guideX;
+    double? guideY;
+    if (merge == null && !_alt) {
+      final tolerance = 6 / scale;
+      guideX = _nearest(far.map((o) => o.dx), cm.dx, tolerance) ?? _nearest(points.map((o) => o.dx), cm.dx, tolerance);
+      guideY = _nearest(far.map((o) => o.dy), cm.dy, tolerance) ?? _nearest(points.map((o) => o.dy), cm.dy, tolerance);
+      p = Offset(guideX ?? p.dx, guideY ?? p.dy);
+    }
+    p = planPoint(p);
     _set(() {
-      _zones = [
-        for (final z in _zones)
-          if (z.name == g.zoneName)
-            z.copyWith(
-              widthCm: g.width ? snapTo(cm.dx, step).round().clamp(200, 10000) : null,
-              heightCm: g.height ? snapTo(cm.dy, step).round().clamp(200, 10000) : null,
-            )
-          else
-            z,
+      final moved = [
+        for (final w in g.walls)
+          w.copyWith(a: w.a == g.point ? p : null, b: w.b == g.point ? p : null),
       ];
-      final zone = _zones.firstWhere((z) => z.name == g.zoneName);
-      _measure =
-          '${metersLabel(zone.widthCm.toDouble()).replaceAll(' m', '')} × ${metersLabel(zone.heightCm.toDouble())}';
+      _setZoneWalls(f.zone.name, moved);
+      _labelWalls = {
+        for (final w in g.walls)
+          if (w.a == g.point || w.b == g.point) w.key,
+      };
+      _guides = (x: guideX, y: guideY);
       _dirty = true;
     });
   }
@@ -825,30 +1053,119 @@ extension _PlanInput on _FloorScreenState {
     _set(() => _tool = _Tool.select);
   }
 
-  /// Punkt ściany pod kursorem: koniec innej ściany (do 10 px), bez Shift kąt co 15° od poprzedniego
-  /// narożnika, a pierwszy narożnik na kratce co 10 cm. Zawsze w granicach strefy.
-  Offset _wallPoint(_PlanFrame f, Offset cm) {
-    final zone = _zoneNow(f);
-    Offset inside(Offset p) => Offset(
-      p.dx.clamp(0, zone.widthCm.toDouble()),
-      p.dy.clamp(0, zone.heightCm.toDouble()),
-    );
-    final tolerance = 10 / f.view.scale;
-    for (final e in _zoneElements(f)) {
-      if (!isWallLike(e)) continue;
-      for (final end in wallEnds(e)) {
-        if ((end - cm).distance <= tolerance) return end;
-      }
-    }
-    final start = _wallStart;
-    if (start != null && !_shift) return inside(snapAngle(start, cm));
-    return inside(_snap(cm));
+  void _roomTo(_PlanFrame f, _RoomGesture g, Offset cm) {
+    final s = _wallPoint(f, cm, segments: false);
+    final rect = Rect.fromPoints(g.startCm, s.point);
+    _set(() {
+      _draft = rect;
+      _measure = '${metersLabel(rect.width).replaceAll(' m', '')} × ${metersLabel(rect.height)}';
+      _guides = (x: s.guideX, y: s.guideY);
+    });
   }
 
-  /// Koniec rysowania ściany (Enter, Esc, dwuklik, prawy przycisk): powrót do zaznaczania,
+  /// Koniec rysowania pokoju: cztery połączone ściany wzdłuż prostokąta (zaznaczone, więc pokój można od razu
+  /// przesunąć). Narożnik na punkcie innej ściany łączy się z nią. Pokój mniejszy niż 30 cm się nie rysuje.
+  void _finishRoom(_PlanFrame f) {
+    final rect = _draft;
+    if (rect == null || rect.width < 30 || rect.height < 30) return;
+    _remember();
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final corners = [
+      for (final c in [rect.topLeft, rect.topRight, rect.bottomRight, rect.bottomLeft]) planPoint(c),
+    ];
+    final walls = [
+      for (var i = 0; i < 4; i++)
+        FloorWall(
+          id: null,
+          draftKey: 'pokoj-$stamp-$i',
+          zone: f.zone.name,
+          x1Cm: corners[i].dx.round(),
+          y1Cm: corners[i].dy.round(),
+          x2Cm: corners[(i + 1) % 4].dx.round(),
+          y2Cm: corners[(i + 1) % 4].dy.round(),
+        ),
+    ];
+    _set(() {
+      _walls = [..._walls, ...walls];
+      _tidyZoneWalls(f.zone.name);
+      _selection
+        ..clear()
+        ..addAll([
+          for (final w in walls)
+            if (_wallByKey(w.key) != null) w.key,
+        ]);
+      _tool = _Tool.select;
+      _dirty = true;
+    });
+  }
+
+  /// Punkt ściany albo narożnika pod kursorem: punkt połączenia ścian (do 10 px), punkt na innej ścianie
+  /// (do 8 px, gdy [segments]), a poza tym od [from] kąt co 15° i długość co 5 cm (Shift: dowolny kąt), bez
+  /// [from] kratka co 10 cm. Poziomo i pionowo przyciąga się też do linii innych punktów (do 6 px).
+  _WallSnap _wallPoint(_PlanFrame f, Offset cm, {Offset? from, bool segments = true}) {
+    final scale = f.view.scale;
+    final walls = _zoneWalls(f);
+    final joints = wallJoints(walls).keys.toList();
+
+    Offset? joint;
+    var best = 10 / scale;
+    for (final p in joints) {
+      final d = (p - cm).distance;
+      if (d <= best) {
+        joint = p;
+        best = d;
+      }
+    }
+    if (joint != null) return _WallSnap(joint, joint: true);
+
+    if (segments) {
+      FloorWall? hit;
+      Offset? onWall;
+      var bestWall = 8 / scale;
+      for (final w in walls) {
+        final proj = projectOnSegment(w.a, w.b, cm);
+        if (proj.distance <= bestWall && proj.t > 0 && proj.t < 1) {
+          hit = w;
+          onWall = proj.point;
+          bestWall = proj.distance;
+        }
+      }
+      if (hit != null && onWall != null) {
+        final p = planPoint(onWall);
+        if (p != hit.a && p != hit.b) return _WallSnap(p, splitKey: hit.key);
+      }
+    }
+
+    final tolerance = 6 / scale;
+    final targets = [...joints, ?from];
+    if (from != null && !_shift) {
+      var p = snapAngle(from, cm);
+      final v = p - from;
+      double? guideX;
+      double? guideY;
+      // Ściana pozioma kończy się na pionie innego punktu, pionowa na jego poziomie.
+      if (v.dy.abs() < 0.5 && v.dx.abs() > 0.5) {
+        guideX = _nearest([for (final t in targets) if ((t.dx - from.dx).abs() > 1) t.dx], p.dx, tolerance);
+        if (guideX != null) p = Offset(guideX, from.dy);
+      } else if (v.dx.abs() < 0.5 && v.dy.abs() > 0.5) {
+        guideY = _nearest([for (final t in targets) if ((t.dy - from.dy).abs() > 1) t.dy], p.dy, tolerance);
+        if (guideY != null) p = Offset(from.dx, guideY);
+      }
+      return _WallSnap(planPoint(p), guideX: guideX, guideY: guideY);
+    }
+    final guideX = _nearest(targets.map((t) => t.dx), cm.dx, tolerance);
+    final guideY = _nearest(targets.map((t) => t.dy), cm.dy, tolerance);
+    final grid = from != null ? Offset(cm.dx.roundToDouble(), cm.dy.roundToDouble()) : _snap(cm);
+    return _WallSnap(planPoint(Offset(guideX ?? grid.dx, guideY ?? grid.dy)), guideX: guideX, guideY: guideY);
+  }
+
+  /// Koniec rysowania ściany (Enter, Esc, dwuklik, prawy przycisk albo zamknięty pokój): powrót do zaznaczania,
   /// żeby kolejne kliknięcie nie zaczynało przypadkiem nowej ściany. Następną zaczyna W.
   void _finishWall() => _set(() {
     _wallStart = null;
+    _wallChainStart = null;
+    _wallStartSplit = null;
+    _wallTyped = '';
     if (_tool == _Tool.wall) _tool = _Tool.select;
   });
 
@@ -863,34 +1180,187 @@ extension _PlanInput on _FloorScreenState {
       _finishWall();
       return;
     }
-    final point = _wallPoint(f, cm);
     final start = _wallStart;
+    final s = _wallPoint(f, cm, from: start);
     if (start == null) {
-      _set(() => _wallStart = point);
+      _set(() {
+        _wallStart = s.point;
+        _wallChainStart = s.point;
+        _wallStartSplit = s.splitKey;
+        _wallTyped = '';
+      });
       return;
     }
-    if ((point - start).distance < 10) return;
+    _addWallTo(f, s.point, s.splitKey);
+  }
+
+  /// Ściana od bieżącego narożnika do [point]. Koniec na środku innej ściany dzieli ją w tym miejscu, więc
+  /// ściany są połączone. Powrót do pierwszego narożnika zamyka pokój i kończy rysowanie.
+  void _addWallTo(_PlanFrame f, Offset point, String? splitKey) {
+    final start = _wallStart;
+    if (start == null || (point - start).distance < 5) return;
     _remember();
-    final wall = wallElement(
-      draftKey: 'sciana-${now.microsecondsSinceEpoch}',
-      zone: f.zone.name,
-      a: start,
-      b: point,
+    final zone = f.zone.name;
+    final wall = FloorWall(
+      id: null,
+      draftKey: 'sciana-${DateTime.now().microsecondsSinceEpoch}',
+      zone: zone,
+      x1Cm: start.dx.round(),
+      y1Cm: start.dy.round(),
+      x2Cm: point.dx.round(),
+      y2Cm: point.dy.round(),
     );
+    final closed = point == _wallChainStart;
     _set(() {
-      _elements = [..._elements, wall];
+      if (_wallStartSplit != null) _splitWallAt(zone, start);
+      if (splitKey != null) _splitWallAt(zone, point);
+      _wallStartSplit = null;
+      _walls = [..._walls, wall];
+      _tidyZoneWalls(zone);
       _wallStart = point;
+      _wallTyped = '';
       _selection.clear();
+      _dirty = true;
+    });
+    if (closed) _finishWall();
+  }
+
+  /// Ściana z wpisanej długości (cyfry i Enter podczas rysowania), w kierunku kursora.
+  void _applyTypedLength(_PlanFrame f) {
+    final start = _wallStart;
+    final length = parseLengthCm(_wallTyped);
+    if (start == null || length == null || length < 5 || length > 2 * planLimitCm) {
+      _set(() => _wallTyped = '');
+      return;
+    }
+    var dir = const Offset(1, 0);
+    if (_pointerPx case final px?) {
+      final v = _wallPoint(f, f.view.toCm(px), from: start, segments: false).point - start;
+      if (v.distance > 0.5) dir = v / v.distance;
+    }
+    _addWallTo(f, planPoint(start + dir * length), null);
+  }
+
+  /// Dzieli ścianę strefy, na której leży [p] (nie na jej końcu): dwie ściany połączone w [p].
+  void _splitWallAt(String zone, Offset p) {
+    for (final w in _walls) {
+      if (w.zone != zone || w.a == p || w.b == p) continue;
+      final proj = projectOnSegment(w.a, w.b, p);
+      if (proj.distance > 1.5 || proj.t <= 0 || proj.t >= 1) continue;
+      final rest = FloorWall(
+        id: null,
+        draftKey: 'sciana-${DateTime.now().microsecondsSinceEpoch}-podzial',
+        zone: zone,
+        x1Cm: p.dx.round(),
+        y1Cm: p.dy.round(),
+        x2Cm: w.x2Cm,
+        y2Cm: w.y2Cm,
+        thicknessCm: w.thicknessCm,
+      );
+      _walls = [
+        for (final o in _walls)
+          if (o.key == w.key) o.copyWith(b: p) else o,
+        rest,
+      ];
+      return;
+    }
+  }
+
+  /// Ustawianie skali podkładu: dwa kliknięcia na odcinku o znanej długości (na przykład wzdłuż ściany na planie),
+  /// potem jego prawdziwa długość. Podkład rośnie albo maleje wokół pierwszego punktu.
+  Future<void> _calibrateClick(_PlanFrame f, Offset cm) async {
+    final start = _calibrateStart;
+    final p = _calibratePoint(cm);
+    if (start == null) {
+      _set(() => _calibrateStart = p);
+      return;
+    }
+    final measured = (p - start).distance;
+    if (measured < 1) return;
+    _set(() => _calibrateEnd = p);
+    final text = await _askText(
+      context,
+      title: 'Ustaw skalę planu',
+      label: 'Prawdziwa długość odcinka, np. 350 cm albo 3,5 m',
+      action: 'Ustaw skalę',
+    );
+    if (!mounted) return;
+    _set(() {
+      _calibrateStart = null;
+      _calibrateEnd = null;
+    });
+    if (text == null) return;
+    final length = parseLengthCm(text);
+    final zone = _zoneNow(f);
+    final plan = zone.plan;
+    if (length == null || length < 10 || plan == null) {
+      showMessage(context, 'Podaj długość odcinka, na przykład 350 cm albo 3,5 m.');
+      return;
+    }
+    final k = length / measured;
+    final scaled = plan.copyWith(
+      xCm: start.dx + (plan.xCm - start.dx) * k,
+      yCm: start.dy + (plan.yCm - start.dy) * k,
+      widthCm: plan.widthCm * k,
+      heightCm: plan.heightCm * k,
+    );
+    if (scaled.widthCm > 40000 || scaled.heightCm > 40000 || scaled.widthCm < 10 || scaled.heightCm < 10) {
+      showMessage(context, 'Ten odcinek dałby plan większy niż 400 m albo mniejszy niż 10 cm. Zmierz inny odcinek.');
+      return;
+    }
+    _updateZone(zone, zone.copyWith(plan: scaled));
+    _set(() => _calibrating = false);
+    showMessage(context, 'Skala ustawiona. Odcinek ma teraz ${metersLabel(length)}.');
+  }
+
+  /// Punkt odcinka skali: dowolny, z Shift poziomo albo pionowo od pierwszego punktu.
+  Offset _calibratePoint(Offset cm) {
+    final start = _calibrateStart;
+    if (start == null || !_shift) return cm;
+    final v = cm - start;
+    return v.dx.abs() >= v.dy.abs() ? Offset(cm.dx, start.dy) : Offset(start.dx, cm.dy);
+  }
+
+  void _planMoveTo(_PlanFrame f, _PlanMoveGesture g, Offset cm) {
+    final zone = _zoneNow(f);
+    final plan = zone.plan;
+    if (plan == null) return;
+    final p = g.planStart + (cm - g.startCm);
+    _set(() {
+      _zones = [
+        for (final z in _zones)
+          if (z.name == zone.name)
+            z.copyWith(
+              plan: plan.copyWith(
+                xCm: p.dx.roundToDouble().clamp(-20000, 20000),
+                yCm: p.dy.roundToDouble().clamp(-20000, 20000),
+              ),
+            )
+          else
+            z,
+      ];
+      _cursor = SystemMouseCursors.grabbing;
       _dirty = true;
     });
   }
 
+  /// Koniec ustawiania skali i przesuwania podkładu.
+  void _stopPlanModes() => _set(() {
+    _calibrating = false;
+    _calibrateStart = null;
+    _calibrateEnd = null;
+    _movingPlan = false;
+  });
+
   /// Menu pod prawym przyciskiem: na obiekcie (zaznacza go, jeśli nie był zaznaczony) duplikowanie, obrót
-  /// o 90°, kopiowanie i usuwanie, a na pustym miejscu wklejanie, zaznaczanie wszystkiego i dopasowanie widoku.
+  /// o 90°, podział ściany, kopiowanie i usuwanie, a na pustym miejscu wklejanie, zaznaczanie wszystkiego
+  /// i dopasowanie widoku.
   Future<void> _contextMenu(_PlanFrame f, Offset global, Offset cm) async {
     final hit = _hitItem(f, cm);
     if (hit != null && !_selection.contains(_keyOf(hit))) _set(() => _select(_keyOf(hit)));
     final onItems = hit != null && _selection.isNotEmpty;
+    final onlyWalls = _selectedItems().isEmpty;
+    final wall = hit is FloorWall && _selection.length == 1 ? hit : null;
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final at = overlay.globalToLocal(global);
     final text = Theme.of(context).textTheme;
@@ -926,7 +1396,8 @@ extension _PlanInput on _FloorScreenState {
       items: onItems
           ? [
               item(_MenuAction.duplicate, AppIcons.copy, 'Duplikuj', 'Ctrl+D'),
-              item(_MenuAction.rotate, AppIcons.refresh, 'Obróć o 90°', null),
+              if (!onlyWalls) item(_MenuAction.rotate, AppIcons.refresh, 'Obróć o 90°', null),
+              if (wall != null) item(_MenuAction.split, AppIcons.arrowsSplit, 'Podziel ścianę tutaj', null),
               item(_MenuAction.copy, AppIcons.clipboardText, 'Kopiuj', 'Ctrl+C'),
               const PopupMenuDivider(),
               item(
@@ -947,9 +1418,18 @@ extension _PlanInput on _FloorScreenState {
     final zone = _zoneNow(f);
     switch (choice) {
       case _MenuAction.duplicate:
-        _paste(_selectedItems(), zone);
+        _paste(_selectedObjects(), zone);
       case _MenuAction.rotate:
         _rotateSelection(90);
+      case _MenuAction.split:
+        if (wall != null) {
+          final p = planPoint(projectOnSegment(wall.a, wall.b, cm).point);
+          _remember();
+          _set(() {
+            _splitWallAt(zone.name, p);
+            _dirty = true;
+          });
+        }
       case _MenuAction.copy:
         _copy();
       case _MenuAction.delete:
@@ -968,20 +1448,36 @@ extension _PlanInput on _FloorScreenState {
     _set(() {
       _tool = tool;
       _wallStart = null;
+      _wallChainStart = null;
+      _wallStartSplit = null;
+      _wallTyped = '';
+      _calibrating = false;
+      _calibrateStart = null;
+      _movingPlan = false;
     });
     if (_pointerPx case final px?) _hover(f, px);
   }
 
-  /// Esc: przerywa rysowanie (ściana wraca też do zaznaczania), potem wraca do zaznaczania, a na końcu odznacza.
+  /// Esc: kasuje wpisaną długość, przerywa rysowanie (ściana wraca też do zaznaczania), ustawianie skali
+  /// i przesuwanie podkładu, potem wraca do zaznaczania, a na końcu odznacza.
   void _escape() {
     _set(() {
-      if (_gesture is _DrawGesture) {
+      if (_wallTyped.isNotEmpty) {
+        _wallTyped = '';
+      } else if (_gesture is _DrawGesture || _gesture is _RoomGesture) {
         _gesture = null;
         _draft = null;
         _measure = null;
       } else if (_wallStart != null) {
         _wallStart = null;
+        _wallChainStart = null;
+        _wallStartSplit = null;
         _tool = _Tool.select;
+      } else if (_calibrating || _movingPlan) {
+        _calibrating = false;
+        _calibrateStart = null;
+        _calibrateEnd = null;
+        _movingPlan = false;
       } else if (_tool != _Tool.select) {
         _tool = _Tool.select;
       } else {
@@ -1013,6 +1509,22 @@ extension _PlanInput on _FloorScreenState {
       return KeyEventResult.handled;
     }
     if (!f.editing) return KeyEventResult.ignored;
+    // Podczas rysowania ściany cyfry wpisują jej długość (350 to centymetry, 3,5 to metry), Enter ją stawia.
+    if (_wallStart != null) {
+      final ch = event.character;
+      if (ch != null && RegExp(r'^[0-9.,]$').hasMatch(ch)) {
+        if (_wallTyped.length < 8) _set(() => _wallTyped += ch);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.backspace && _wallTyped.isNotEmpty) {
+        _set(() => _wallTyped = _wallTyped.substring(0, _wallTyped.length - 1));
+        return KeyEventResult.handled;
+      }
+      if ((key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) && _wallTyped.isNotEmpty) {
+        _applyTypedLength(f);
+        return KeyEventResult.handled;
+      }
+    }
     final zone = _zoneNow(f);
     final step = _shift ? 50.0 : (_alt ? 1.0 : 10.0);
     final first = event is KeyDownEvent;
@@ -1035,6 +1547,8 @@ extension _PlanInput on _FloorScreenState {
         _setTool(f, _Tool.pan);
       case LogicalKeyboardKey.keyW:
         _setTool(f, _Tool.wall);
+      case LogicalKeyboardKey.keyP:
+        _setTool(f, _Tool.room);
       case LogicalKeyboardKey.keyR:
         _setTool(f, _Tool.element);
       case LogicalKeyboardKey.keyT:
@@ -1052,40 +1566,71 @@ extension _PlanInput on _FloorScreenState {
     final f = _frame;
     final box = _planKey.currentContext?.findRenderObject() as RenderBox?;
     if (f == null || box == null) return;
-    final zone = _zoneNow(f);
     final cm = _snap(f.view.toCm(box.globalToLocal(global)));
-    _addPreset(
-      preset,
-      zone,
-      at: Offset(cm.dx.clamp(0, zone.widthCm.toDouble()), cm.dy.clamp(0, zone.heightCm.toDouble())),
-    );
+    _addPreset(preset, _zoneNow(f), at: cm);
   }
 
   _PlanOverlay _overlay(FloorZone zone, PlanView view, bool editing) {
     final f = _frame;
     final pointer = _pointerPx;
     final wallStart = editing && _tool == _Tool.wall ? _wallStart : null;
-    final wallEnd = wallStart != null && pointer != null && f != null ? _wallPoint(f, view.toCm(pointer)) : null;
+    final drawing = editing && _gesture == null && !_calibrating && !_movingPlan;
+    // Podgląd przyciągania: rysowana ściana, a przed pierwszym kliknięciem ściany albo pokoju sam punkt.
+    _WallSnap? snap;
+    if (drawing && f != null && pointer != null && (_tool == _Tool.wall || _tool == _Tool.room)) {
+      snap = _wallPoint(f, view.toCm(pointer), from: wallStart, segments: _tool == _Tool.wall);
+    }
+    if (_gesture is _RoomGesture && f != null && pointer != null) {
+      snap = _wallPoint(f, view.toCm(pointer), segments: false);
+    }
+    final wallEnd = wallStart != null ? snap?.point : null;
     Rect? group;
     if (editing && _selection.length > 1) {
-      final items = _selectedItems();
-      if (items.isNotEmpty) {
-        group = items.map((i) => PlanBox.of(i).bounds).reduce((a, b) => a.expandToInclude(b));
-      }
+      final boxes = [
+        for (final item in _selectedItems()) PlanBox.of(item).bounds,
+        for (final w in _selectedWalls()) wallBounds(w),
+      ];
+      if (boxes.isNotEmpty) group = boxes.reduce((a, b) => a.expandToInclude(b));
     }
+    final zoneWalls = f == null ? const <FloorWall>[] : _zoneWalls(f);
+    final selectedWall = _selectedKey == null ? null : _wallByKey(_selectedKey!);
+    final labels = [
+      for (final w in zoneWalls)
+        if (_labelWalls.contains(w.key) || (selectedWall?.key == w.key && _gesture is! _MoveGesture)) w,
+    ];
+    String? measure = _measure;
+    if (wallStart != null && wallEnd != null) {
+      measure = _wallTyped.isNotEmpty
+          ? '${_wallTyped.replaceAll('.', ',')} ${_wallTyped.contains(RegExp('[.,]')) ? 'm' : 'cm'} · Enter'
+          : metersLabel((wallEnd - wallStart).distance);
+    }
+    final calibrateFrom = editing && _calibrating ? _calibrateStart : null;
+    final calibrateTo = calibrateFrom == null
+        ? null
+        : (_calibrateEnd ?? (pointer == null ? null : _calibratePoint(view.toCm(pointer))));
+    if (calibrateFrom != null && calibrateTo != null) {
+      measure = '${metersLabel((calibrateTo - calibrateFrom).distance)} na planie';
+    }
+    final guides = snap != null && _gesture is! _JointGesture ? (x: snap.guideX, y: snap.guideY) : _guides;
     return _PlanOverlay(
       view: view,
-      zone: Size(zone.widthCm.toDouble(), zone.heightCm.toDouble()),
       handles: f == null ? const [] : _handles(f),
       group: group,
       band: _band,
-      guides: _guides,
+      guides: guides,
       draft: _draft,
       wallStart: wallStart,
       wallEnd: wallEnd,
-      measure: wallEnd != null ? metersLabel((wallEnd - wallStart!).distance) : _measure,
+      wallThickness: wallThicknessCm.toDouble(),
+      joints: editing && (_tool == _Tool.wall || _tool == _Tool.room) ? wallJoints(zoneWalls).keys.toList() : const [],
+      snapJoint: snap != null && snap.joint ? snap.point : null,
+      snapWall: snap?.splitKey != null ? snap!.point : null,
+      hoverJoint: editing && _tool == _Tool.select && _gesture == null ? _hoverJoint : null,
+      labels: labels,
+      calibrateFrom: calibrateFrom,
+      calibrateTo: calibrateTo,
+      measure: measure,
       pointer: pointer,
-      zoneLabels: editing,
       accent: AppColors.accent,
       surface: AppColors.surface,
       muted: AppColors.textMuted,
@@ -1098,12 +1643,11 @@ extension _PlanInput on _FloorScreenState {
   }
 }
 
-/// Wszystko, co edytor rysuje nad planem: uchwyty, ramka zaznaczania, linie prowadzące,
-/// rysowana ściana albo prostokąt i wymiar przy kursorze.
+/// Wszystko, co edytor rysuje nad planem: uchwyty, punkty ścian, ramka zaznaczania, linie prowadzące,
+/// rysowana ściana albo prostokąt, długości ścian, odcinek skali i wymiar przy kursorze.
 class _PlanOverlay extends CustomPainter {
   _PlanOverlay({
     required this.view,
-    required this.zone,
     required this.handles,
     required this.group,
     required this.band,
@@ -1111,9 +1655,16 @@ class _PlanOverlay extends CustomPainter {
     required this.draft,
     required this.wallStart,
     required this.wallEnd,
+    required this.wallThickness,
+    required this.joints,
+    required this.snapJoint,
+    required this.snapWall,
+    required this.hoverJoint,
+    required this.labels,
+    required this.calibrateFrom,
+    required this.calibrateTo,
     required this.measure,
     required this.pointer,
-    required this.zoneLabels,
     required this.accent,
     required this.surface,
     required this.muted,
@@ -1122,7 +1673,6 @@ class _PlanOverlay extends CustomPainter {
   });
 
   final PlanView view;
-  final Size zone;
   final List<_Handle> handles;
   final Rect? group;
   final Rect? band;
@@ -1130,11 +1680,24 @@ class _PlanOverlay extends CustomPainter {
   final Rect? draft;
   final Offset? wallStart;
   final Offset? wallEnd;
+  final double wallThickness;
+
+  /// Punkty połączeń ścian strefy (cm), widoczne przy rysowaniu ścian i pokoi.
+  final List<Offset> joints;
+
+  /// Kursor przyciągnięty do punktu połączenia albo do środka innej ściany (cm).
+  final Offset? snapJoint;
+  final Offset? snapWall;
+
+  /// Punkt ściany pod kursorem przy zaznaczaniu (można go przeciągnąć).
+  final Offset? hoverJoint;
+
+  /// Ściany z podpisem długości: zaznaczona i te przy przeciąganym punkcie.
+  final List<FloorWall> labels;
+  final Offset? calibrateFrom;
+  final Offset? calibrateTo;
   final String? measure;
   final Offset? pointer;
-
-  /// Wymiary strefy przy jej górnej i lewej krawędzi (w edycji).
-  final bool zoneLabels;
   final Color accent;
   final Color surface;
   final Color muted;
@@ -1142,6 +1705,24 @@ class _PlanOverlay extends CustomPainter {
   final TextStyle label;
 
   Rect _screen(Rect cm) => Rect.fromPoints(view.toScreen(cm.topLeft), view.toScreen(cm.bottomRight));
+
+  /// Podpis w zaokrąglonej ramce na środku [center].
+  void _tag(Canvas canvas, String text, Offset center, {Color? border}) {
+    final tp = TextPainter(text: TextSpan(text: text, style: label), textDirection: TextDirection.ltr)..layout();
+    final box = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: center, width: tp.width + 12, height: tp.height + 6),
+      const Radius.circular(7),
+    );
+    canvas
+      ..drawRRect(box, Paint()..color = surface)
+      ..drawRRect(
+        box,
+        Paint()
+          ..color = border ?? ring
+          ..style = PaintingStyle.stroke,
+      );
+    tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1154,28 +1735,13 @@ class _PlanOverlay extends CustomPainter {
       ..strokeWidth = 1.5;
     final fill = Paint()..color = surface;
 
-    if (zoneLabels) {
-      final style = label.copyWith(color: muted, fontWeight: FontWeight.w500);
-      final top = TextPainter(text: TextSpan(text: metersLabel(zone.width), style: style), textDirection: TextDirection.ltr)
-        ..layout();
-      final topAt = view.toScreen(Offset(zone.width / 2, 0));
-      top.paint(canvas, topAt - Offset(top.width / 2, top.height + 8));
-      final side = TextPainter(text: TextSpan(text: metersLabel(zone.height), style: style), textDirection: TextDirection.ltr)
-        ..layout();
-      final sideAt = view.toScreen(Offset(0, zone.height / 2));
-      canvas
-        ..save()
-        ..translate(sideAt.dx - side.height - 8, sideAt.dy)
-        ..rotate(-math.pi / 2);
-      side.paint(canvas, Offset(-side.width / 2, 0));
-      canvas.restore();
-    }
-
     if (guides.x case final x?) {
-      canvas.drawLine(view.toScreen(Offset(x, 0)) - const Offset(0, 24), view.toScreen(Offset(x, zone.height)) + const Offset(0, 24), line);
+      final sx = view.toScreen(Offset(x, 0)).dx;
+      canvas.drawLine(Offset(sx, 0), Offset(sx, size.height), line);
     }
     if (guides.y case final y?) {
-      canvas.drawLine(view.toScreen(Offset(0, y)) - const Offset(24, 0), view.toScreen(Offset(zone.width, y)) + const Offset(24, 0), line);
+      final sy = view.toScreen(Offset(0, y)).dy;
+      canvas.drawLine(Offset(0, sy), Offset(size.width, sy), line);
     }
 
     if (band case final b?) {
@@ -1208,6 +1774,20 @@ class _PlanOverlay extends CustomPainter {
         ..drawRect(r, stroke);
     }
 
+    for (final j in joints) {
+      final p = view.toScreen(j);
+      canvas
+        ..drawCircle(p, 3.5, fill)
+        ..drawCircle(
+          p,
+          3.5,
+          Paint()
+            ..color = muted
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
+    }
+
     if (wallStart case final start?) {
       final a = view.toScreen(start);
       if (wallEnd case final end?) {
@@ -1216,31 +1796,61 @@ class _PlanOverlay extends CustomPainter {
           view.toScreen(end),
           Paint()
             ..color = accent.withValues(alpha: 0.55)
-            ..strokeWidth = math.max(3, wallThicknessCm * view.scale)
-            ..strokeCap = StrokeCap.square,
+            ..strokeWidth = math.max(3, wallThickness * view.scale)
+            ..strokeCap = StrokeCap.butt,
         );
       }
       canvas.drawCircle(a, 4, Paint()..color = accent);
     }
 
+    if (snapJoint case final j?) {
+      canvas.drawCircle(view.toScreen(j), 7, stroke);
+    } else if (snapWall case final w?) {
+      final p = view.toScreen(w);
+      canvas.drawRect(Rect.fromCenter(center: p, width: 9, height: 9), stroke);
+    }
+
+    if (hoverJoint case final j?) {
+      final p = view.toScreen(j);
+      canvas
+        ..drawCircle(p, 6, fill)
+        ..drawCircle(p, 6, stroke);
+    }
+
+    if ((calibrateFrom, calibrateTo) case (final from?, final to?)) {
+      final a = view.toScreen(from);
+      final b = view.toScreen(to);
+      canvas
+        ..drawLine(
+          a,
+          b,
+          Paint()
+            ..color = accent
+            ..strokeWidth = 2,
+        )
+        ..drawCircle(a, 5, Paint()..color = accent)
+        ..drawCircle(b, 5, Paint()..color = accent);
+    } else if (calibrateFrom case final from?) {
+      canvas.drawCircle(view.toScreen(from), 5, Paint()..color = accent);
+    }
+
+    for (final w in labels) {
+      if (w.length < 1) continue;
+      final mid = view.toScreen((w.a + w.b) / 2);
+      final dir = (w.b - w.a) / w.length;
+      // Podpis obok ściany, po jej lewej stronie na ekranie albo nad poziomą.
+      var normal = Offset(-dir.dy, dir.dx);
+      if (normal.dy > 0 || (normal.dy == 0 && normal.dx > 0)) normal = -normal;
+      final offset = w.thicknessCm / 2 * view.scale + 14;
+      _tag(canvas, metersLabel(w.length), mid + normal * offset);
+    }
+
     for (final h in handles) {
       if (h.chair != null) continue; // Krzesła obrysowuje FloorCanvas.
-      if (h.isZone) {
-        final r = Rect.fromCenter(
-          center: h.px,
-          width: h.zoneWidth && !h.zoneHeight ? 6 : (h.zoneHeight && !h.zoneWidth ? 22 : 10),
-          height: h.zoneHeight && !h.zoneWidth ? 6 : (h.zoneWidth && !h.zoneHeight ? 22 : 10),
-        );
-        final rr = RRect.fromRectAndRadius(r, const Radius.circular(3));
+      if (h.joint != null) {
         canvas
-          ..drawRRect(rr, fill)
-          ..drawRRect(
-            rr,
-            Paint()
-              ..color = muted
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1,
-          );
+          ..drawCircle(h.px, 6, fill)
+          ..drawCircle(h.px, 6, stroke);
         continue;
       }
       if (h.rotate) {

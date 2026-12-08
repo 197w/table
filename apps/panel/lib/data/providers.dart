@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -369,6 +370,15 @@ final elementsProvider = FutureProvider.autoDispose
     .family<List<FloorElement>, String>(
       (ref, id) => (ref..cacheFor()).watch(repositoryProvider).elements(id),
     );
+
+final wallsProvider = FutureProvider.autoDispose.family<List<FloorWall>, String>(
+  (ref, id) => (ref..cacheFor()).watch(repositoryProvider).walls(id),
+);
+
+/// Plik podkładu strefy (prywatny koszyk floor-plans), po ścieżce. Nowy plik ma nową ścieżkę.
+final floorPlanBytesProvider = FutureProvider.autoDispose.family<Uint8List, String>(
+  (ref, path) => (ref..cacheFor()).watch(repositoryProvider).floorPlanBytes(path),
+);
 
 final staffProvider = FutureProvider.autoDispose
     .family<List<StaffMember>, String>(

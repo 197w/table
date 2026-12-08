@@ -228,6 +228,13 @@ class PanelRepository {
     });
   }
 
+  Future<List<FloorWall>> walls(String restaurantId) {
+    return _guard(() async {
+      final rows = await _db.from('floor_walls').select().eq('restaurant_id', restaurantId).order('created_at');
+      return rows.map(FloorWall.fromJson).toList();
+    });
+  }
+
   /// Zapisuje cały układ sali: najpierw usuwa, potem zmienia i dodaje.
   Future<void> saveFloor({
     required String restaurantId,
@@ -237,6 +244,8 @@ class PanelRepository {
     required List<String> deletedTableIds,
     required List<FloorElement> elements,
     required List<String> deletedElementIds,
+    List<FloorWall> walls = const [],
+    List<String> deletedWallIds = const [],
   }) {
     return _guard(() async {
       if (deletedTableIds.isNotEmpty) {
@@ -244,6 +253,17 @@ class PanelRepository {
       }
       if (deletedElementIds.isNotEmpty) {
         await _db.from('floor_elements').delete().inFilter('id', deletedElementIds);
+      }
+      if (deletedWallIds.isNotEmpty) {
+        await _db.from('floor_walls').delete().inFilter('id', deletedWallIds);
+      }
+      final keptWalls = walls.where((w) => w.id != null).toList();
+      final newWalls = walls.where((w) => w.id == null).toList();
+      if (keptWalls.isNotEmpty) {
+        await _db.from('floor_walls').upsert([for (final w in keptWalls) w.toJson(restaurantId)]);
+      }
+      if (newWalls.isNotEmpty) {
+        await _db.from('floor_walls').insert([for (final w in newWalls) w.toJson(restaurantId)]);
       }
 
       final keptElements = elements.where((e) => e.id != null).toList();
@@ -267,6 +287,12 @@ class PanelRepository {
           'width_cm': z.widthCm,
           'height_cm': z.heightCm,
           'position': i,
+          'plan_path': z.plan?.path,
+          'plan_x_cm': z.plan?.xCm ?? 0,
+          'plan_y_cm': z.plan?.yCm ?? 0,
+          'plan_width_cm': z.plan?.widthCm,
+          'plan_height_cm': z.plan?.heightCm,
+          'plan_opacity': z.plan?.opacity ?? 0.5,
         };
         if (z.id == null) {
           await _db.from('floor_zones').insert(row);
@@ -2468,6 +2494,35 @@ class PanelRepository {
 
   Future<void> removeCover(String restaurantId) {
     return updateProfile(restaurantId, {'cover_url': null});
+  }
+
+  // -------------------------------------------------------------
+  // Podkład planu sali
+  // -------------------------------------------------------------
+
+  static const floorPlanBucket = 'floor-plans';
+
+  /// Wgrywa podkład strefy (obraz planu pomieszczenia, już zmniejszony) do prywatnego koszyka.
+  /// Zwraca ścieżkę pliku; strefa zapisuje ją dopiero razem z układem sali („Zapisz układ”).
+  Future<String> uploadFloorPlan({
+    required String restaurantId,
+    required Uint8List bytes,
+    required String extension,
+  }) {
+    return _guard(() async {
+      final path = '$restaurantId/plan-${DateTime.now().millisecondsSinceEpoch}.$extension';
+      await _db.storage.from(floorPlanBucket).uploadBinary(
+        path,
+        bytes,
+        fileOptions: FileOptions(contentType: extension == 'png' ? 'image/png' : 'image/jpeg'),
+      );
+      return path;
+    });
+  }
+
+  /// Plik podkładu (tylko kierownik lokalu ma do niego dostęp).
+  Future<Uint8List> floorPlanBytes(String path) {
+    return _guard(() => _db.storage.from(floorPlanBucket).download(path));
   }
 
   // -------------------------------------------------------------
