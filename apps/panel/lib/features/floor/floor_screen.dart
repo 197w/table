@@ -223,6 +223,9 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
   final Map<int, Offset> _touches = {};
   double _panZoomScale = 1;
   ({double? x, double? y}) _guides = (x: null, y: null);
+
+  /// Linie pomocnicze krzesła przestawianego przy stoliku (cm).
+  List<(Offset, Offset)> _guideLines = const [];
   Rect? _band;
   Rect? _draft;
   String? _measure;
@@ -339,6 +342,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
     _draft = null;
     _measure = null;
     _guides = (x: null, y: null);
+    _guideLines = const [];
   }
 
   /// Kopia robocza układu z bazy. Kierownik edytuje od razu (od 2.11.2026, bez „Edytuj układ”), więc wczytuje

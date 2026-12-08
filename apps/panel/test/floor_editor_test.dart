@@ -248,6 +248,12 @@ void main() {
     expect(table('S3').widthCm, 150);
     expect(find.text('Zastosuj wymiary'), findsNothing);
 
+    // Krzesło zaznaczonego stolika przyciąga się do osi stolika: przesunięte prawie na środek boku staje na środku.
+    await click(at(420, 480));
+    await drag(at(420 - 20, 480 - 65), at(420 - 3, 480 - 66));
+    expect(table('S2').chairs![0].x, 0);
+    expect(table('S2').chairs![0].y, -65);
+
     await tester.pumpWidget(const SizedBox());
   });
 }

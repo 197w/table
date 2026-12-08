@@ -974,7 +974,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   staje na kratce co 10 cm (linie prowadzące do krawędzi i środków innych obiektów mają pierwszeństwo, Alt bez
   przyciągania), strzałki o 10 cm (Shift 50, Alt 1). Jeden zaznaczony stolik albo element ma uchwyty: rogi i boki
   (wymiary co 5 cm, przeciwna krawędź stoi), kółko obrotu nad krzesłami (co 15°, Shift co 1°), krzesła (krzesło
-  zaznaczonego stolika przesuwa samo krzesło, niezaznaczonego łapie cały stolik).
+  zaznaczonego stolika przesuwa samo krzesło, niezaznaczonego łapie cały stolik). Przestawiane krzesło przyciąga
+  się (do 6 px, Alt bez przyciągania) do osi stolika (środek boku) i do innych krzeseł tego stolika w pionie albo
+  poziomie, z krótką linią pomocniczą przez blat albo od krzesła do krzesła (08.12.2026, prośba użytkownika;
+  `snapChair`, `chairGuides` w `floor_canvas.dart`, `_guideLines`; na okrągłym stoliku zostaje w tej samej
+  odległości od środka). Nazwa stolika i miejsca stoi na środku blatu (08.12.2026, prośba; wcześniej `OverflowBox`
+  dawał kolumnie wysokość pola klikania i nazwa stała u góry blatu).
   Ściany od 8.12.2026 (prośba użytkownika: „ściany działają tragicznie, nie łączą się w punktach, nie tak jak
   w UniFi Design Center”; wcześniej obrócone prostokąty 12 cm w `floor_elements`, których końce po zaokrągleniu
   kąta rozjeżdżały się o kilka cm): ściana to odcinek od punktu do punktu w pełnych cm z grubością
@@ -1310,7 +1315,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (`private.season_active`, dzień w strefie lokalu) i przez `private.event_menu_check` nie przyjmuje pozycji
   z działu poza sezonem. Przy sekcji w tabeli: „W menu teraz”, „Poza sezonem”, „Od 1 gru” albo „Zakończony”.
 - Menu: zdjęcia dań (`menu_items.photo_url`, bucket `menu-photos`, panel zmniejsza zdjęcie do 1200 px JPG,
-  goście widzą je w aplikacji Table: miniatura po prawej przy daniu, stuknięcie powiększa; menu gościa pobiera dane
+  goście widzą je w aplikacji Table: miniatura po prawej przy daniu, stuknięcie pokazuje zdjęcie na środku ekranu na czarnym przyciemnionym tle, a
+  stuknięcie obok zamyka podgląd (`showPhotoPreview` w `features/restaurant/photo_preview.dart`, 08.12.2026, prośba
+  użytkownika; wcześniej okno od dołu z nazwą dania; to jedyne miejsce z `showGeneralDialog`); menu gościa pobiera dane
   od nowa przy otwarciu i przeciągnięciem w dół, bo strona lokalu pod spodem trzyma stare). Uprawnienia: `menu` (zakładka), `menu_edit` (dania, ceny, sekcje, zdjęcia),
   `menu_availability` („Skończyło się”). Warianty (np. rozmiary, każdy z ceną), płatne dodatki, stawka VAT i „dostępne teraz”. Przy wariantach
   `price_grosze` to najniższa cena wariantu. „od” przed ceną tylko, gdy warianty mają różne ceny (`priceVaries`

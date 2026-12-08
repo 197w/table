@@ -609,7 +609,7 @@ extension _PlanInput on _FloorScreenState {
       case _RotateGesture():
         _rotateTo(g, cm);
       case _ChairGesture():
-        _chairTo(g, cm);
+        _chairTo(f, g, cm);
       case _BandGesture():
         _bandTo(f, g, cm);
       case _JointGesture():
@@ -723,6 +723,7 @@ extension _PlanInput on _FloorScreenState {
     _draft = null;
     _measure = null;
     _guides = (x: null, y: null);
+    _guideLines = const [];
     _labelWalls = const {};
   });
 
@@ -947,9 +948,11 @@ extension _PlanInput on _FloorScreenState {
     });
   }
 
-  /// Krzesło idzie za kursorem, ale zostaje w pasie wokół blatu.
+  /// Krzesło idzie za kursorem, ale zostaje w pasie wokół blatu. Przyciąga się (do 6 px) do osi stolika i do
+  /// innych krzeseł tego stolika w pionie albo poziomie, z linią pomocniczą; Alt bez przyciągania.
   /// Przy pierwszej zmianie automatyczne rozstawienie staje się własnym.
-  void _chairTo(_ChairGesture g, Offset cm) {
+  void _chairTo(_PlanFrame f, _ChairGesture g, Offset cm) {
+    var lines = const <(Offset, Offset)>[];
     _set(() {
       _tables = [
         for (final t in _tables)
@@ -957,13 +960,22 @@ extension _PlanInput on _FloorScreenState {
             () {
               final chairs = [...chairsOf(t)];
               if (g.index >= chairs.length) return t;
-              final local = PlanBox.of(t).toLocal(cm);
-              chairs[g.index] = attachChair(t, ChairPos(local.dx, local.dy));
-              return t.copyWith(chairs: chairs);
+              final box = PlanBox.of(t);
+              final local = box.toLocal(cm);
+              final snap = _alt
+                  ? (chair: attachChair(t, ChairPos(local.dx, local.dy)), alignX: null, alignY: null)
+                  : snapChair(t, g.index, local, tolerance: 6 / f.view.scale);
+              chairs[g.index] = snap.chair;
+              final moved = t.copyWith(chairs: chairs);
+              lines = [
+                for (final (a, b) in chairGuides(moved, g.index, snap)) (box.toPlan(a), box.toPlan(b)),
+              ];
+              return moved;
             }()
           else
             t,
       ];
+      _guideLines = lines;
       _dirty = true;
     });
   }
@@ -1618,6 +1630,7 @@ extension _PlanInput on _FloorScreenState {
       group: group,
       band: _band,
       guides: guides,
+      guideLines: _guideLines,
       draft: _draft,
       wallStart: wallStart,
       wallEnd: wallEnd,
@@ -1652,6 +1665,7 @@ class _PlanOverlay extends CustomPainter {
     required this.group,
     required this.band,
     required this.guides,
+    required this.guideLines,
     required this.draft,
     required this.wallStart,
     required this.wallEnd,
@@ -1677,6 +1691,9 @@ class _PlanOverlay extends CustomPainter {
   final Rect? group;
   final Rect? band;
   final ({double? x, double? y}) guides;
+
+  /// Krótkie linie pomocnicze (cm), np. krzesło wyrównane do osi stolika albo do innego krzesła.
+  final List<(Offset, Offset)> guideLines;
   final Rect? draft;
   final Offset? wallStart;
   final Offset? wallEnd;
@@ -1742,6 +1759,14 @@ class _PlanOverlay extends CustomPainter {
     if (guides.y case final y?) {
       final sy = view.toScreen(Offset(0, y)).dy;
       canvas.drawLine(Offset(0, sy), Offset(size.width, sy), line);
+    }
+    for (final (a, b) in guideLines) {
+      final sa = view.toScreen(a);
+      final sb = view.toScreen(b);
+      canvas
+        ..drawLine(sa, sb, line)
+        ..drawCircle(sa, 2, Paint()..color = accent)
+        ..drawCircle(sb, 2, Paint()..color = accent);
     }
 
     if (band case final b?) {

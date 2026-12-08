@@ -119,6 +119,82 @@ ChairPos attachChair(DiningTable t, ChairPos c) {
 List<ChairPos> chairsOf(DiningTable t) =>
     t.chairs == null ? autoChairs(t) : [for (final c in t.chairs!) attachChair(t, c)];
 
+/// Krzesło przestawiane przy stoliku: pozycja przy blacie i osie, do których się wyrównało (cm względem środka
+/// blatu, przed obrotem). [alignX] to pion, [alignY] poziom.
+typedef ChairSnap = ({ChairPos chair, double? alignX, double? alignY});
+
+/// Krzesło [index] w punkcie [local] przyciąga się do osi stolika (środek boku) i do innych krzeseł tego stolika
+/// w pionie albo poziomie, gdy jest bliżej niż [tolerance] cm. Na okrągłym stoliku zostaje w tej samej odległości
+/// od środka, więc wyrównuje się tylko bliższa oś.
+ChairSnap snapChair(DiningTable t, int index, Offset local, {required double tolerance}) {
+  final free = attachChair(t, ChairPos(local.dx, local.dy));
+  final chairs = chairsOf(t);
+  final others = [
+    for (var i = 0; i < chairs.length; i++)
+      if (i != index) chairs[i],
+  ];
+  double? nearest(Iterable<double> values, double v) {
+    double? best;
+    for (final x in values) {
+      if ((x - v).abs() <= tolerance && (best == null || (x - v).abs() < (best - v).abs())) best = x;
+    }
+    return best;
+  }
+
+  final sx = nearest([0, for (final c in others) c.x], free.x);
+  final sy = nearest([0, for (final c in others) c.y], free.y);
+  if (sx == null && sy == null) return (chair: free, alignX: null, alignY: null);
+
+  ChairPos snapped;
+  if (t.shape == TableShape.round) {
+    final r = Offset(free.x, free.y).distance;
+    final useX = sx != null && (sy == null || (sx - free.x).abs() <= (sy - free.y).abs());
+    final v = useX ? sx : sy!;
+    if (v.abs() > r) return (chair: free, alignX: null, alignY: null);
+    final across = math.sqrt(r * r - v * v);
+    snapped = useX
+        ? ChairPos(v, free.y < 0 ? -across : across)
+        : ChairPos(free.x < 0 ? -across : across, v);
+  } else {
+    snapped = attachChair(t, ChairPos(sx ?? free.x, sy ?? free.y));
+  }
+  final okX = sx != null && (snapped.x - sx).abs() < 0.5;
+  final okY = sy != null && (snapped.y - sy).abs() < 0.5;
+  if (!okX && !okY) return (chair: free, alignX: null, alignY: null);
+  return (chair: snapped, alignX: okX ? sx : null, alignY: okY ? sy : null);
+}
+
+/// Linie pomocnicze przestawianego krzesła (cm względem środka blatu, przed obrotem): oś stolika przez cały blat
+/// do krzesła albo od wyrównanego krzesła do przestawianego.
+List<(Offset, Offset)> chairGuides(DiningTable t, int index, ChairSnap snap) {
+  final chairs = chairsOf(t);
+  final round = t.shape == TableShape.round;
+  final hw = round ? math.max(t.widthCm, t.heightCm) / 2 : t.widthCm / 2;
+  final hh = round ? hw : t.heightCm / 2;
+  const pad = chairDiameterCm / 2 + 6;
+  final c = snap.chair;
+  final result = <(Offset, Offset)>[];
+  if (snap.alignX case final x?) {
+    final ys = [
+      c.y,
+      if (x.abs() < 0.5) ...[-hh, hh],
+      for (var i = 0; i < chairs.length; i++)
+        if (i != index && (chairs[i].x - x).abs() < 0.5) chairs[i].y,
+    ];
+    result.add((Offset(x, ys.reduce(math.min) - pad), Offset(x, ys.reduce(math.max) + pad)));
+  }
+  if (snap.alignY case final y?) {
+    final xs = [
+      c.x,
+      if (y.abs() < 0.5) ...[-hw, hw],
+      for (var i = 0; i < chairs.length; i++)
+        if (i != index && (chairs[i].y - y).abs() < 0.5) chairs[i].x,
+    ];
+    result.add((Offset(xs.reduce(math.min) - pad, y), Offset(xs.reduce(math.max) + pad, y)));
+  }
+  return result;
+}
+
 /// Stolik o nowych wymiarach blatu. Własne krzesła przesuwają się razem z krawędziami blatu.
 DiningTable resizedTable(DiningTable t, int widthCm, int heightCm) {
   final resized = t.copyWith(
@@ -469,7 +545,11 @@ class FloorCanvas extends StatelessWidget {
                   child: Opacity(
                     opacity: look.dimmed ? 0.5 : 1,
                     // Podpis może wystawać poza mały blat (miejsce przy barze w małej skali), bez błędu układu.
+                    // Bez najmniejszego rozmiaru z pola klikania: inaczej kolumna miałaby jego wysokość i nazwa
+                    // stawała u góry blatu zamiast na środku.
                     child: OverflowBox(
+                      minWidth: 0,
+                      minHeight: 0,
                       maxWidth: double.infinity,
                       maxHeight: double.infinity,
                       child: Column(

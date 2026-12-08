@@ -5,6 +5,7 @@ import 'package:table_core/table_core.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/discounted_price.dart';
+import 'photo_preview.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -338,7 +339,7 @@ class MenuItemTile extends StatelessWidget {
     );
     final photo = item.photoUrl;
     if (photo == null) return details;
-    // Zdjęcie dania po prawej. Stuknięcie powiększa je na cały ekran.
+    // Zdjęcie dania po prawej. Stuknięcie pokazuje je na środku ekranu na przyciemnionym tle (`showPhotoPreview`).
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -350,31 +351,7 @@ class MenuItemTile extends StatelessWidget {
             label: 'Powiększ zdjęcie: ${item.name}',
             excludeSemantics: true,
             child: GestureDetector(
-              onTap: () => showTableSheet<void>(
-                context: context,
-                builder: (_) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(item.name, style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 14),
-                      // Najwyżej 600 punktów (plik z panelu: 1200 × 1200 px), na tablecie na środku. Całe zdjęcie,
-                      // bo starsze zdjęcia dań nie są kwadratowe.
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 600),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(22),
-                            child: InteractiveViewer(child: Image.network(photo, fit: BoxFit.contain)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              onTap: () => showPhotoPreview(context, url: photo, label: item.name),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Image.network(
