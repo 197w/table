@@ -63,7 +63,7 @@ enum PanelSection {
   final AppIconData icon;
   final List<PanelTab> tabs;
 
-  /// Grupa, do której należy adres. Null: strona spoza grup (np. Dane lokalu).
+  /// Grupa, do której należy adres. Null: strona spoza grup (np. Ustawienia lokalu).
   static PanelSection? forRoute(String location) {
     for (final section in values) {
       if (section.tabs.any((t) => location.startsWith(t.route))) return section;
@@ -81,12 +81,12 @@ enum PanelSection {
 
 /// Zakładki lokalu na dole bocznego paska, wspólne dla wszystkich grup.
 const placeTabs = [
+  // Ustawienia z kategoriami; „Dane lokalu” są w nich od 08.12.2026 (kategoria „Lokal”), bez osobnej zakładki.
   PanelTab(PanelRoutes.settings, 'Ustawienia lokalu', AppIcons.gear),
   // Drukarka etykiet i edytor etykiet (6.11.2026).
   PanelTab(PanelRoutes.printers, 'Drukarki i terminal', AppIcons.printer),
   // Logi i Time Machine (od 10.2026 pod ustawieniami, nie w Management).
   PanelTab(PanelRoutes.activity, 'Logi', AppIcons.clockCounterClockwise),
-  PanelTab(PanelRoutes.profile, 'Dane lokalu', AppIcons.storefront),
   PanelTab(PanelRoutes.floor, 'Edycja sali', AppIcons.blueprint),
 ];
 

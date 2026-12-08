@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import 'package:table_core/table_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app.dart';
+import '../../data/geocoding.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/day_slot_picker.dart';
@@ -154,8 +157,10 @@ class _OrderInfo extends StatelessWidget {
     final r = restaurant;
     final lines = [
       if (r.deliveryEnabled)
-        'Dostawa ${r.deliveryFeeGrosze == 0 ? 'gratis' : Fmt.price(r.deliveryFeeGrosze)}'
+        'Dostawa ${deliveryFeeText(r.deliveryFeeGrosze, r.deliveryFeeTiers)}'
             '${r.deliveryMinGrosze > 0 ? ' · min. ${Fmt.price(r.deliveryMinGrosze)}' : ''}',
+      // Strefy według odległości (0108): cena każdej strefy, dalej lokal nie dowozi.
+      if (r.deliveryEnabled && r.feeByDistance) deliveryTiersText(r.deliveryFeeTiers),
       if (r.pickupEnabled) 'Odbiór osobisty: ${r.address}',
       if (r.deliveryArea != null) r.deliveryArea!,
       'Płatność: ${[
@@ -418,8 +423,26 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   bool _busy = false;
   bool _prefilled = false;
 
+  /// Wycena dostawy pod wpisany adres, gdy lokal liczy opłatę według odległości (0108): adres → położenie z Mapbox
+  /// → `delivery_quote`. [_quoteKey] to adres w polach, [_quoteDoneKey] adres, dla którego jest wynik.
+  _QuoteStatus _quoteStatus = _QuoteStatus.idle;
+  DeliveryQuote? _quote;
+  GeoPoint? _point;
+  String _quoteKey = '';
+  String? _quoteDoneKey;
+  Timer? _quoteTimer;
+  int _quoteSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _street.addListener(_onAddressChanged);
+    _city.addListener(_onAddressChanged);
+  }
+
   @override
   void dispose() {
+    _quoteTimer?.cancel();
     _name.dispose();
     _phone.dispose();
     _street.dispose();
@@ -456,6 +479,78 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     _addressNote.text = a.deliveryHint ?? '';
   }
 
+  String get _addressKey => '${_street.text.trim()}|${_city.text.trim()}'.toLowerCase();
+
+  /// Adres się zmienił: wycena od nowa po chwili bez pisania. Bez stref według odległości nic nie sprawdzamy.
+  void _onAddressChanged() {
+    final key = _addressKey;
+    if (key == _quoteKey) return;
+    _quoteKey = key;
+    _quoteTimer?.cancel();
+    final r = ref.read(restaurantProvider(widget.restaurantId)).value;
+    if (r == null || !r.feeByDistance || _street.text.trim().isEmpty) return;
+    _quoteTimer = Timer(const Duration(milliseconds: 700), () => _runQuote(r));
+    // Zmiana może przyjść w trakcie budowania (uzupełnienie adresu z konta), więc odświeżenie po klatce.
+    Future.microtask(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<void> _runQuote(RestaurantDetail r) async {
+    final seq = ++_quoteSeq;
+    final key = _addressKey;
+    if (mounted) setState(() => _quoteStatus = _QuoteStatus.loading);
+    var status = _QuoteStatus.failed;
+    DeliveryQuote? quote;
+    GeoPoint? point;
+    try {
+      final geocoder = ref.read(geocoderProvider);
+      if (geocoder.configured) {
+        point = await geocoder.locate(_street.text, _city.text);
+        if (point == null) {
+          status = _QuoteStatus.notFound;
+        } else {
+          quote = await ref.read(repositoryProvider).deliveryQuote(r.id, point);
+          status = _QuoteStatus.ready;
+        }
+      }
+    } catch (_) {
+      status = _QuoteStatus.failed;
+    }
+    if (!mounted || seq != _quoteSeq) return;
+    setState(() {
+      _quoteStatus = status;
+      _quote = quote;
+      _point = point;
+      _quoteDoneKey = key;
+    });
+  }
+
+  /// Opłata za dostawę pod wpisany adres. Null: przy strefach według odległości adres jeszcze niesprawdzony, poza
+  /// obszarem albo nieznaleziony (wtedy zamówić się nie da).
+  int? _deliveryFee(RestaurantDetail r) {
+    if (!r.feeByDistance) return r.deliveryFeeGrosze;
+    final q = _quote;
+    if (_quoteDoneKey != _addressKey || _quoteStatus != _QuoteStatus.ready || q == null || !q.inArea) return null;
+    return q.feeGrosze;
+  }
+
+  /// Dlaczego przy strefach według odległości nie da się jeszcze zamówić. Null: można.
+  String? _quoteProblem(RestaurantDetail r) {
+    if (!r.feeByDistance) return null;
+    if (_street.text.trim().isEmpty) return 'Podaj ulicę i numer domu.';
+    if (_quoteDoneKey != _addressKey || _quoteStatus == _QuoteStatus.loading || _quoteStatus == _QuoteStatus.idle) {
+      return 'Sprawdzamy odległość od lokalu. Chwila…';
+    }
+    return switch (_quoteStatus) {
+      _QuoteStatus.notFound => 'Nie znaleźliśmy tego adresu na mapie. Sprawdź ulicę, numer domu i miasto.',
+      _QuoteStatus.failed => 'Nie udało się sprawdzić odległości. Sprawdź internet i spróbuj jeszcze raz.',
+      _ when _quote?.inArea != true =>
+        'Ten adres jest poza obszarem dostawy lokalu (do ${kmText(_quote?.maxKm ?? r.deliveryFeeTiers.last.km)}).',
+      _ => null,
+    };
+  }
+
   Future<void> _submit(RestaurantDetail r, List<CartLine> cart) async {
     final kind = _kind!;
     final subtotal = cart.fold(0, (s, l) => s + l.totalGrosze);
@@ -472,6 +567,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       showMessage(context, 'Minimalne zamówienie z dostawą to ${Fmt.price(r.deliveryMinGrosze)}.', tone: ToastTone.warning);
       return;
     }
+    final quoteProblem = kind == OrderKind.delivery ? _quoteProblem(r) : null;
+    if (quoteProblem != null) {
+      showMessage(context, quoteProblem, tone: ToastTone.warning);
+      return;
+    }
+    final fee = kind == OrderKind.delivery ? _deliveryFee(r) ?? 0 : 0;
     if (r.cartLimitProblem(cart) case final problem?) {
       showMessage(context, problem, tone: ToastTone.warning);
       return;
@@ -494,6 +595,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         note: _note.text,
         addressNote: kind == OrderKind.delivery ? _addressNote.text : null,
         scheduledFor: _scheduled ? _when : null,
+        addressPoint: kind == OrderKind.delivery && r.feeByDistance ? _point : null,
       );
       if (_payment == PaymentChoice.card) {
         if (!mounted) return;
@@ -501,7 +603,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           context: context,
           isDismissible: false,
           enableDrag: false,
-          builder: (_) => _CardPaymentSheet(orderId: id, totalGrosze: subtotal + (kind == OrderKind.delivery ? r.deliveryFeeGrosze : 0)),
+          builder: (_) => _CardPaymentSheet(orderId: id, totalGrosze: subtotal + fee),
         );
         if (paid != true) {
           // Bez płatności zamówienie nie trafia do lokalu. Odwołujemy je, żeby nie wisiało.
@@ -631,7 +733,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             _payment = PaymentChoice.card;
           }
           final subtotal = cart.fold(0, (s, l) => s + l.totalGrosze);
-          final fee = kind == OrderKind.delivery ? r.deliveryFeeGrosze : 0;
+          final byDistance = kind == OrderKind.delivery && r.feeByDistance;
+          final knownFee = kind == OrderKind.delivery ? _deliveryFee(r) : 0;
+          final fee = knownFee ?? 0;
+          final quoteProblem = byDistance ? _quoteProblem(r) : null;
           final belowMin = kind == OrderKind.delivery && subtotal < r.deliveryMinGrosze;
           final overLimit = r.cartLimitProblem(cart);
 
@@ -736,6 +841,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 ),
                 const SizedBox(height: 10),
                 TextField(controller: _city, decoration: const InputDecoration(labelText: 'Miasto')),
+                if (r.feeByDistance) ...[
+                  const SizedBox(height: 10),
+                  _DeliveryQuoteLine(
+                    restaurant: r,
+                    status: _street.text.trim().isEmpty
+                        ? _QuoteStatus.idle
+                        : _quoteDoneKey == _addressKey ? _quoteStatus : _QuoteStatus.loading,
+                    quote: _quote,
+                    onRetry: () => _runQuote(r),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: _addressNote,
@@ -794,7 +910,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               ],
               const SizedBox(height: 20),
               _SumRow(label: 'Dania', value: subtotal),
-              if (kind == OrderKind.delivery) _SumRow(label: 'Dostawa', value: fee),
+              if (kind == OrderKind.delivery) _SumRow(label: 'Dostawa', value: knownFee, missing: 'po sprawdzeniu adresu'),
               const SizedBox(height: 4),
               _SumRow(label: 'Razem', value: subtotal + fee, strong: true),
               if (belowMin)
@@ -812,7 +928,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: _busy || belowMin ? null : () => _submit(r, cart),
+                onPressed: _busy || belowMin || quoteProblem != null ? null : () => _submit(r, cart),
                 child: Text(
                   _payment == PaymentChoice.card
                       ? 'Zamawiam i płacę ${Fmt.price(subtotal + fee)}'
@@ -876,12 +992,88 @@ class _PaymentOption extends StatelessWidget {
   }
 }
 
+enum _QuoteStatus { idle, loading, ready, notFound, failed }
+
+/// Opłata za dostawę pod wpisany adres przy strefach według odległości (0108): odległość i cena albo powód, dla
+/// którego nie da się zamówić.
+class _DeliveryQuoteLine extends StatelessWidget {
+  const _DeliveryQuoteLine({required this.restaurant, required this.status, required this.quote, required this.onRetry});
+
+  final RestaurantDetail restaurant;
+  final _QuoteStatus status;
+  final DeliveryQuote? quote;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final tiers = restaurant.deliveryFeeTiers;
+    final q = quote;
+    final (AppIconData icon, Color color, String message, bool retry) = switch (status) {
+      _QuoteStatus.idle => (AppIcons.moped, AppColors.textMuted, 'Opłata zależy od odległości: ${deliveryTiersText(tiers)}.', false),
+      _QuoteStatus.loading => (AppIcons.moped, AppColors.textMuted, 'Sprawdzamy odległość od lokalu…', false),
+      _QuoteStatus.notFound => (
+        AppIcons.warning,
+        AppColors.error,
+        'Nie znaleźliśmy tego adresu na mapie. Sprawdź ulicę, numer domu i miasto.',
+        false,
+      ),
+      _QuoteStatus.failed => (
+        AppIcons.warning,
+        AppColors.error,
+        'Nie udało się sprawdzić odległości. Sprawdź internet.',
+        true,
+      ),
+      _QuoteStatus.ready when q != null && q.inArea && q.feeGrosze != null => (
+        AppIcons.moped,
+        AppColors.accent,
+        'Dostawa ${q.feeGrosze == 0 ? 'gratis' : Fmt.price(q.feeGrosze!)}'
+            '${q.distanceM == null ? '' : ' · ok. ${kmText(q.distanceM! / 1000)} od lokalu'}',
+        false,
+      ),
+      _QuoteStatus.ready => (
+        AppIcons.warning,
+        AppColors.error,
+        'Ten adres jest poza obszarem dostawy lokalu (do ${kmText(q?.maxKm ?? tiers.last.km)}'
+            '${q?.distanceM == null ? '' : ', a adres jest ok. ${kmText(q!.distanceM! / 1000)} od lokalu'}). '
+            'Wybierz inny adres albo odbiór osobisty.',
+        false,
+      ),
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: status == _QuoteStatus.loading
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Glyph(icon, size: 18, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: text.bodyMedium?.copyWith(color: color == AppColors.accent ? AppColors.text : color, fontFeatures: _tabular),
+            ),
+          ),
+          if (retry) TextButton(onPressed: onRetry, child: const Text('Spróbuj ponownie')),
+        ],
+      ),
+    );
+  }
+}
+
 class _SumRow extends StatelessWidget {
-  const _SumRow({required this.label, required this.value, this.strong = false});
+  const _SumRow({required this.label, required this.value, this.strong = false, this.missing});
 
   final String label;
-  final int value;
+
+  /// Null: kwota jeszcze nieznana, zamiast niej [missing].
+  final int? value;
   final bool strong;
+  final String? missing;
 
   @override
   Widget build(BuildContext context) {
@@ -892,8 +1084,12 @@ class _SumRow extends StatelessWidget {
       child: Row(
         children: [
           Text(label, style: strong ? text.titleMedium : text.bodyLarge?.copyWith(color: AppColors.textMuted)),
-          const Spacer(),
-          Text(Fmt.price(value), style: style),
+          const SizedBox(width: 12),
+          Expanded(
+            child: value == null
+                ? Text(missing ?? '–', textAlign: TextAlign.end, style: text.bodyMedium?.copyWith(color: AppColors.textMuted))
+                : Text(Fmt.price(value!), textAlign: TextAlign.end, style: style),
+          ),
         ],
       ),
     );

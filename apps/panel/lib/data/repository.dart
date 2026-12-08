@@ -334,7 +334,8 @@ class PanelRepository {
             'deposit_min_party, deposit_per_person_grosze, '
             'schedule_period, schedule_deadline_dow, schedule_deadline_time, inventory_period, delivery_enabled, '
             'pickup_enabled, takeaway_cash, takeaway_card, delivery_platforms, takeaway_max_items, takeaway_max_per_item, '
-            'delivery_fee_grosze, delivery_min_grosze, delivery_area, day_close, opening_hours(weekday, opens, closes)',
+            'delivery_fee_grosze, delivery_fee_tiers, delivery_min_grosze, delivery_area, day_close, '
+            'opening_hours(weekday, opens, closes)',
           )
           .eq('id', restaurantId)
           .single();
@@ -862,6 +863,17 @@ class PanelRepository {
         params: {'p_restaurant_id': restaurantId, 'p_phone': phone},
       );
       return CustomerLookup.fromJson(json);
+    });
+  }
+
+  /// Wycena dostawy pod położenie adresu (0108): odległość od lokalu w linii prostej i opłata ze stref.
+  Future<DeliveryQuote> deliveryQuote(String restaurantId, double lat, double lng) {
+    return _guard(() async {
+      final json = await _db.rpc<Map<String, dynamic>>(
+        'delivery_quote',
+        params: {'p_restaurant_id': restaurantId, 'p_lat': lat, 'p_lng': lng},
+      );
+      return DeliveryQuote.fromJson(json);
     });
   }
 

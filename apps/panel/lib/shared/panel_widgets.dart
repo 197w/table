@@ -1245,10 +1245,21 @@ class SettingsSection extends StatelessWidget {
 /// Wiersz ustawień: nazwa i opis po lewej, przełącznik, pole albo wybór po prawej ([trailing]).
 /// [below] to treść pod wierszem na całą szerokość, na przykład podpowiedzi do kliknięcia.
 class SettingsRow extends StatelessWidget {
-  const SettingsRow({super.key, required this.title, this.description, this.trailing, this.below, this.muted = false});
+  const SettingsRow({
+    super.key,
+    required this.title,
+    this.description,
+    this.trailing,
+    this.below,
+    this.muted = false,
+    this.descriptionColor,
+  });
 
   final String title;
   final String? description;
+
+  /// Kolor opisu zamiast szarego, np. ostrzeżenie.
+  final Color? descriptionColor;
   final Widget? trailing;
   final Widget? below;
 
@@ -1282,7 +1293,7 @@ class SettingsRow extends StatelessWidget {
                       ),
                       if (description != null) ...[
                         const SizedBox(height: 2),
-                        Text(description!, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                        Text(description!, style: text.bodySmall?.copyWith(color: descriptionColor ?? AppColors.textMuted)),
                       ],
                     ],
                   ),

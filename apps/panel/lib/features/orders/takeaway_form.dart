@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
@@ -267,6 +268,17 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
   late DateTime? _when = widget.initial.scheduledFor?.toLocal();
   Timer? _debounce;
 
+  /// Opłata za dostawę według odległości (0108, tylko gdy lokal ma strefy): adres → położenie z Mapbox →
+  /// `delivery_quote`. [_quoteKey] to adres w polach, dla którego zaczęło się sprawdzanie, [_quoteDoneKey] adres
+  /// z wynikiem.
+  _Quote _quoteStatus = _Quote.idle;
+  DeliveryQuote? _quote;
+  LatLng? _point;
+  String _quoteKey = '';
+  String? _quoteDoneKey;
+  Timer? _quoteTimer;
+  int _quoteSeq = 0;
+
   /// Telefon, dla którego szukamy wcześniejszych zamówień (po chwili od ostatniej cyfry).
   late String _lookupPhone = _localDigits(widget.initial.phone);
 
@@ -295,6 +307,7 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _quoteTimer?.cancel();
     for (final c in [_phone, _name, _company, _nip, _street, _house, _city, _note, _addressNote, _staffNote]) {
       c.dispose();
     }
@@ -315,7 +328,69 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
     paid: _paid,
     cardOnDelivery: _paid == false && _card,
     scheduledFor: _when,
+    lat: _located ? _point?.latitude : null,
+    lng: _located ? _point?.longitude : null,
+    located: _located,
+    locating: _locating,
   );
+
+  String get _addressKey => '${_street.text.trim()} ${_house.text.trim()}|${_city.text.trim()}'.toLowerCase();
+
+  bool get _addressComplete => _street.text.trim().isNotEmpty && _house.text.trim().isNotEmpty && _city.text.trim().isNotEmpty;
+
+  List<DeliveryFeeTier> get _tiers => widget.kind == OrderKind.delivery
+      ? ref.read(profileProvider(widget.restaurantId)).value?.delivery.feeTiers ?? const []
+      : const [];
+
+  /// Adres sprawdzony do końca (także „nie znaleziono” i błąd Mapbox): położenie albo jego brak idzie do bazy.
+  bool get _located => _tiers.isNotEmpty && _addressComplete && _quoteDoneKey == _addressKey && _quoteStatus != _Quote.loading;
+
+  /// Strefy są, adres pełny, a wynik jeszcze nie dla niego: „Dalej” czeka.
+  bool get _locating => _tiers.isNotEmpty && _addressComplete && !_located;
+
+  /// Adres zmieniony: wycena od nowa po chwili bez pisania.
+  void _scheduleQuote() {
+    final key = _addressKey;
+    if (key == _quoteKey) return;
+    _quoteKey = key;
+    _quoteTimer?.cancel();
+    if (_tiers.isEmpty || !_addressComplete) return;
+    _quoteTimer = Timer(const Duration(milliseconds: 600), _runQuote);
+    widget.onChanged(_value);
+  }
+
+  Future<void> _runQuote() async {
+    final seq = ++_quoteSeq;
+    final key = _addressKey;
+    setState(() => _quoteStatus = _Quote.loading);
+    var status = _Quote.failed;
+    DeliveryQuote? quote;
+    LatLng? point;
+    try {
+      final mapbox = ref.read(mapboxProvider);
+      if (!mapbox.configured) {
+        status = _Quote.noMapbox;
+      } else {
+        point = await mapbox.geocode('${_street.text.trim()} ${_house.text.trim()}', city: _city.text);
+        if (point == null) {
+          status = _Quote.notFound;
+        } else {
+          quote = await ref.read(repositoryProvider).deliveryQuote(widget.restaurantId, point.latitude, point.longitude);
+          status = _Quote.ready;
+        }
+      }
+    } catch (_) {
+      status = _Quote.failed;
+    }
+    if (!mounted || seq != _quoteSeq) return;
+    setState(() {
+      _quoteStatus = status;
+      _quote = quote;
+      _point = status == _Quote.ready ? point : null;
+      _quoteDoneKey = key;
+    });
+    widget.onChanged(_value);
+  }
 
   void _changed() {
     setState(() {});
@@ -410,6 +485,14 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
     }
     final missing = _value.missing(widget.kind);
     final brand = AppColors.accent;
+    final tiers = delivery
+        ? ref.watch(profileProvider(widget.restaurantId)).value?.delivery.feeTiers ?? const <DeliveryFeeTier>[]
+        : const <DeliveryFeeTier>[];
+    if (tiers.isNotEmpty && _quoteKey != _addressKey) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleQuote();
+      });
+    }
 
     Widget field(
       TextEditingController c,
@@ -517,6 +600,16 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
               Expanded(flex: 3, child: field(_city, 'Miasto', required: true)),
             ],
           ),
+          if (tiers.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _DistanceFeeLine(
+              tiers: tiers,
+              status: !_addressComplete
+                  ? _Quote.idle
+                  : _quoteDoneKey == _addressKey ? _quoteStatus : _Quote.loading,
+              quote: _quote,
+            ),
+          ],
           const SizedBox(height: 12),
           field(_addressNote, 'Uwagi do adresu', hint: 'np. domofon 14, drugie piętro', maxLength: 300),
         ],
@@ -738,6 +831,56 @@ class _LookupBox extends StatelessWidget {
             TextButton(onPressed: () => onFill(value), child: const Text('Uzupełnij dane')),
         ],
       ),
+    );
+  }
+}
+
+enum _Quote { idle, loading, ready, notFound, failed, noMapbox }
+
+/// Odległość adresu od lokalu i opłata ze stref (0108). Panel nie odrzuca zamówienia: poza strefami opłata
+/// z ostatniej strefy, bez położenia z pierwszej (tak liczy baza w `private.panel_delivery_fee`).
+class _DistanceFeeLine extends StatelessWidget {
+  const _DistanceFeeLine({required this.tiers, required this.status, required this.quote});
+
+  final List<DeliveryFeeTier> tiers;
+  final _Quote status;
+  final DeliveryQuote? quote;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    String fee(int grosze) => grosze == 0 ? 'gratis' : Fmt.price(grosze);
+    final first = fee(tiers.first.feeGrosze);
+    final q = quote;
+    final km = q?.distanceM == null ? null : kmText(q!.distanceM! / 1000);
+    final (Color color, String message) = switch (status) {
+      _Quote.idle => (AppColors.textMuted, 'Opłata według odległości: ${deliveryTiersText(tiers)}.'),
+      _Quote.loading => (AppColors.textMuted, 'Sprawdzam odległość od lokalu…'),
+      _Quote.ready when q != null && q.inArea && q.feeGrosze != null => (
+        AppColors.accent,
+        'Dostawa: ${km == null ? '' : 'ok. $km od lokalu · '}${fee(q.feeGrosze!)}',
+      ),
+      _Quote.ready => (
+        AppColors.warning,
+        'Poza strefami dostawy (do ${kmText(tiers.last.km)})${km == null ? '' : ': ok. $km od lokalu'}. '
+            'Opłata jak w ostatniej strefie: ${fee(tiers.last.feeGrosze)}.',
+      ),
+      _Quote.notFound => (AppColors.warning, 'Nie znaleziono adresu na mapie. Opłata z pierwszej strefy: $first.'),
+      _Quote.failed => (AppColors.warning, 'Mapbox nie odpowiada. Opłata z pierwszej strefy: $first.'),
+      _Quote.noMapbox => (AppColors.warning, 'Brak klucza Mapbox w env.json. Opłata z pierwszej strefy: $first.'),
+    };
+    return Row(
+      children: [
+        SizedBox(
+          width: 18,
+          height: 18,
+          child: status == _Quote.loading
+              ? const CircularProgressIndicator(strokeWidth: 2)
+              : Glyph(color == AppColors.warning ? AppIcons.warning : AppIcons.moped, size: 18, color: color),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(message, style: text.bodyMedium?.copyWith(color: color == AppColors.accent ? null : color))),
+      ],
     );
   }
 }

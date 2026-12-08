@@ -1565,7 +1565,7 @@ class _ElementInspectorState extends State<_ElementInspector> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              'Logo z „Dane lokalu”, w odcieniach szarości z punktów. Najlepiej wychodzi ciemne logo na przezroczystym tle.',
+              'Logo lokalu, w odcieniach szarości z punktów. Najlepiej wychodzi ciemne logo na przezroczystym tle.',
               style: text.bodySmall?.copyWith(color: AppColors.textMuted),
             ),
           ),

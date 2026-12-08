@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:table_core/table_core.dart';
 
+import 'geocoding.dart';
 import 'models.dart';
 
 /// Jedyne miejsce, które rozmawia z Supabase.
@@ -193,7 +194,8 @@ class Repository {
             .select(
               'id, name, cuisine, price_level, description, address, city, phone, plan, is_example, logo_url, max_party_size, '
               'deposit_min_party, deposit_per_person_grosze, '
-              'delivery_enabled, pickup_enabled, takeaway_cash, takeaway_card, delivery_fee_grosze, delivery_min_grosze, delivery_area, '
+              'delivery_enabled, pickup_enabled, takeaway_cash, takeaway_card, delivery_fee_grosze, delivery_fee_tiers, '
+              'delivery_min_grosze, delivery_area, '
               'kitchen_lead_pickup_min, kitchen_lead_delivery_min, cover_url, takeaway_max_items, takeaway_max_per_item, '
               'opening_hours(weekday, opens, closes), '
               'menu_sections(id, name, position, event_id, season_from, season_to, season_yearly, '
@@ -615,6 +617,7 @@ class Repository {
     String? note,
     String? addressNote,
     DateTime? scheduledFor,
+    GeoPoint? addressPoint,
   }) {
     return _guard(() async {
       final json = await _db.rpc<Map<String, dynamic>>('guest_place_order', params: {
@@ -629,8 +632,22 @@ class Repository {
         'p_scheduled_for': scheduledFor?.toUtc().toIso8601String(),
         // Uwagi do adresu tylko przy dostawie (0074); bez nich parametr nie idzie, jak w starszych wersjach.
         if (addressNote != null && addressNote.trim().isNotEmpty) 'p_address_note': addressNote.trim(),
+        // Położenie adresu dostawy (0108): baza liczy z niego odległość i opłatę według stref lokalu.
+        if (addressPoint != null) ...{'p_lat': addressPoint.lat, 'p_lng': addressPoint.lng},
       });
       return json['id'] as String;
+    });
+  }
+
+  /// Wycena dostawy pod adres (0108): odległość od lokalu, opłata i czy adres jest w obszarze dostawy.
+  Future<DeliveryQuote> deliveryQuote(String restaurantId, GeoPoint point) {
+    return _guard(() async {
+      final json = await _db.rpc<Map<String, dynamic>>('delivery_quote', params: {
+        'p_restaurant_id': restaurantId,
+        'p_lat': point.lat,
+        'p_lng': point.lng,
+      });
+      return DeliveryQuote.fromJson(json);
     });
   }
 

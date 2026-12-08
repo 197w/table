@@ -853,6 +853,7 @@ class DeliverySettings {
     this.cash = true,
     this.card = true,
     this.feeGrosze = 0,
+    this.feeTiers = const [],
     this.minGrosze = 0,
     this.area,
     this.deliveryPlatforms = const [],
@@ -868,7 +869,11 @@ class DeliverySettings {
 
   /// Karta przy odbiorze: dostawcy przy drzwiach albo w lokalu (0074, `takeaway_card`).
   final bool card;
+  /// Jedna opłata za dostawę (bez stref).
   final int feeGrosze;
+
+  /// Strefy opłaty według odległości od lokalu (0108). Puste: jedna opłata [feeGrosze].
+  final List<DeliveryFeeTier> feeTiers;
 
   /// Minimalna wartość zamówienia z dostawą (bez opłaty za dostawę).
   final int minGrosze;
@@ -892,6 +897,7 @@ class DeliverySettings {
     cash: json['takeaway_cash'] != false,
     card: json['takeaway_card'] != false,
     feeGrosze: _toInt(json['delivery_fee_grosze']),
+    feeTiers: DeliveryFeeTier.listFrom(json['delivery_fee_tiers']),
     minGrosze: _toInt(json['delivery_min_grosze']),
     area: json['delivery_area'] as String?,
     deliveryPlatforms: [for (final n in json['delivery_platforms'] as List? ?? const []) '$n'],
@@ -1333,7 +1339,7 @@ enum StaffPermission {
     'Pisanie, zmiana i planowanie informacji dla pracowników',
     'Zespół',
   ),
-  profile('profile', 'Dane lokalu', 'Adres, godziny otwarcia i logo', 'Lokal'),
+  profile('profile', 'Ustawienia lokalu', 'Dane lokalu, godziny, rezerwacje, dostawy i grafik', 'Lokal'),
   menu('menu', 'Menu', 'Podgląd menu lokalu', 'Lokal'),
   menuEdit('menu_edit', 'Edycja menu', 'Dodawanie i zmiana dań, cen, sekcji i zdjęć', 'Lokal'),
   menuAvailability('menu_availability', 'Dostępność dań', 'Oznaczanie „Skończyło się” i „Znowu dostępne”', 'Lokal'),
@@ -2477,6 +2483,10 @@ class TakeawayCustomer {
     this.paid,
     this.cardOnDelivery = false,
     this.scheduledFor,
+    this.lat,
+    this.lng,
+    this.located = false,
+    this.locating = false,
   });
 
   final String name;
@@ -2503,6 +2513,14 @@ class TakeawayCustomer {
   /// Na którą godzinę (odbiór albo dostawa). Null: jak najszybciej.
   final DateTime? scheduledFor;
 
+  /// Położenie adresu dostawy z Mapbox przy strefach opłaty według odległości (0108). Baza liczy z niego odległość
+  /// i opłatę, a zapisuje tylko odległość. [located]: adres sprawdzony (położenie albo null, gdy go nie znaleziono),
+  /// więc idzie do bazy; [locating]: sprawdzanie trwa.
+  final double? lat;
+  final double? lng;
+  final bool located;
+  final bool locating;
+
   static String digits(String v) => v.replaceAll(RegExp(r'[^0-9]'), '');
 
   /// Czego brakuje, żeby przyjąć zamówienie. Pusta lista: wszystko jest.
@@ -2514,6 +2532,7 @@ class TakeawayCustomer {
     if (kind == OrderKind.delivery && house.trim().isEmpty) 'numer domu albo lokalu',
     if (kind == OrderKind.delivery && city.trim().isEmpty) 'miasto',
     if (paid == null) 'opłacone czy do opłacenia',
+    if (kind == OrderKind.delivery && locating) 'odległość od lokalu (sprawdzam adres)',
   ];
 
   Map<String, dynamic> toJson() => {
@@ -2530,6 +2549,7 @@ class TakeawayCustomer {
     'paid': paid,
     'payment': cardOnDelivery ? 'card_on_delivery' : 'cash',
     'scheduled_for': scheduledFor?.toUtc().toIso8601String(),
+    if (located) ...{'lat': lat, 'lng': lng},
   };
 }
 

@@ -193,10 +193,21 @@ GoRouter _buildRouter(
           _page(PanelRoutes.schedule, const ScheduleScreen()),
           _page(PanelRoutes.teamStats, const TeamStatsScreen()),
           _page(PanelRoutes.customers, const CustomersScreen()),
-          _page(PanelRoutes.settings, const SettingsScreen()),
+          GoRoute(
+            path: PanelRoutes.settings,
+            // ?kategoria=dostawy otwiera od razu kategorię ustawień (np. „Ustawienia → Dostawy” z Dostaw).
+            pageBuilder: (context, state) => _tabPage(
+              state,
+              SettingsScreen(category: SettingsCategory.fromSlug(state.uri.queryParameters['kategoria'])),
+            ),
+          ),
           _page(PanelRoutes.menu, const MenuScreen()),
           _page(PanelRoutes.inventory, const InventoryScreen()),
-          _page(PanelRoutes.profile, const ProfileScreen()),
+          // „Dane lokalu” są od 08.12.2026 w Ustawieniach (kategoria „Lokal”); stary adres tam prowadzi.
+          GoRoute(
+            path: PanelRoutes.profile,
+            redirect: (context, state) => PanelRoutes.settingsCategory(SettingsCategory.venue),
+          ),
           _page(PanelRoutes.reviews, const ReviewsScreen()),
           _page(PanelRoutes.stats, const StatsScreen()),
           _page(PanelRoutes.announcements, const AnnouncementsScreen()),
@@ -251,6 +262,9 @@ abstract final class PanelRoutes {
   static const announcements = '/informacje';
   static const customers = '/klienci';
   static const settings = '/ustawienia';
+
+  /// Ustawienia lokalu z otwartą kategorią, np. `/ustawienia?kategoria=dostawy`.
+  static String settingsCategory(SettingsCategory c) => '$settings?kategoria=${c.slug}';
   static const menu = '/menu';
   static const inventory = '/inwentaryzacja';
   static const profile = '/lokal';
@@ -323,7 +337,7 @@ const panelTabLabels = {
   PanelRoutes.announcements: 'Informacje dla pracowników',
   PanelRoutes.customers: 'Klienci',
   PanelRoutes.settings: 'Ustawienia lokalu',
-  PanelRoutes.profile: 'Dane lokalu',
+  PanelRoutes.profile: 'Ustawienia lokalu',
   PanelRoutes.menu: 'Menu',
   PanelRoutes.inventory: 'Inwentaryzacja',
   PanelRoutes.reviews: 'Opinie',

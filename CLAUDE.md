@@ -152,13 +152,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 
 - Flutter 3.47.4 / Dart 3.13, pub workspace. Importuj `package:material_ui/material_ui.dart`, nie `flutter/material`.
 - go_router 18, flutter_riverpod 3 (Notifier), supabase_flutter 2 (`publishableKey`), shared_preferences
-  (SharedPreferencesAsync), flutter_svg. Gość: geolocator, url_launcher, add_2_calendar, package_info_plus.
+  (SharedPreferencesAsync), flutter_svg. Gość: geolocator, url_launcher, add_2_calendar, package_info_plus, http (adres dostawy w Mapbox, 0108).
   Panel: window_manager (minimalny rozmiar okna 1100×720), file_selector (logo, zdjęcia, zapis plików eksportu), pdf (eksport do PDF).
   Gość i pracownik: adaptive_platform_ui (Liquid Glass na iOS 26). Pracownik: image_picker (zdjęcia auta),
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0107, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0108, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -372,7 +372,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (`_RestaurantSwitcher`: logo, kropka połączenia na żywo, plan; strzałka i lista tylko przy kilku lokalach konta).
   Kropka na „Informacje dla pracowników”, dopóki zalogowany pracownik ma nieprzeczytane informacje.
   Wąski pasek boczny: zakładki wybranej grupy (same ikony bez ramek, 30 px, nazwy w podpowiedziach po prawej, `tooltipOnRight`), na dole Ustawienia lokalu
-  (`/ustawienia`), Drukarki i terminal (`/drukarki`, od 6.11.2026), pod nimi Logi (`/logi`, od 31.10.2026), Dane lokalu i Edycja sali (`placeTabs`). Grupa i zakładki według uprawnień zalogowanego pracownika;
+  (`/ustawienia`), Drukarki i terminal (`/drukarki`, od 6.11.2026), pod nimi Logi (`/logi`, od 31.10.2026) i Edycja sali (`placeTabs`; „Dane lokalu” od 9.12.2026 w Ustawieniach lokalu → Lokal). Grupa i zakładki według uprawnień zalogowanego pracownika;
   ostatnia grupa zostaje wybrana na stronach lokalu (`panelSectionProvider`). Bez hamburgera i bez paska nad zakładką.
   Pod nagłówkiem zakładki (`PageHeader`) i pod paskiem Kuchni i Kompletowania nie ma linii (31.10.2026, prośba
   użytkownika): treść zaczyna się zaraz pod zakładkami.
@@ -387,7 +387,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   dotykowe Kompletowania (48) i małe przyciski tekstowe w wierszach (32).
 - Widoczność lokalu w aplikacji dla klientów (0096, 24.11.2026, prośba użytkownika): od 27.11.2026 pierwsza karta
   „Widoczność w aplikacji” na górze „Dane lokalu” (prośba: „przenieś do Dane lokalu”; wcześniej w Ustawieniach
-  lokalu; `RestaurantVisibilityCard`), przełącznik `restaurants.listed` przez
+  lokalu; `RestaurantVisibilityCard`; od 9.12.2026 „Dane lokalu” to kategoria „Lokal” w Ustawieniach lokalu), przełącznik `restaurants.listed` przez
   `panel_set_listed` (kierownik albo właściciel). Wyłączenie pyta o potwierdzenie; wyłączony lokal znika dla gości
   (wyszukiwarka, strona lokalu, rezerwacje, zamówienia), złożone rezerwacje i zamówienia zostają, obsługa dalej go
   widzi. Włączyć można tylko lokal już zweryfikowany przez Table (`first_listed_at`, ustawiane triggerem przy
@@ -418,15 +418,25 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `private.check_scheduled` (zamówienie na godzinę; liczy też dni wyjątkowe) i panel
   (`reservationFitsHours`, kolizje rezerwacji po zmianie godzin). Aplikacja gościa: `openingStatus` (otwarte także
   w nocnej końcówce), `orderSlots` (godziny po północy następnego dnia); lista oczekujących sięga do północy.
-- Ustawienia lokalu jako lista jak w UniFi (1.11.2026, prośba użytkownika; `SettingsSection` i `SettingsRow`
-  w `panel_widgets.dart`): jedna kolumna sekcji (do 860 px, na środku), tytuł sekcji nad kartą, w karcie wiersze
+- Ustawienia lokalu (`/ustawienia`, `SettingsScreen` w `features/profile/profile_screen.dart`; od 9.12.2026, prośba
+  użytkownika: „zmień UI Ustawienia, posegreguj je dokładnie, dodaj przyciski np. Dostawy i w nim są wszystkie
+  ustawienia” oraz „Dane lokalu przenieś do Ustawienia”) w układzie jak Pracownicy: po lewej `SidePanel`
+  z wyszukiwaniem („Szukaj ustawienia”, bez polskich znaków, `SettingsCategory.match` po nazwie, opisie i słowach
+  kluczowych) i przyciskami kategorii (`SettingsCategory` w `settings_categories.dart`, adres
+  `/ustawienia?kategoria=<slug>`, `PanelRoutes.settingsCategory`, ostatnio otwarta w `settingsCategoryProvider`):
+  Lokal (`lokal`: widoczność w aplikacji, banner, „Dane lokalu” z kuchnią, opisem i poziomem cen, dane właściciela),
+  Godziny otwarcia (`godziny`: dzień po dniu z przełącznikiem, „Jak w poniedziałek”, dni wyjątkowe, zamknięcie
+  dnia), Rezerwacje (`rezerwacje`: rezerwacje w aplikacji, zadatek), Dostawy (`dostawy`: dostawa i odbiór, płatność,
+  opłata za dostawę, zamówienia z aplikacji: minimalne zamówienie, obszar, limity; platformy dostaw), Pracownicy
+  (`pracownicy`: grafik), Inwentaryzacja (`inwentaryzacja`, tylko z `inventory_edit`) i Ten komputer (`komputer`).
+  Dawna zakładka „Dane lokalu” (`/lokal`) przekierowuje do kategorii Lokal, a pusty ekran Dostaw prowadzi do kategorii
+  Dostawy. Po prawej jedna kolumna sekcji wybranej kategorii (do 860 px, na środku; `SettingsSection`
+  i `SettingsRow` w `panel_widgets.dart`, jak w UniFi od 1.11.2026): tytuł sekcji nad kartą, w karcie wiersze
   oddzielone linią: nazwa (i opis) po lewej, przełącznik, pole albo wybór po prawej, „Zapisz” pod ostatnim wierszem.
-  Kolejno: rezerwacje w aplikacji (co ile minut, największa grupa), zadatek przy rezerwacji, dostawa i odbiór,
-  platformy dostaw (0067; każda platforma to wiersz z koszem, na końcu „Dodaj platformę” z podpowiedziami),
-  grafik pracowników, okres inwentaryzacji i „Ten komputer” (preferencje tego komputera):
+  Przełączniki dostawy, odbioru i form płatności zapisują się od razu. „Ten komputer” (preferencje tego komputera):
   „Automatyczne uruchamianie w pełnym ekranie” (`StartFullscreenNotifier`, klucz `panel_pelny_ekran_przy_starcie`).
   Bez niej panel startuje zmaksymalizowany (`main.dart`), nie w małym oknie; wyjście z pełnego ekranu kuchni wraca
-  do pełnego ekranu, gdy ta opcja jest włączona.
+  do pełnego ekranu, gdy ta opcja jest włączona. Test: `test/settings_screen_test.dart`.
 - Management (0048–0050): Podsumowanie dnia (`panel_day_summary`, uprawnienie `day_close`): sprzedaż według płatności
   (gotówka, karta z terminala, karta online z aplikacji i zadatki, inne), rabaty, raport dobowy z kasy fiskalnej
   (napiwków tu nie pokazujemy, są w statystykach zespołu;
@@ -667,7 +677,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Doszła tylko chwila anulowania pozycji (`order_items.cancelled_at`, trigger). Model zdarzenia z polskimi tytułami
   jest w `table_core` (`ActivityEvent`). Logów nie ma w aplikacji mobilnej (usunięte na prośbę użytkownika);
   `panel_activity(p_member_id)` zostało w bazie.
-- Dane lokalu: widoczność w aplikacji, banner, dane, poziom cen, dane właściciela, godziny, dni wyjątkowe.
+- Dane lokalu (od 9.12.2026 w Ustawieniach lokalu, kategorie Lokal i Godziny otwarcia): widoczność w aplikacji,
+  banner, dane, poziom cen, dane właściciela, godziny, dni wyjątkowe.
 - Flota (`/flota`, uprawnienie `fleet`, 0045) w układzie jak Pracownicy (4.11.2026, prośba użytkownika: lista zamiast
   kafli; `SidePanel` z „Dodaj pojazd” i filtrami Rodzaj / Stan / Dziś, tabela `_VehicleTable`: pojazd z ikoną
   w kolorze rodzaju i odznaką „Nieużywany”, rejestracja, VIN, dzisiejszy dostawca z zieloną kropką, ostatnia
@@ -931,7 +942,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Role w `restaurant_staff`: owner, manager, staff. Kierownik i właściciel zmieniają salę, menu, dane lokalu
   i odpowiadają na opinie. Obsługa prowadzi rezerwacje. Uprawnień pilnuje baza (RLS i funkcje `panel_*`).
 - Rezerwacje i plan sali tylko w planie Pro. Plan Free widzi opinie, menu, lokal i statystyki wyświetleń.
-- Dane właściciela („Dane lokalu” → „Dane właściciela”, 0043): tabela `restaurant_owner_details` (imię i nazwisko,
+- Dane właściciela („Ustawienia lokalu” → „Lokal” → „Dane właściciela”, 0043): tabela `restaurant_owner_details` (imię i nazwisko,
   telefon, e-mail, nazwa firmy, NIP, adres firmy), RLS: czyta tylko kierownik i właściciel (`has_staff_role manager`).
   W panelu tylko do odczytu; zmiana tylko w Table Dev (narzędzie zespołu Table, jeszcze go nie ma):
   `panel_set_owner_details` ma tylko rola serwisowa (0044). Nie ma ich w aplikacji Table ani w Table for employees. NIP z rejestracji lokalu
@@ -1155,7 +1166,24 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   odłączona od USB nie zgłasza błędu: Windows trzyma zadanie w kolejce i drukuje po podłączeniu.
 - Dostawy i odbiór osobisty (0039, 0040, tylko Pro): lokal włącza je w „Ustawienia lokalu” → „Dostawa i odbiór”
   (`delivery_enabled`, `pickup_enabled`, `takeaway_cash` = gotówka, `takeaway_card` = karta przy odbiorze (0074,
-  domyślnie włączona), opłata, minimalne zamówienie, obszar). Gość zamawia w aplikacji Table (przycisk „Zamów”
+  domyślnie włączona), opłata, minimalne zamówienie, obszar; od 9.12.2026 kategoria „Dostawy”).
+  Opłata według odległości (0108, 9.12.2026, prośba użytkownika: „dodaj możliwość ustawienia innej ceny dostawy
+  w zależności od KM”): „Opłata za dostawę” → „Sposób liczenia”: „Jedna opłata” albo „Według km” (`DeliveryFeeCard`
+  w `delivery_fee_card.dart`, `validateFeeTiers`): do 10 stref „do N km” z opłatą, rosnąco, km z jednym miejscem po
+  przecinku (`restaurants.delivery_fee_tiers` jsonb `[{km, fee_grosze}]`, sprawdza `private.delivery_fee_tiers_ok`;
+  `DeliveryFeeTier`, `deliveryFeeText`, `deliveryTiersText`, `DeliveryQuote` w `table_core/src/delivery_fee.dart`).
+  Przy strefach `delivery_fee_grosze` = pierwsza strefa (dla starszych wersji). Odległość to linia prosta od
+  `restaurants.location`, bez dróg. Koszyk gościa szuka wpisanego adresu w Mapbox (Geocoding v6 z `Env.mapboxToken`,
+  `AddressGeocoder` w `apps/guest/lib/data/geocoding.dart`, wynik tylko w pamięci) i pyta bazę
+  `delivery_quote(lokal, lat, lng)` (odległość, opłata, czy w obszarze): „Dostawa 8,00 zł · ok. 4,2 km od lokalu”;
+  poza ostatnią strefą albo bez znalezionego adresu zamówić się nie da. `guest_place_order(…, p_lat, p_lng)` liczy
+  opłatę sam, odrzuca adres poza strefami i bez położenia (starsza aplikacja bez `p_lat` dostaje ten komunikat)
+  i zapisuje tylko `orders.delivery_distance_m` (bez współrzędnych: wyników Mapbox nie wolno przechowywać). Panel
+  w „Nowe zamówienie” (`takeaway_form.dart`, `MapboxClient.geocode`, `PanelRepository.deliveryQuote`) pokazuje
+  odległość i opłatę, ale nie odrzuca: poza strefami opłata z ostatniej strefy, bez położenia z pierwszej
+  (`private.panel_delivery_fee`; `lat`/`lng` w danych klienta dopiero po sprawdzeniu adresu, do tego czasu „Dalej”
+  czeka). Testy: `apps/panel/test/takeaway_distance_test.dart`, `apps/guest/test/delivery_distance_test.dart`.
+  Gość zamawia w aplikacji Table (przycisk „Zamów”
   w lokalu, koszyk, `guest_place_order`; ceny liczy baza z menu), płaci kartą online, kartą przy odbiorze
   (`payment_choice = 'card_on_delivery'`: dostawcy przy drzwiach albo w lokalu; wydanie i dostarczenie zapisują
   płatność jako kartę, więc podsumowanie dnia liczy ją z terminalami) albo gotówką. Panel w „Nowe zamówienie”: Opłacone,

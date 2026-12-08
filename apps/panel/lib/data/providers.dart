@@ -602,7 +602,7 @@ final vehicleNotesProvider = FutureProvider.autoDispose.family<Map<String, List<
 );
 
 /// Ostatnio wybrana grupa zakładek w górnym pasku (Rezerwacje, Kuchnia...). Zostaje wybrana także na stronach
-/// spoza grup (Ustawienia lokalu, Dane lokalu, Edycja sali).
+/// spoza grup (Ustawienia lokalu, Drukarki, Logi, Edycja sali).
 class PanelSectionNotifier extends Notifier<String?> {
   @override
   String? build() => null;
@@ -634,7 +634,7 @@ class TabNewsNotifier extends Notifier<Set<TabNews>> {
 
 final tabNewsProvider = NotifierProvider<TabNewsNotifier, Set<TabNews>>(TabNewsNotifier.new);
 
-/// Dane właściciela w „Dane lokalu”.
+/// Dane właściciela w „Ustawienia lokalu” → „Lokal”.
 final ownerDetailsProvider = FutureProvider.autoDispose.family<OwnerDetails, String>(
   (ref, id) => (ref..cacheFor()).watch(repositoryProvider).ownerDetails(id),
 );

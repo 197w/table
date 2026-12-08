@@ -8,90 +8,275 @@ import '../../data/providers.dart';
 import '../../shared/menu_photo.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/side_panel.dart';
+import 'delivery_fee_card.dart';
 import 'schedule_conflicts.dart';
+import 'settings_categories.dart';
 
-const _weekdays = [
-  'Poniedziałek',
-  'Wtorek',
-  'Środa',
-  'Czwartek',
-  'Piątek',
-  'Sobota',
-  'Niedziela',
-];
+export 'settings_categories.dart';
 
-class ProfileScreen extends ConsumerWidget {
-  const ProfileScreen({super.key});
+const _weekdays = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
+
+/// Ostatnio otwarta kategoria ustawień: wraca po przejściu do innej zakładki.
+class SettingsCategoryNotifier extends Notifier<SettingsCategory> {
+  @override
+  SettingsCategory build() => SettingsCategory.venue;
+
+  void set(SettingsCategory category) => state = category;
+}
+
+final settingsCategoryProvider = NotifierProvider<SettingsCategoryNotifier, SettingsCategory>(
+  SettingsCategoryNotifier.new,
+);
+
+/// „Ustawienia lokalu” (od 08.12.2026 z kategoriami, prośba użytkownika: „zmień UI Ustawienia, posegreguj je
+/// dokładnie, dodaj przyciski np. Dostawy”; „Dane lokalu przenieś do Ustawienia”). Układ jak ustawienia w UniFi:
+/// po lewej zwijany panel z wyszukiwaniem i przyciskami kategorii ([SettingsCategory]), po prawej sekcje wybranej
+/// kategorii w jednej kolumnie (`SettingsSection` i `SettingsRow`). Dawna zakładka „Dane lokalu” (`/lokal`) to
+/// kategoria „Lokal” i „Godziny otwarcia”; stary adres przekierowuje tutaj.
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key, this.category});
+
+  /// Kategoria z adresu (`/ustawienia?kategoria=dostawy`). Null: ostatnio otwarta.
+  final SettingsCategory? category;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final _search = TextEditingController();
+  bool _panelOpen = true;
+  late SettingsCategory _category = widget.category ?? ref.read(settingsCategoryProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    // Kategoria z adresu zostaje zapamiętana (po zbudowaniu: provider zmienia się poza budowaniem drzewa).
+    if (widget.category case final c?) Future.microtask(() => ref.read(settingsCategoryProvider.notifier).set(c));
+  }
+
+  @override
+  void didUpdateWidget(SettingsScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.category case final c? when c != old.category) _open(c);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _open(SettingsCategory c) {
+    setState(() => _category = c);
+    Future.microtask(() => ref.read(settingsCategoryProvider.notifier).set(c));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider);
     if (restaurant == null) return const LoadingView();
+    final category = _category;
     final async = ref.watch(profileProvider(restaurant.id));
+    final query = _search.text;
+    final matches = [
+      for (final c in SettingsCategory.values)
+        if (c.match(query) case final hit?) (c, hit),
+    ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final panel = SidePanel(
+      header: const PanelTitle(icon: AppIcons.gear, title: 'Ustawienia lokalu'),
+      search: _search,
+      searchHint: 'Szukaj ustawienia',
+      onSearch: () => setState(() {}),
       children: [
-        const PageHeader(),
-        if (!restaurant.canManage)
-          const ReadOnlyBanner(
-            message: 'Dane lokalu i godziny zmienia kierownik albo właściciel.',
-          ),
-        Expanded(
-          child: async.when(
-            loading: () => const LoadingView(),
-            error: (e, _) => ErrorView(
-              error: e,
-              onRetry: () => ref.invalidate(profileProvider(restaurant.id)),
+        if (matches.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+            child: Text(
+              'Nic nie pasuje do „${query.trim()}”.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
             ),
-            data: (profile) => SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
+          ),
+        for (final (c, hit) in matches)
+          _CategoryButton(category: c, hint: hit.isEmpty ? null : hit, selected: c == category, onTap: () => _open(c)),
+      ],
+    );
+
+    final content = async.when(
+      loading: () => const LoadingView(),
+      error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(profileProvider(restaurant.id))),
+      data: (profile) {
+        final sections = _sections(category, profile, restaurant);
+        // Każda kategoria ma własne przewijanie od góry; zmiana kategorii jak zmiana zakładki.
+        return TabContent(
+          tab: category,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(32, 24, 32, 40),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 860),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _CategoryHeader(category: category),
+                    if (!restaurant.canManage && category != SettingsCategory.computer) ...[
+                      const SizedBox(height: 16),
+                      _ReadOnlyNote(
+                        message: category == SettingsCategory.inventory
+                            ? 'Okres inwentaryzacji zmienia osoba z uprawnieniem do składników.'
+                            : 'Ustawienia lokalu zmienia kierownik albo właściciel.',
+                      ),
+                    ],
+                    for (final section in sections) ...[const SizedBox(height: 28), section],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    return SidePanelLayout(
+      open: _panelOpen,
+      onToggle: () => setState(() => _panelOpen = !_panelOpen),
+      panel: panel,
+      content: content,
+    );
+  }
+
+  /// Sekcje kategorii, od góry do dołu.
+  List<Widget> _sections(SettingsCategory category, RestaurantProfile profile, PanelRestaurant restaurant) {
+    final manage = restaurant.canManage;
+    return switch (category) {
+      SettingsCategory.venue => [
+        // Widoczność i banner na górze (27.11.2026, prośba użytkownika: „Widoczność w aplikacji przenieś do Dane
+        // lokalu”; od 08.12.2026 kategoria „Lokal” w Ustawieniach).
+        RestaurantVisibilityCard(restaurant: restaurant, editable: manage, hasBanner: profile.coverUrl != null),
+        _BannerCard(profile: profile, listed: restaurant.listed, editable: manage),
+        _DetailsForm(key: ValueKey('dane-${profile.id}'), profile: profile, editable: manage),
+        // Dane właściciela czyta i zmienia tylko kierownik i właściciel.
+        if (manage) _OwnerCard(restaurantId: profile.id),
+      ],
+      SettingsCategory.hours => [
+        _HoursForm(key: ValueKey('godziny-${profile.id}'), profile: profile, editable: manage),
+        _ExceptionsCard(profile: profile, editable: manage),
+        _DayCloseCard(profile: profile, editable: manage),
+      ],
+      SettingsCategory.reservations => [
+        _ReservationSettingsCard(key: ValueKey('rezerwacje-${profile.id}'), profile: profile, editable: manage),
+        _DepositCard(key: ValueKey('zadatek-${profile.id}'), profile: profile, editable: manage),
+      ],
+      SettingsCategory.delivery => [
+        _DeliveryCard(
+          key: ValueKey('dostawa-${profile.id}'),
+          profile: profile,
+          editable: manage,
+          pro: restaurant.isPro,
+        ),
+        DeliveryFeeCard(
+          key: ValueKey('oplata-${profile.id}-${profile.delivery.feeGrosze}-${profile.delivery.feeTiers.length}'),
+          profile: profile,
+          editable: manage && restaurant.isPro,
+        ),
+        _DeliveryRulesCard(
+          key: ValueKey('zasady-${profile.id}'),
+          profile: profile,
+          editable: manage,
+          pro: restaurant.isPro,
+        ),
+        _PlatformsCard(profile: profile, editable: manage),
+      ],
+      SettingsCategory.staff => [_SchedulePeriodCard(profile: profile, editable: manage)],
+      SettingsCategory.inventory => [
+        _InventoryPeriodCard(
+          profile: profile,
+          editable: ref.watch(memberPermissionsProvider).contains('inventory_edit'),
+        ),
+      ],
+      SettingsCategory.computer => [const _ThisComputerCard()],
+    };
+  }
+}
+
+/// Przycisk kategorii w panelu: ikona, nazwa i opis (przy wyszukiwaniu pasujący wiersz). Wybrana w kolorze akcentu
+/// na jasnym tle, jak zakładki w ustawieniach UniFi.
+class _CategoryButton extends StatefulWidget {
+  const _CategoryButton({required this.category, required this.selected, required this.onTap, this.hint});
+
+  final SettingsCategory category;
+  final bool selected;
+  final VoidCallback onTap;
+
+  /// Pasujący wiersz przy wyszukiwaniu, zamiast opisu.
+  final String? hint;
+
+  @override
+  State<_CategoryButton> createState() => _CategoryButtonState();
+}
+
+class _CategoryButtonState extends State<_CategoryButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final selected = widget.selected;
+    final color = selected ? AppColors.accent : AppColors.text;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: widget.category.label,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: selected
+                    ? AppColors.accentTint
+                    : _hover
+                    ? AppColors.surfaceRaised
+                    : null,
+                borderRadius: BorderRadius.circular(10),
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Widoczność i banner na górze (27.11.2026, prośba użytkownika: „Widoczność w aplikacji
-                        // przenieś do Dane lokalu”; logo usunięte).
-                        RestaurantVisibilityCard(
-                          restaurant: restaurant,
-                          editable: restaurant.canManage,
-                          hasBanner: profile.coverUrl != null,
-                        ),
-                        const SizedBox(height: 20),
-                        _BannerCard(profile: profile, listed: restaurant.listed, editable: restaurant.canManage),
-                        const SizedBox(height: 20),
-                        _DetailsForm(
-                          key: ValueKey('dane-${profile.id}'),
-                          profile: profile,
-                          editable: restaurant.canManage,
-                        ),
-                        // Dane właściciela czyta i zmienia tylko kierownik i właściciel.
-                        if (restaurant.canManage) ...[
-                          const SizedBox(height: 20),
-                          _OwnerCard(restaurantId: profile.id),
-                        ],
-                      ],
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Glyph(
+                      selected ? widget.category.icon.duotone : widget.category.icon,
+                      size: 20,
+                      color: selected ? AppColors.accent : AppColors.textMuted,
                     ),
                   ),
-                  const SizedBox(width: 20),
+                  const SizedBox(width: 12),
                   Expanded(
-                    flex: 2,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _HoursForm(
-                          key: ValueKey('godziny-${profile.id}'),
-                          profile: profile,
-                          editable: restaurant.canManage,
+                        Text(
+                          widget.category.label,
+                          style: text.bodyMedium?.copyWith(color: color, fontWeight: FontWeight.w600),
                         ),
-                        const SizedBox(height: 20),
-                        _ExceptionsCard(
-                          profile: profile,
-                          editable: restaurant.canManage,
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.hint ?? widget.category.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(
+                            color: widget.hint != null ? AppColors.accent : AppColors.textMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -101,77 +286,67 @@ class ProfileScreen extends ConsumerWidget {
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
 
-/// „Ustawienia lokalu”: jak lokal działa w Table. Rezerwacje w aplikacji, grafik pracowników,
-/// okres inwentaryzacji oraz dostawa i odbiór. Widoczność w aplikacji, banner, adres i godziny są w „Dane lokalu”.
-class SettingsScreen extends ConsumerWidget {
-  const SettingsScreen({super.key});
+/// Nazwa i opis kategorii nad jej sekcjami.
+class _CategoryHeader extends StatelessWidget {
+  const _CategoryHeader({required this.category});
+
+  final SettingsCategory category;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final restaurant = ref.watch(currentRestaurantProvider);
-    if (restaurant == null) return const LoadingView();
-    final async = ref.watch(profileProvider(restaurant.id));
-    final canInventory = ref.watch(memberPermissionsProvider).contains('inventory_edit');
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const PageHeader(),
-        if (!restaurant.canManage)
-          const ReadOnlyBanner(message: 'Ustawienia lokalu zmienia kierownik albo właściciel.'),
-        Expanded(
-          child: async.when(
-            loading: () => const LoadingView(),
-            error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(profileProvider(restaurant.id))),
-            // Lista jak ustawienia w UniFi (1.11.2026, prośba użytkownika): jedna kolumna sekcji,
-            // w wierszach nazwa po lewej i przełącznik albo pole po prawej.
-            data: (profile) => SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(32, 0, 32, 40),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 860),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (i, section) in [
-                        _ReservationSettingsCard(
-                          key: ValueKey('rezerwacje-${profile.id}'),
-                          profile: profile,
-                          editable: restaurant.canManage,
-                        ),
-                        _DepositCard(
-                          key: ValueKey('zadatek-${profile.id}'),
-                          profile: profile,
-                          editable: restaurant.canManage,
-                        ),
-                        _DeliveryCard(
-                          key: ValueKey('dostawa-${profile.id}'),
-                          profile: profile,
-                          editable: restaurant.canManage,
-                          pro: restaurant.isPro,
-                        ),
-                        _PlatformsCard(profile: profile, editable: restaurant.canManage),
-                        _DayCloseCard(profile: profile, editable: restaurant.canManage),
-                        _SchedulePeriodCard(profile: profile, editable: restaurant.canManage),
-                        _InventoryPeriodCard(profile: profile, editable: canInventory),
-                        const _ThisComputerCard(),
-                      ].indexed) ...[
-                        if (i > 0) const SizedBox(height: 32),
-                        section,
-                      ],
-                    ],
-                  ),
-                ),
-              ),
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          Glyph(category.icon.duotone, size: 28, color: AppColors.accent),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(category.label, style: text.headlineSmall),
+                const SizedBox(height: 2),
+                Text(category.description, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
+              ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Informacja o podglądzie bez prawa do zmian, nad sekcjami kategorii.
+class _ReadOnlyNote extends StatelessWidget {
+  const _ReadOnlyNote({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceRaised,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.ring),
+      ),
+      child: Row(
+        children: [
+          Glyph(AppIcons.lock, size: 16, color: AppColors.textMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(message, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -206,7 +381,8 @@ class _RestaurantVisibilityCardState extends ConsumerState<RestaurantVisibilityC
       final ok = await confirm(
         context,
         title: 'Ukryć lokal w aplikacji?',
-        message: 'Klienci przestaną widzieć lokal w aplikacji Table: nie znajdą go w wyszukiwarce, nie zarezerwują '
+        message:
+            'Klienci przestaną widzieć lokal w aplikacji Table: nie znajdą go w wyszukiwarce, nie zarezerwują '
             'stolika i nie złożą zamówienia. Złożone rezerwacje i zamówienia zostają. Włączysz to tutaj w każdej chwili.',
         action: 'Ukryj lokal',
         destructive: true,
@@ -233,39 +409,23 @@ class _RestaurantVisibilityCardState extends ConsumerState<RestaurantVisibilityC
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     final listed = widget.restaurant.listed;
     // Ukryty lokal bez banneru: przełącznik wyłączony, z powodem (baza i tak by odmówiła).
     final blocked = !listed && !widget.hasBanner;
-    return PanelCard(
+    return SettingsSection(
       title: 'Widoczność w aplikacji',
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Lokal widoczny dla klientów', style: text.titleSmall),
-                const SizedBox(height: 4),
-                Text(
-                  listed
-                      ? 'Klienci znajdą lokal w aplikacji Table i mogą rezerwować stolik oraz zamawiać.'
-                      : blocked
-                      ? 'Lokal jest ukryty. Żeby go włączyć, dodaj najpierw banner poniżej.'
-                      : 'Lokal jest ukryty: nie ma go w wyszukiwarce i nie przyjmuje rezerwacji ani zamówień '
-                            'z aplikacji.',
-                  style: text.bodyMedium?.copyWith(color: blocked ? AppColors.warning : AppColors.textMuted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          Switch(
-            value: listed,
-            onChanged: widget.editable && !_busy && !blocked ? _set : null,
-          ),
-        ],
-      ),
+      children: [
+        SettingsRow(
+          title: 'Lokal widoczny dla klientów',
+          description: listed
+              ? 'Klienci znajdą lokal w aplikacji Table i mogą rezerwować stolik oraz zamawiać.'
+              : blocked
+              ? 'Lokal jest ukryty. Żeby go włączyć, dodaj najpierw banner poniżej.'
+              : 'Lokal jest ukryty: nie ma go w wyszukiwarce i nie przyjmuje rezerwacji ani zamówień z aplikacji.',
+          descriptionColor: blocked ? AppColors.warning : null,
+          trailing: Switch(value: listed, onChanged: widget.editable && !_busy && !blocked ? _set : null),
+        ),
+      ],
     );
   }
 }
@@ -326,7 +486,8 @@ class _PlatformsCardState extends ConsumerState<_PlatformsCard> {
     ];
     return SettingsSection(
       title: 'Platformy dostaw',
-      description: 'W podsumowaniu dnia przy każdej platformie wpiszesz kwotę sprzedaży. Liczy się osobno, '
+      description:
+          'W podsumowaniu dnia przy każdej platformie wpiszesz kwotę sprzedaży. Liczy się osobno, '
           'poza kasą fiskalną i obrotem w panelu.',
       children: [
         if (names.isEmpty) const SettingsRow(title: 'Brak platform', muted: true),
@@ -396,10 +557,7 @@ class _ThisComputerCard extends ConsumerWidget {
           description: fullscreen
               ? 'Panel startuje bez ramki okna i paska zadań. Wyłącz, żeby wrócić do okna.'
               : 'Panel otwiera się na całe okno. Włącz, żeby startował na pełnym ekranie, bez paska zadań.',
-          trailing: Switch(
-            value: fullscreen,
-            onChanged: (v) => ref.read(startFullscreenProvider.notifier).set(v),
-          ),
+          trailing: Switch(value: fullscreen, onChanged: (v) => ref.read(startFullscreenProvider.notifier).set(v)),
         ),
       ],
     );
@@ -550,11 +708,9 @@ class _DepositCardState extends ConsumerState<_DepositCard> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(repositoryProvider).setDeposit(
-        widget.profile.id,
-        minParty: _on ? _minParty : null,
-        perPersonGrosze: _on ? perPerson : null,
-      );
+      await ref
+          .read(repositoryProvider)
+          .setDeposit(widget.profile.id, minParty: _on ? _minParty : null, perPersonGrosze: _on ? perPerson : null);
       ref.invalidate(profileProvider(widget.profile.id));
       if (mounted) showMessage(context, _on ? 'Zadatek zapisany.' : 'Zadatek wyłączony.', tone: ToastTone.success);
     } catch (e) {
@@ -630,7 +786,8 @@ class _DayCloseCardState extends ConsumerState<_DayCloseCard> {
   bool _busy = false;
 
   static final _options = [
-    for (var m = 0; m <= 6 * 60; m += 30) '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}',
+    for (var m = 0; m <= 6 * 60; m += 30)
+      '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}',
   ];
 
   Future<void> _set(String value) async {
@@ -643,7 +800,9 @@ class _DayCloseCardState extends ConsumerState<_DayCloseCard> {
       if (mounted) {
         showMessage(
           context,
-          value == '00:00' ? 'Dzień kończy się o północy.' : 'Dzień kończy się o $value: sprzedaż po północy liczy się do poprzedniego dnia.',
+          value == '00:00'
+              ? 'Dzień kończy się o północy.'
+              : 'Dzień kończy się o $value: sprzedaż po północy liczy się do poprzedniego dnia.',
         );
       }
     } catch (e) {
@@ -661,16 +820,16 @@ class _DayCloseCardState extends ConsumerState<_DayCloseCard> {
       children: [
         SettingsRow(
           title: 'Dzień kończy się o',
-          description: 'Lokal otwarty do 2 w nocy ustawia 02:00: sprzedaż do tej godziny liczy się do poprzedniego dnia '
+          description:
+              'Lokal otwarty do 2 w nocy ustawia 02:00: sprzedaż do tej godziny liczy się do poprzedniego dnia '
               'w podsumowaniu dnia, statystykach, Historii zamówień i eksporcie.',
           trailing: SizedBox(
-            width: 140,
+            width: 190,
             child: PanelSelect<String>(
               key: ValueKey(current),
               initialValue: _options.contains(current) ? current : null,
               items: [
-                for (final o in _options)
-                  DropdownMenuItem(value: o, child: Text(o == '00:00' ? '00:00 (północ)' : o)),
+                for (final o in _options) DropdownMenuItem(value: o, child: Text(o == '00:00' ? '00:00 (północ)' : o)),
               ],
               onChanged: !widget.editable || _busy
                   ? null
@@ -744,9 +903,7 @@ class _DetailsForm extends ConsumerStatefulWidget {
 
 class _DetailsFormState extends ConsumerState<_DetailsForm> {
   late final _name = TextEditingController(text: widget.profile.name);
-  late final _description = TextEditingController(
-    text: widget.profile.description ?? '',
-  );
+  late final _description = TextEditingController(text: widget.profile.description ?? '');
   late final _address = TextEditingController(text: widget.profile.address);
   late final _city = TextEditingController(text: widget.profile.city);
   late final _phone = TextEditingController(text: widget.profile.phone);
@@ -773,9 +930,7 @@ class _DetailsFormState extends ConsumerState<_DetailsForm> {
     try {
       await ref.read(repositoryProvider).updateProfile(widget.profile.id, {
         'name': _name.text.trim(),
-        'description': _description.text.trim().isEmpty
-            ? null
-            : _description.text.trim(),
+        'description': _description.text.trim().isEmpty ? null : _description.text.trim(),
         'address': _address.text.trim(),
         'city': _city.text.trim(),
         'phone': _phone.text.replaceAll(' ', ''),
@@ -799,106 +954,58 @@ class _DetailsFormState extends ConsumerState<_DetailsForm> {
     final cuisines = {...cuisineNames};
     cuisines.putIfAbsent(_cuisine, () => cuisineLabel(_cuisine));
 
-    return PanelCard(
+    Widget input(TextEditingController c, {int? maxLength, List<TextInputFormatter>? formatters}) => SizedBox(
+      width: 320,
+      child: TextField(
+        controller: c,
+        enabled: enabled,
+        maxLength: maxLength,
+        inputFormatters: formatters,
+        decoration: const InputDecoration(counterText: ''),
+      ),
+    );
+
+    return SettingsSection(
       title: 'Dane lokalu',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _name,
-            enabled: enabled,
-            maxLength: 80,
-            decoration: const InputDecoration(labelText: 'Nazwa', counterText: ''),
+      description: 'Tak lokal widzą goście w aplikacji Table.',
+      footer: enabled ? FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz dane')) : null,
+      children: [
+        SettingsRow(title: 'Nazwa', trailing: input(_name, maxLength: 80)),
+        SettingsRow(
+          title: 'Kuchnia',
+          trailing: SizedBox(
+            width: 320,
+            child: PanelSelect<String>(
+              initialValue: _cuisine,
+              items: [for (final e in cuisines.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+              onChanged: enabled ? (v) => setState(() => _cuisine = v!) : null,
+            ),
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: PanelSelect<String>(
-                  initialValue: _cuisine,
-                  decoration: const InputDecoration(labelText: 'Kuchnia'),
-                  items: [
-                    for (final e in cuisines.entries)
-                      DropdownMenuItem(value: e.key, child: Text(e.value)),
-                  ],
-                  onChanged: enabled ? (v) => setState(() => _cuisine = v!) : null,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _phone,
-                  enabled: enabled,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')),
-                  ],
-                  decoration: const InputDecoration(labelText: 'Telefon do rezerwacji'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          TextField(
+        ),
+        SettingsRow(
+          title: 'Telefon do rezerwacji',
+          trailing: input(_phone, formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))]),
+        ),
+        SettingsRow(title: 'Adres', description: 'Ulica i numer.', trailing: input(_address, maxLength: 120)),
+        SettingsRow(title: 'Miasto', trailing: input(_city, maxLength: 80)),
+        SettingsRow(
+          title: 'Opis',
+          description: 'Czym wyróżnia się kuchnia, co warto zamówić. Widać go na stronie lokalu.',
+          below: TextField(
             controller: _description,
             enabled: enabled,
             minLines: 3,
             maxLines: 6,
             maxLength: 600,
-            decoration: const InputDecoration(
-              labelText: 'Opis',
-              alignLabelWithHint: true,
-              hintText: 'Czym wyróżnia się kuchnia, co warto zamówić.',
-            ),
+            decoration: const InputDecoration(hintText: 'Na przykład: pierogi lepione na miejscu, sezonowe nadzienia.'),
           ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: _address,
-                  enabled: enabled,
-                  decoration: const InputDecoration(labelText: 'Adres'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _city,
-                  enabled: enabled,
-                  decoration: const InputDecoration(labelText: 'Miasto'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Text(
-                'Poziom cen: ${Fmt.priceLevel(widget.profile.priceLevel)}',
-                style: text.bodyMedium,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'liczony z cen podanych w zweryfikowanych opiniach',
-                  style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                ),
-              ),
-            ],
-          ),
-          if (enabled) ...[
-            const SizedBox(height: 20),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                onPressed: _busy ? null : _save,
-                child: const Text('Zapisz dane'),
-              ),
-            ),
-          ],
-        ],
-      ),
+        ),
+        SettingsRow(
+          title: 'Poziom cen',
+          description: 'Liczony z cen podanych w zweryfikowanych opiniach.',
+          trailing: Text(Fmt.priceLevel(widget.profile.priceLevel), style: text.titleMedium),
+        ),
+      ],
     );
   }
 }
@@ -932,11 +1039,7 @@ class _HoursFormState extends ConsumerState<_HoursForm> {
     for (final x in widget.profile.hours) {
       if (x.weekday == i + 1) h = x;
     }
-    return _DayHours(
-      open: h != null,
-      opens: _parse(h?.opens ?? '12:00'),
-      closes: _parse(h?.closes ?? '22:00'),
-    );
+    return _DayHours(open: h != null, opens: _parse(h?.opens ?? '12:00'), closes: _parse(h?.closes ?? '22:00'));
   });
   bool _busy = false;
 
@@ -945,8 +1048,7 @@ class _HoursFormState extends ConsumerState<_HoursForm> {
     return TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
   }
 
-  static String _format(TimeOfDay t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  static String _format(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   Future<void> _pick(int day, bool opens) async {
     final d = _days[day];
@@ -987,9 +1089,7 @@ class _HoursFormState extends ConsumerState<_HoursForm> {
         );
         return;
       }
-      hours.add(
-        OpeningHours(weekday: i + 1, opens: _format(d.opens), closes: _format(d.closes)),
-      );
+      hours.add(OpeningHours(weekday: i + 1, opens: _format(d.opens), closes: _format(d.closes)));
     }
     setState(() => _busy = true);
     try {
@@ -1025,74 +1125,44 @@ class _HoursFormState extends ConsumerState<_HoursForm> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final enabled = widget.editable;
-    return PanelCard(
+    return SettingsSection(
       title: 'Godziny otwarcia',
-      trailing: enabled
-          ? TextButton(
-              onPressed: _copyMondayToAll,
-              child: const Text('Jak w poniedziałek'),
+      description: 'Zamknięcie wcześniej niż otwarcie (np. 12:00–02:00) to zamknięcie po północy, następnego dnia.',
+      footer: enabled
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(onPressed: _copyMondayToAll, child: const Text('Jak w poniedziałek')),
+                const SizedBox(width: 8),
+                FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz godziny')),
+              ],
             )
           : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < 7; i++)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 108,
-                    child: Text(_weekdays[i], style: text.bodyMedium),
+      children: [
+        for (var i = 0; i < 7; i++)
+          SettingsRow(
+            title: _weekdays[i],
+            description: _days[i].open && closesNextDay(_days[i].opens, _days[i].closes)
+                ? 'Zamknięcie następnego dnia'
+                : null,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_days[i].open) ...[
+                  _TimeButton(value: _format(_days[i].opens), onTap: enabled ? () => _pick(i, true) : null),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text('–', style: text.bodyMedium),
                   ),
-                  Switch(
-                    value: _days[i].open,
-                    onChanged: enabled
-                        ? (v) => setState(() => _days[i].open = v)
-                        : null,
-                  ),
-                  const SizedBox(width: 10),
-                  if (_days[i].open) ...[
-                    _TimeButton(
-                      value: _format(_days[i].opens),
-                      onTap: enabled ? () => _pick(i, true) : null,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text('–', style: text.bodyMedium),
-                    ),
-                    _TimeButton(
-                      value: _format(_days[i].closes),
-                      onTap: enabled ? () => _pick(i, false) : null,
-                    ),
-                    if (closesNextDay(_days[i].opens, _days[i].closes))
-                      Padding(
-                        padding: const EdgeInsets.only(left: 10),
-                        child: Text(
-                          'następnego dnia',
-                          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                        ),
-                      ),
-                  ] else
-                    Text(
-                      'Zamknięte',
-                      style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-                    ),
-                ],
-              ),
+                  _TimeButton(value: _format(_days[i].closes), onTap: enabled ? () => _pick(i, false) : null),
+                ] else
+                  Text('Zamknięte', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
+                const SizedBox(width: 16),
+                Switch(value: _days[i].open, onChanged: enabled ? (v) => setState(() => _days[i].open = v) : null),
+              ],
             ),
-          if (enabled) ...[
-            const SizedBox(height: 16),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                onPressed: _busy ? null : _save,
-                child: const Text('Zapisz godziny'),
-              ),
-            ),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -1106,10 +1176,7 @@ class _ExceptionsCard extends ConsumerWidget {
   final bool editable;
 
   Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final saved = await showDialog<OpeningException>(
-      context: context,
-      builder: (_) => const _ExceptionDialog(),
-    );
+    final saved = await showDialog<OpeningException>(context: context, builder: (_) => const _ExceptionDialog());
     if (saved == null || !context.mounted) return;
     final repo = ref.read(repositoryProvider);
     try {
@@ -1153,71 +1220,43 @@ class _ExceptionsCard extends ConsumerWidget {
     }
   }
 
-  static bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final text = Theme.of(context).textTheme;
     final async = ref.watch(exceptionsProvider(profile.id));
 
-    return PanelCard(
+    final add = editable
+        ? OutlinedButton.icon(
+            onPressed: () => _add(context, ref),
+            icon: const Glyph(AppIcons.plus, size: 16),
+            label: const Text('Dodaj dzień'),
+          )
+        : null;
+    return SettingsSection(
       title: 'Dni wyjątkowe',
-      trailing: editable
-          ? TextButton.icon(
-              onPressed: () => _add(context, ref),
-              icon: const Glyph(AppIcons.plus, size: 16),
-              label: const Text('Dodaj dzień'),
-            )
-          : null,
-      child: async.when(
-        loading: () => const SizedBox(height: 60, child: LoadingView()),
-        error: (e, _) => Text(errorText(e)),
-        data: (items) {
-          if (items.isEmpty) {
-            return Text(
-              'Święto, remont, impreza zamknięta? Dodaj dzień, a goście nie zarezerwują '
-              'stolika, kiedy lokal jest zamknięty.',
-              style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final e in items)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(Fmt.capitalize(Fmt.dayLong(e.day)), style: text.labelLarge),
-                            Text(
-                              [
-                                e.closed ? 'Zamknięte' : '${e.opens}–${e.closes}',
-                                if (e.note != null && e.note!.isNotEmpty) e.note!,
-                              ].join(' · '),
-                              style: text.bodySmall?.copyWith(
-                                color: e.closed ? AppColors.error : AppColors.textMuted,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (editable)
-                        DeleteButton(
-                          tooltip: 'Usuń dzień wyjątkowy',
-                          onPressed: () => _delete(context, ref, e),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
-          );
-        },
+      description:
+          'Święto, remont, impreza zamknięta albo inne godziny w jeden dzień. W te dni goście widzą tylko '
+          'pasujące terminy.',
+      footer: add,
+      children: async.when(
+        loading: () => [const SizedBox(height: 60, child: LoadingView())],
+        error: (e, _) => [SettingsRow(title: errorText(e), muted: true)],
+        data: (items) => [
+          if (items.isEmpty) const SettingsRow(title: 'Brak dni wyjątkowych', muted: true),
+          for (final e in items)
+            SettingsRow(
+              title: Fmt.capitalize(Fmt.dayLong(e.day)),
+              description: [
+                e.closed ? 'Zamknięte' : '${e.opens}–${e.closes}',
+                if (e.note != null && e.note!.isNotEmpty) e.note!,
+              ].join(' · '),
+              descriptionColor: e.closed ? AppColors.error : null,
+              trailing: editable
+                  ? DeleteButton(tooltip: 'Usuń dzień wyjątkowy', onPressed: () => _delete(context, ref, e), size: 18)
+                  : null,
+            ),
+        ],
       ),
     );
   }
@@ -1244,8 +1283,7 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
     super.dispose();
   }
 
-  static String _format(TimeOfDay t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  static String _format(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   Future<void> _pickDay() async {
     final now = DateTime.now();
@@ -1294,9 +1332,7 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
             OutlinedButton.icon(
               onPressed: _pickDay,
               icon: const Glyph(AppIcons.calendar, size: 16),
-              label: Text(
-                _day == null ? 'Wybierz dzień' : Fmt.capitalize(Fmt.dayLong(_day!)),
-              ),
+              label: Text(_day == null ? 'Wybierz dzień' : Fmt.capitalize(Fmt.dayLong(_day!))),
             ),
             const SizedBox(height: 14),
             Align(
@@ -1332,10 +1368,7 @@ class _ExceptionDialogState extends State<_ExceptionDialog> {
                   if (closesNextDay(_opens, _closes))
                     Padding(
                       padding: const EdgeInsets.only(left: 10),
-                      child: Text(
-                        'następnego dnia',
-                        style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                      ),
+                      child: Text('następnego dnia', style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
                     ),
                 ],
               ),
@@ -1378,10 +1411,7 @@ class _TimeButton extends StatelessWidget {
         minimumSize: const Size(74, 40),
         padding: const EdgeInsets.symmetric(horizontal: 10),
       ),
-      child: Text(
-        value,
-        style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
-      ),
+      child: Text(value, style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
     );
   }
 }
@@ -1456,71 +1486,76 @@ class _BannerCardState extends ConsumerState<_BannerCard> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final url = widget.profile.coverUrl;
-    return PanelCard(
+    return SettingsSection(
       title: 'Banner lokalu',
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox(
-              width: 192,
-              height: 108,
-              child: url == null
-                  ? ColoredBox(
-                      color: AppColors.surfaceRaised,
-                      child: Center(child: Glyph(AppIcons.forkKnife, size: 28, color: AppColors.textMuted)),
-                    )
-                  : Image.network(
-                      url,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => ColoredBox(color: AppColors.surfaceRaised),
-                    ),
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Wymiary: ${ImageSpec.banner.label}, JPG, PNG albo WEBP.',
-                  style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Zdjęcie jedzenia albo wnętrza na liście lokali i na górze strony lokalu w aplikacji Table. Tak duży '
-                  'jest banner na tablecie; na telefonach aplikacja pokazuje cały obraz, tylko mniejszy. Plik '
-                  'o innych wymiarach panel przytnie od środka do 16:9 i dopasuje rozmiar. Bez banneru lokal nie może '
-                  'być widoczny w aplikacji.',
-                  style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-                ),
-                if (widget.editable) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: _busy ? null : _pick,
-                        icon: const Glyph(AppIcons.plus, size: 16),
-                        label: Text(url == null ? 'Wgraj banner' : 'Zmień banner'),
-                      ),
-                      // Widoczny lokal nie może zostać bez banneru (0099): najpierw trzeba go ukryć.
-                      if (url != null && !widget.listed) ...[
-                        const SizedBox(width: 8),
-                        TextButton(
-                          onPressed: _busy ? null : _remove,
-                          style: TextButton.styleFrom(foregroundColor: AppColors.error),
-                          child: const Text('Usuń'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: SizedBox(
+                  width: 192,
+                  height: 108,
+                  child: url == null
+                      ? ColoredBox(
+                          color: AppColors.surfaceRaised,
+                          child: Center(child: Glyph(AppIcons.forkKnife, size: 28, color: AppColors.textMuted)),
+                        )
+                      : Image.network(
+                          url,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => ColoredBox(color: AppColors.surfaceRaised),
                         ),
-                      ],
+                ),
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Wymiary: ${ImageSpec.banner.label}, JPG, PNG albo WEBP.',
+                      style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Zdjęcie jedzenia albo wnętrza na liście lokali i na górze strony lokalu w aplikacji Table. Tak duży '
+                      'jest banner na tablecie; na telefonach aplikacja pokazuje cały obraz, tylko mniejszy. Plik '
+                      'o innych wymiarach panel przytnie od środka do 16:9 i dopasuje rozmiar. Bez banneru lokal nie może '
+                      'być widoczny w aplikacji.',
+                      style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+                    ),
+                    if (widget.editable) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          FilledButton.icon(
+                            onPressed: _busy ? null : _pick,
+                            icon: const Glyph(AppIcons.plus, size: 16),
+                            label: Text(url == null ? 'Wgraj banner' : 'Zmień banner'),
+                          ),
+                          // Widoczny lokal nie może zostać bez banneru (0099): najpierw trzeba go ukryć.
+                          if (url != null && !widget.listed) ...[
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed: _busy ? null : _remove,
+                              style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                              child: const Text('Usuń'),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
-                  ),
-                ],
-              ],
-            ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1576,7 +1611,8 @@ class _SchedulePeriodCardState extends ConsumerState<_SchedulePeriodCard> {
       children: [
         SettingsRow(
           title: 'Okres zgłaszania',
-          description: 'Na jaki okres pracownicy zgłaszają w aplikacji Table for employees, od której do której '
+          description:
+              'Na jaki okres pracownicy zgłaszają w aplikacji Table for employees, od której do której '
               'mogą pracować. Zgłaszają jeden okres naraz: najbliższy następny, którego termin jeszcze nie minął '
               '(w aplikacji te dni są zielone). Wcześniej ani później się nie da.',
           trailing: IgnorePointer(
@@ -1592,7 +1628,8 @@ class _SchedulePeriodCardState extends ConsumerState<_SchedulePeriodCard> {
         ),
         SettingsRow(
           title: 'Termin zgłaszania dyspozycyjności',
-          description: 'Do kiedy pracownicy wpisują godziny na następny okres. Po terminie wpisywanie w aplikacji '
+          description:
+              'Do kiedy pracownicy wpisują godziny na następny okres. Po terminie wpisywanie w aplikacji '
               'się wyłącza, a dni bez zgłoszenia są „Niedostępny”.',
           trailing: IgnorePointer(
             ignoring: !widget.editable || _busy,
@@ -1639,10 +1676,18 @@ class _OwnerCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(ownerDetailsProvider(restaurantId));
     return async.when(
-      loading: () => const PanelCard(title: 'Dane właściciela', child: SizedBox(height: 120, child: LoadingView())),
-      error: (e, _) => PanelCard(
+      loading: () => const SettingsSection(
         title: 'Dane właściciela',
-        child: ErrorView(error: e, onRetry: () => ref.invalidate(ownerDetailsProvider(restaurantId))),
+        children: [SizedBox(height: 120, child: LoadingView())],
+      ),
+      error: (e, _) => SettingsSection(
+        title: 'Dane właściciela',
+        children: [
+          SizedBox(
+            height: 200,
+            child: ErrorView(error: e, onRetry: () => ref.invalidate(ownerDetailsProvider(restaurantId))),
+          ),
+        ],
       ),
       data: (details) => _OwnerView(details: details),
     );
@@ -1658,43 +1703,32 @@ class _OwnerView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    Widget field(String label, String? value) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
-        const SizedBox(height: 3),
-        SelectableText(
-          value == null || value.isEmpty ? '—' : value,
-          style: text.bodyLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
-      ],
-    );
-    Widget row(Widget a, Widget b) => Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [Expanded(child: a), const SizedBox(width: 16), Expanded(child: b)],
-    );
     final nip = details.nip;
 
-    return PanelCard(
+    return SettingsSection(
       title: 'Dane właściciela',
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Glyph(AppIcons.lock, size: 14, color: AppColors.textMuted),
-          const SizedBox(width: 6),
-          Text('Tylko do odczytu', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          row(field('Imię i nazwisko', details.ownerName), field('Telefon', details.ownerPhone)),
-          const SizedBox(height: 14),
-          row(field('E-mail', details.ownerEmail), field('NIP', nip == null ? null : _formatNip(nip))),
-          const SizedBox(height: 14),
-          row(field('Nazwa firmy', details.companyName), field('Adres firmy', details.companyAddress)),
-        ],
-      ),
+      description: 'Tylko do odczytu. Zmienia je zespół Table.',
+      children: [
+        for (final (label, value) in [
+          ('Imię i nazwisko', details.ownerName),
+          ('Telefon', details.ownerPhone),
+          ('E-mail', details.ownerEmail),
+          ('Nazwa firmy', details.companyName),
+          ('NIP', nip == null ? null : _formatNip(nip)),
+          ('Adres firmy', details.companyAddress),
+        ])
+          SettingsRow(
+            title: label,
+            trailing: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SelectableText(
+                value == null || value.isEmpty ? '—' : value,
+                textAlign: TextAlign.right,
+                style: text.bodyMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1705,7 +1739,9 @@ class _OwnerView extends StatelessWidget {
 }
 
 /// Dostawa i odbiór osobisty: goście zamawiają w aplikacji Table, płacą kartą online albo (jeśli lokal
-/// pozwoli) gotówką. Dostawy rozwożą dostawcy z kolejki w Table for employees.
+/// pozwoli) gotówką albo kartą przy odbiorze. Dostawy rozwożą dostawcy z kolejki w Table for employees.
+/// Przełączniki zapisują się od razu (od 08.12.2026, kategoria „Dostawy”); opłata jest w [DeliveryFeeCard],
+/// minimalne zamówienie, obszar i limity w [_DeliveryRulesCard].
 class _DeliveryCard extends ConsumerStatefulWidget {
   const _DeliveryCard({super.key, required this.profile, required this.editable, required this.pro});
 
@@ -1719,7 +1755,127 @@ class _DeliveryCard extends ConsumerStatefulWidget {
 
 class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
   late DeliverySettings _s = widget.profile.delivery;
-  late final _fee = TextEditingController(text: groszeToText(widget.profile.delivery.feeGrosze));
+  bool _busy = false;
+
+  @override
+  void didUpdateWidget(_DeliveryCard old) {
+    super.didUpdateWidget(old);
+    if (!_busy) _s = widget.profile.delivery;
+  }
+
+  Future<void> _set(String column, bool value, DeliverySettings next, String done) async {
+    final before = _s;
+    setState(() {
+      _s = next;
+      _busy = true;
+    });
+    try {
+      await ref.read(repositoryProvider).updateProfile(widget.profile.id, {column: value});
+      ref.invalidate(profileProvider(widget.profile.id));
+      if (mounted) showMessage(context, done, tone: ToastTone.success);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _s = before);
+        showError(context, e);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.editable && widget.pro && !_busy;
+    SettingsRow toggle(String title, String description, bool value, ValueChanged<bool> onChanged) => SettingsRow(
+      title: title,
+      description: description,
+      trailing: Switch(value: value, onChanged: enabled ? onChanged : null),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsSection(
+          title: 'Dostawa i odbiór',
+          description: widget.pro
+              ? 'Goście zamawiają w aplikacji Table. Zamówienia trafiają do zakładek Dostawy i Odbiór.'
+              : 'Zamówienia z dostawą i na wynos są w planie Pro.',
+          children: [
+            toggle(
+              'Dostawa',
+              'Dowozicie zamówienia pod adres gościa.',
+              _s.deliveryEnabled,
+              (v) => _set('delivery_enabled', v, _copy(delivery: v), v ? 'Dostawa włączona.' : 'Dostawa wyłączona.'),
+            ),
+            toggle(
+              'Odbiór osobisty',
+              'Gość odbiera zamówienie w lokalu.',
+              _s.pickupEnabled,
+              (v) => _set(
+                'pickup_enabled',
+                v,
+                _copy(pickup: v),
+                v ? 'Odbiór osobisty włączony.' : 'Odbiór osobisty wyłączony.',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 28),
+        SettingsSection(
+          title: 'Płatność',
+          description: 'Kartą online gość płaci zawsze. Poniżej płatności przy drzwiach albo w lokalu.',
+          children: [
+            toggle(
+              'Gotówka',
+              'Dostawca albo obsługa przyjmuje gotówkę.',
+              _s.cash,
+              (v) => _set('takeaway_cash', v, _copy(cash: v), v ? 'Gotówka włączona.' : 'Gotówka wyłączona.'),
+            ),
+            toggle(
+              'Karta przy odbiorze',
+              'Płatność terminalem u dostawcy albo w lokalu.',
+              _s.card,
+              (v) => _set(
+                'takeaway_card',
+                v,
+                _copy(card: v),
+                v ? 'Karta przy odbiorze włączona.' : 'Karta przy odbiorze wyłączona.',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  DeliverySettings _copy({bool? delivery, bool? pickup, bool? cash, bool? card}) => DeliverySettings(
+    deliveryEnabled: delivery ?? _s.deliveryEnabled,
+    pickupEnabled: pickup ?? _s.pickupEnabled,
+    cash: cash ?? _s.cash,
+    card: card ?? _s.card,
+    feeGrosze: _s.feeGrosze,
+    feeTiers: _s.feeTiers,
+    minGrosze: _s.minGrosze,
+    area: _s.area,
+    deliveryPlatforms: _s.deliveryPlatforms,
+    maxItems: _s.maxItems,
+    maxPerItem: _s.maxPerItem,
+  );
+}
+
+/// Zamówienia z aplikacji: minimalne zamówienie z dostawą, opis obszaru dla gości i limity sztuk (analiza oszustw,
+/// 0070; puste = bez limitu).
+class _DeliveryRulesCard extends ConsumerStatefulWidget {
+  const _DeliveryRulesCard({super.key, required this.profile, required this.editable, required this.pro});
+
+  final RestaurantProfile profile;
+  final bool editable;
+  final bool pro;
+
+  @override
+  ConsumerState<_DeliveryRulesCard> createState() => _DeliveryRulesCardState();
+}
+
+class _DeliveryRulesCardState extends ConsumerState<_DeliveryRulesCard> {
   late final _min = TextEditingController(text: groszeToText(widget.profile.delivery.minGrosze));
   late final _area = TextEditingController(text: widget.profile.delivery.area ?? '');
   late final _maxItems = TextEditingController(text: '${widget.profile.delivery.maxItems ?? ''}');
@@ -1728,7 +1884,6 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
 
   @override
   void dispose() {
-    _fee.dispose();
     _min.dispose();
     _area.dispose();
     _maxItems.dispose();
@@ -1736,7 +1891,7 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
     super.dispose();
   }
 
-  /// Puste: bez limitu. Inaczej liczba z zakresu albo błąd (null w drugim polu).
+  /// Puste: bez limitu. Inaczej liczba z zakresu albo błąd (false w drugim polu).
   (int?, bool) _limit(TextEditingController c, int max) {
     final t = c.text.trim();
     if (t.isEmpty) return (null, true);
@@ -1745,10 +1900,9 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
   }
 
   Future<void> _save() async {
-    final fee = _fee.text.trim().isEmpty ? 0 : parseGrosze(_fee.text);
     final min = _min.text.trim().isEmpty ? 0 : parseGrosze(_min.text);
-    if (fee == null || min == null) {
-      showMessage(context, 'Wpisz kwoty, na przykład 8 albo 8,50.', tone: ToastTone.warning);
+    if (min == null) {
+      showMessage(context, 'Wpisz kwotę, na przykład 40 albo 39,90.', tone: ToastTone.warning);
       return;
     }
     final (maxItems, itemsOk) = _limit(_maxItems, 999);
@@ -1763,20 +1917,14 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
     }
     setState(() => _busy = true);
     try {
-      final repo = ref.read(repositoryProvider);
-      await repo.updateProfile(widget.profile.id, {
-        'delivery_enabled': _s.deliveryEnabled,
-        'pickup_enabled': _s.pickupEnabled,
-        'takeaway_cash': _s.cash,
-        'takeaway_card': _s.card,
-        'delivery_fee_grosze': fee,
+      await ref.read(repositoryProvider).updateProfile(widget.profile.id, {
         'delivery_min_grosze': min,
         'delivery_area': _area.text.trim().isEmpty ? null : _area.text.trim(),
         'takeaway_max_items': maxItems,
         'takeaway_max_per_item': maxPerItem,
       });
       ref.invalidate(profileProvider(widget.profile.id));
-      if (mounted) showMessage(context, 'Ustawienia dostawy zapisane.', tone: ToastTone.success);
+      if (mounted) showMessage(context, 'Zasady zamówień zapisane.', tone: ToastTone.success);
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -1787,70 +1935,49 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.editable && widget.pro && !_busy;
-    SettingsRow toggle(String title, bool value, ValueChanged<bool> onChanged) => SettingsRow(
+    SettingsRow field(
+      String title,
+      TextEditingController controller, {
+      String? suffix,
+      String? hint,
+      String? description,
+      double width = 160,
+      int? maxLength,
+      bool number = false,
+    }) => SettingsRow(
       title: title,
-      trailing: Switch(value: value, onChanged: enabled ? onChanged : null),
+      description: description,
+      trailing: SizedBox(
+        width: width,
+        child: TextField(
+          controller: controller,
+          enabled: enabled,
+          maxLength: maxLength,
+          keyboardType: number ? TextInputType.number : null,
+          textAlign: suffix == null ? TextAlign.start : TextAlign.right,
+          decoration: InputDecoration(suffixText: suffix, hintText: hint, counterText: ''),
+        ),
+      ),
     );
-    SettingsRow field(String title, TextEditingController controller, {String? suffix, String? hint, String? description, double width = 160, int? maxLength, bool number = false}) =>
-        SettingsRow(
-          title: title,
-          description: description,
-          trailing: SizedBox(
-            width: width,
-            child: TextField(
-              controller: controller,
-              enabled: enabled,
-              maxLength: maxLength,
-              keyboardType: number ? TextInputType.number : null,
-              textAlign: suffix == null ? TextAlign.start : TextAlign.right,
-              decoration: InputDecoration(suffixText: suffix, hintText: hint, counterText: ''),
-            ),
-          ),
-        );
     return SettingsSection(
-      title: 'Dostawa i odbiór',
-      description: widget.pro ? null : 'Zamówienia z dostawą i na wynos są w planie Pro.',
+      title: 'Zamówienia z aplikacji',
+      description: 'Dotyczą zamówień gości w aplikacji Table. Zamówienia wpisane w panelu ich nie mają.',
       footer: widget.editable && widget.pro
           ? FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz'))
           : null,
       children: [
-        toggle('Dostawa', _s.deliveryEnabled, (v) => setState(() => _s = _copy(delivery: v))),
-        toggle('Odbiór osobisty', _s.pickupEnabled, (v) => setState(() => _s = _copy(pickup: v))),
-        toggle('Gotówka', _s.cash, (v) => setState(() => _s = _copy(cash: v))),
-        toggle('Karta przy odbiorze', _s.card, (v) => setState(() => _s = _copy(card: v))),
-        field('Opłata za dostawę', _fee, suffix: 'zł'),
-        field('Minimalne zamówienie', _min, suffix: 'zł'),
+        field('Minimalne zamówienie z dostawą', _min, suffix: 'zł', description: 'Bez opłaty za dostawę.'),
         field(
           'Obszar dostawy dla gości',
           _area,
-          hint: 'Na przykład: Białystok, do 5 km',
+          hint: 'Na przykład: Białystok i okolice',
+          description: 'Krótki opis na stronie lokalu w aplikacji.',
           width: 300,
           maxLength: 120,
         ),
-        // Analiza oszustw: limity zamówień z aplikacji Table (puste = bez limitu).
-        field(
-          'Najwięcej sztuk w zamówieniu',
-          _maxItems,
-          suffix: 'szt.',
-          hint: 'bez limitu',
-          number: true,
-          description: 'Limity dotyczą zamówień gości w aplikacji Table. Zamówienia wpisane w panelu ich nie mają.',
-        ),
+        field('Najwięcej sztuk w zamówieniu', _maxItems, suffix: 'szt.', hint: 'bez limitu', number: true),
         field('Najwięcej sztuk jednego dania', _maxPerItem, suffix: 'szt.', hint: 'bez limitu', number: true),
       ],
     );
   }
-
-  DeliverySettings _copy({bool? delivery, bool? pickup, bool? cash, bool? card}) => DeliverySettings(
-    deliveryEnabled: delivery ?? _s.deliveryEnabled,
-    pickupEnabled: pickup ?? _s.pickupEnabled,
-    cash: cash ?? _s.cash,
-    card: card ?? _s.card,
-    feeGrosze: _s.feeGrosze,
-    minGrosze: _s.minGrosze,
-    area: _s.area,
-    deliveryPlatforms: _s.deliveryPlatforms,
-    maxItems: _s.maxItems,
-    maxPerItem: _s.maxPerItem,
-  );
 }

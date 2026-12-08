@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
+import '../../app/app.dart';
 import '../../app/panel_theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
@@ -11,6 +13,7 @@ import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/prep_time.dart';
 import '../printing/label_printing.dart';
+import '../profile/settings_categories.dart';
 import 'order_risk.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
@@ -186,7 +189,12 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                   title: pickup ? 'Brak zamówień na odbiór' : 'Brak dostaw',
                   message: settings.any
                       ? 'Nowe zamówienia z aplikacji Table i z „Nowe zamówienie” w Zamówieniach pojawią się tutaj z dźwiękiem.'
-                      : 'Włącz dostawę albo odbiór osobisty w „Dane lokalu”, żeby goście mogli zamawiać w aplikacji.',
+                      : 'Włącz dostawę albo odbiór osobisty w „Ustawienia lokalu” → „Dostawy”, żeby goście mogli '
+                            'zamawiać w aplikacji.',
+                  actionLabel: settings.any ? null : 'Otwórz ustawienia dostaw',
+                  onAction: settings.any
+                      ? null
+                      : () => context.go(PanelRoutes.settingsCategory(SettingsCategory.delivery)),
                 );
               }
               final joinable = active.where((o) => o.canJoinCourse).length;

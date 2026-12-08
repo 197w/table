@@ -689,7 +689,10 @@ class _Features extends StatelessWidget {
         if (takeaway && r.deliveryEnabled)
           _FeatureChip(
             icon: AppIcons.moped,
-            label: r.deliveryFeeGrosze > 0 ? 'Dostawa ${Fmt.price(r.deliveryFeeGrosze)}' : 'Dostawa za darmo',
+            label: switch (deliveryFeeText(r.deliveryFeeGrosze, r.deliveryFeeTiers)) {
+              'gratis' => 'Dostawa za darmo',
+              final fee => 'Dostawa $fee',
+            },
             on: true,
           ),
         if (takeaway && r.pickupEnabled) const _FeatureChip(icon: AppIcons.shoppingBag, label: 'Na wynos', on: true),

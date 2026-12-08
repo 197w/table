@@ -1,7 +1,7 @@
 /// Modele danych. Nazwy pól w JSON odpowiadają kolumnom i funkcjom z supabase/migrations.
 library;
 
-import 'package:table_core/table_core.dart' show MenuSeason;
+import 'package:table_core/table_core.dart' show DeliveryFeeTier, MenuSeason;
 
 double? _toDouble(Object? value) {
   if (value == null) return null;
@@ -529,6 +529,7 @@ class RestaurantDetail {
     this.takeawayCash = true,
     this.takeawayCard = true,
     this.deliveryFeeGrosze = 0,
+    this.deliveryFeeTiers = const [],
     this.deliveryMinGrosze = 0,
     this.deliveryArea,
     this.coverUrl,
@@ -597,8 +598,15 @@ class RestaurantDetail {
   /// Karta przy odbiorze: dostawcy przy drzwiach albo w lokalu (0074).
   final bool takeawayCard;
   final int deliveryFeeGrosze;
+
+  /// Strefy opłaty według odległości od lokalu (0108). Puste: jedna opłata [deliveryFeeGrosze]. Ze strefami
+  /// opłatę pod adres liczy baza (`delivery_quote`), a dalej niż ostatnia strefa lokal nie dowozi.
+  final List<DeliveryFeeTier> deliveryFeeTiers;
   final int deliveryMinGrosze;
   final String? deliveryArea;
+
+  /// Opłata za dostawę zależy od adresu.
+  bool get feeByDistance => deliveryFeeTiers.isNotEmpty;
 
   bool get canOrder => isPro && (deliveryEnabled || pickupEnabled);
 
@@ -682,6 +690,7 @@ class RestaurantDetail {
       takeawayCash: json['takeaway_cash'] != false,
       takeawayCard: json['takeaway_card'] != false,
       deliveryFeeGrosze: _toInt(json['delivery_fee_grosze']),
+      deliveryFeeTiers: DeliveryFeeTier.listFrom(json['delivery_fee_tiers']),
       deliveryMinGrosze: _toInt(json['delivery_min_grosze']),
       deliveryArea: json['delivery_area'] as String?,
       coverUrl: json['cover_url'] as String?,
