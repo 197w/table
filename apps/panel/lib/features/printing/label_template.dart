@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
@@ -7,6 +8,7 @@ import '../../data/models.dart';
 
 // Wygląd etykiety na pudełka i torby zamówień na wynos (0077, `label_templates`): rozmiar w milimetrach i elementy
 // (tekst z polami w klamrach, linia, ramka, kod QR, logo lokalu). Wspólny dla wszystkich komputerów lokalu.
+// Od 0113 lokal ma też drugi wzór, „Dane dla dostawcy” (adres, telefon, płatność), drukowany raz na każdą dostawę.
 
 /// Rodzaj elementu etykiety.
 enum LabelElementType {
@@ -70,6 +72,7 @@ class LabelElement {
     this.fit = true,
     this.stroke = 0.4,
     this.fill = false,
+    this.rotation = 0,
   });
 
   final String id;
@@ -101,7 +104,18 @@ class LabelElement {
   /// Ramka wypełniona na czarno.
   final bool fill;
 
+  /// Obrót wokół środka w stopniach zgodnie z ruchem wskazówek zegara (0–359,9). Położenie i rozmiar opisują
+  /// element przed obrotem (10.12.2026, prośba użytkownika: „dodaj możliwość obracania obiektów w etykietach”).
+  final double rotation;
+
   Rect get rect => Rect.fromLTWH(x, y, w, h);
+
+  Offset get center => Offset(x + w / 2, y + h / 2);
+
+  double get radians => rotation * math.pi / 180;
+
+  /// Prostokąt, który obrócony element zajmuje na etykiecie (bez obrotu: [rect]).
+  Rect get bounds => rotatedBounds(center, w, h, rotation);
 
   LabelElement copyWith({
     String? id,
@@ -117,6 +131,7 @@ class LabelElement {
     bool? fit,
     double? stroke,
     bool? fill,
+    double? rotation,
   }) => LabelElement(
     id: id ?? this.id,
     type: type,
@@ -132,6 +147,7 @@ class LabelElement {
     fit: fit ?? this.fit,
     stroke: stroke ?? this.stroke,
     fill: fill ?? this.fill,
+    rotation: normalizeRotation(rotation ?? this.rotation),
   );
 
   Map<String, dynamic> toJson() => {
@@ -150,6 +166,8 @@ class LabelElement {
       'fit': fit,
     },
     if (type == LabelElementType.box) ...{'stroke': stroke, 'fill': fill},
+    // Bez obrotu klucza nie ma, więc wzory sprzed obracania mają ten sam zapis.
+    if (rotation != 0) 'rot': rotation,
   };
 
   factory LabelElement.fromJson(Map<String, dynamic> json) => LabelElement(
@@ -167,7 +185,39 @@ class LabelElement {
     fit: json['fit'] != false,
     stroke: _num(json['stroke'], 0.4),
     fill: json['fill'] == true,
+    rotation: normalizeRotation(_num(json['rot'], 0)),
   );
+}
+
+/// Element przesunięty tak, żeby razem z obrotem mieścił się na etykiecie. Większy od etykiety stoi przy lewej
+/// albo górnej krawędzi (jak dotąd przy przeciąganiu).
+LabelElement keepOnLabel(LabelElement e, LabelTemplate t) {
+  final b = e.bounds;
+  double shift(double lo, double hi, double max) {
+    if (hi - lo >= max || lo < 0) return -lo;
+    if (hi > max) return max - hi;
+    return 0;
+  }
+
+  final dx = shift(b.left, b.right, t.widthMm.toDouble());
+  final dy = shift(b.top, b.bottom, t.heightMm.toDouble());
+  if (dx.abs() < 0.001 && dy.abs() < 0.001) return e;
+  return e.copyWith(x: e.x + dx, y: e.y + dy);
+}
+
+/// Kąt w stopniach sprowadzony do 0–359,9 i zaokrąglony do 0,1°.
+double normalizeRotation(double degrees) {
+  final r = ((degrees * 10).roundToDouble() / 10) % 360;
+  return r < 0 ? r + 360 : (r >= 360 ? 0 : r);
+}
+
+/// Prostokąt opisany na prostokącie [w] × [h] o środku [center] obróconym o [degrees].
+Rect rotatedBounds(Offset center, double w, double h, double degrees) {
+  if (degrees == 0) return Rect.fromCenter(center: center, width: w, height: h);
+  final a = degrees * math.pi / 180;
+  final c = math.cos(a).abs();
+  final s = math.sin(a).abs();
+  return Rect.fromCenter(center: center, width: w * c + h * s, height: w * s + h * c);
 }
 
 int _idCounter = 0;
@@ -315,6 +365,119 @@ class LabelTemplate {
   );
 }
 
+/// Domyślny wzór „Dane dla dostawcy” 100 × 50 mm: numer, rodzaj i godzina, kod QR z nawigacją do adresu,
+/// klient, duży telefon i adres, uwagi i płatność (czy dostawca ma pobrać pieniądze).
+LabelTemplate _driverStandard() => const LabelTemplate(
+  widthMm: 100,
+  heightMm: 50,
+  per: LabelPer.order,
+  kinds: {OrderKind.delivery},
+  saved: false,
+  elements: [
+    LabelElement(id: 'numer', type: LabelElementType.text, x: 3, y: 2, w: 31, h: 12, text: '#{numer}', size: 28, bold: true),
+    LabelElement(
+      id: 'rodzaj',
+      type: LabelElementType.text,
+      x: 36,
+      y: 3,
+      w: 33,
+      h: 6.5,
+      text: '{rodzaj}',
+      size: 11,
+      bold: true,
+      align: LabelAlign.center,
+      invert: true,
+    ),
+    LabelElement(
+      id: 'godzina',
+      type: LabelElementType.text,
+      x: 36,
+      y: 10,
+      w: 33,
+      h: 5,
+      text: 'na {godzina}',
+      size: 11,
+      align: LabelAlign.center,
+    ),
+    LabelElement(id: 'qr', type: LabelElementType.qr, x: 73, y: 2, w: 24, h: 24, text: '{nawigacja}'),
+    LabelElement(id: 'linia', type: LabelElementType.line, x: 3, y: 15.5, w: 66, h: 0.4),
+    LabelElement(id: 'klient', type: LabelElementType.text, x: 3, y: 17, w: 66, h: 5, text: '{klient}', size: 10, bold: true),
+    LabelElement(id: 'telefon', type: LabelElementType.text, x: 3, y: 22, w: 66, h: 6, text: '{telefon}', size: 15, bold: true),
+    LabelElement(id: 'adres', type: LabelElementType.text, x: 3, y: 28.5, w: 94, h: 8.5, text: '{adres}', size: 13, bold: true),
+    LabelElement(id: 'uwagi', type: LabelElementType.text, x: 3, y: 37.5, w: 94, h: 5.5, text: '{uwagi}', size: 8),
+    LabelElement(id: 'platnosc', type: LabelElementType.text, x: 3, y: 43.5, w: 94, h: 5, text: '{platnosc}', size: 10, bold: true),
+  ],
+);
+
+/// Który wzór etykiety: na dania i torby albo „Dane dla dostawcy”.
+enum LabelKind {
+  items('Dania'),
+  driver('Dla dostawcy');
+
+  const LabelKind(this.label);
+  final String label;
+}
+
+/// Wzory etykiet lokalu: etykieta dań i toreb (0077) oraz „Dane dla dostawcy” (0113, 10.12.2026, prośba
+/// użytkownika: „ma się automatycznie drukować tylko przy dostawach”): jedna na każdą dostawę, gdy lokal ją włączy.
+@immutable
+class LabelSetup {
+  const LabelSetup({required this.items, required this.driver, this.driverEnabled = false});
+
+  factory LabelSetup.standard() => LabelSetup(items: LabelTemplate.standard(), driver: _driverStandard());
+
+  final LabelTemplate items;
+  final LabelTemplate driver;
+
+  /// Lokal drukuje dane dla dostawcy przy każdej dostawie.
+  final bool driverEnabled;
+
+  LabelTemplate of(LabelKind kind) => kind == LabelKind.driver ? driver : items;
+
+  LabelSetup withTemplate(LabelKind kind, LabelTemplate t) =>
+      kind == LabelKind.driver ? copyWith(driver: t) : copyWith(items: t);
+
+  LabelSetup copyWith({LabelTemplate? items, LabelTemplate? driver, bool? driverEnabled}) => LabelSetup(
+    items: items ?? this.items,
+    driver: driver ?? this.driver,
+    driverEnabled: driverEnabled ?? this.driverEnabled,
+  );
+
+  /// Te same wzory i zasady (do sprawdzania niezapisanych zmian).
+  String get signature => jsonEncode({'items': items.signature, 'driver': driver.signature, 'driver_on': driverEnabled});
+
+  factory LabelSetup.fromJson(Map<String, dynamic>? json) {
+    final driver = json?['driver'];
+    return LabelSetup(
+      items: LabelTemplate.fromJson(json),
+      driver: driver is Map<String, dynamic>
+          ? LabelTemplate(
+              widthMm: (driver['width_mm'] as num?)?.toInt() ?? 100,
+              heightMm: (driver['height_mm'] as num?)?.toInt() ?? 50,
+              per: LabelPer.order,
+              kinds: const {OrderKind.delivery},
+              elements: [
+                for (final e in driver['elements'] as List? ?? const [])
+                  if (e is Map<String, dynamic>) LabelElement.fromJson(e),
+              ],
+            )
+          : _driverStandard(),
+      driverEnabled: json?['driver_enabled'] == true,
+    );
+  }
+
+  /// Parametry `panel_save_label_template` (od 0113 z danymi dla dostawcy).
+  Map<String, dynamic> toRpc(String restaurantId) => {
+    ...items.toRpc(restaurantId),
+    'p_driver_enabled': driverEnabled,
+    'p_driver': {
+      'width_mm': driver.widthMm,
+      'height_mm': driver.heightMm,
+      'elements': [for (final e in driver.elements) e.toJson()],
+    },
+  };
+}
+
 /// Pole do wstawienia w tekst etykiety: klucz w klamrach, nazwa w edytorze i przykład.
 typedef LabelField = ({String key, String label});
 
@@ -334,7 +497,13 @@ const labelFields = <LabelField>[
   (key: 'platnosc', label: 'Płatność'),
   (key: 'kwota', label: 'Kwota'),
   (key: 'lokal', label: 'Nazwa lokalu'),
+  (key: 'nawigacja', label: 'Nawigacja do adresu (kod QR)'),
 ];
+
+/// Link, który po zeskanowaniu kodu QR otwiera trasę do adresu w mapach telefonu.
+String navigationLink(String address) => address.trim().isEmpty
+    ? ''
+    : 'https://www.google.com/maps/dir/?api=1&destination=${Uri.encodeComponent(address.trim())}';
 
 final _fieldPattern = RegExp(r'\{([a-z_]+)\}');
 
@@ -394,6 +563,7 @@ Map<String, String> _orderValues(TakeawayOrder o, String restaurantName) {
         : 'Opłacone',
     'kwota': Fmt.price(o.totalGrosze),
     'lokal': restaurantName,
+    'nawigacja': delivery ? navigationLink(o.address ?? '') : '',
     'pozycje': [
       for (final i in o.active) '${i.quantity}× ${[i.name, ?i.variant].join(' · ')}',
     ].join('\n'),
@@ -434,6 +604,15 @@ List<Map<String, String>> labelValuesForOrder(
   ];
 }
 
+/// Etykieta „Dane dla dostawcy”: jedna na dostawę, gdy lokal ją włączył. Pusta lista: odbiór osobisty albo
+/// wyłączone dane dla dostawcy.
+List<Map<String, String>> driverLabelValues(TakeawayOrder o, LabelSetup setup, {required String restaurantName}) {
+  if (!setup.driverEnabled || o.kind != OrderKind.delivery) return const [];
+  return [
+    {..._orderValues(o, restaurantName), 'sztuka': '1/1', 'danie': '', 'dodatki': ''},
+  ];
+}
+
 /// Przykładowe zamówienie do edytora i wydruku testowego: dostawa albo odbiór osobisty.
 Map<String, String> sampleLabelValues({required bool delivery, required String restaurantName}) => {
   'numer': '12',
@@ -451,4 +630,5 @@ Map<String, String> sampleLabelValues({required bool delivery, required String r
   'platnosc': delivery ? 'NIEOPŁACONE · Gotówka: 86,00 zł' : 'Opłacone',
   'kwota': '86,00 zł',
   'lokal': restaurantName,
+  'nawigacja': delivery ? navigationLink('ul. Lipowa 12/4, Białystok') : '',
 };

@@ -142,6 +142,87 @@ void main() {
     expect(zpl.trim(), endsWith('^XZ'));
   });
 
+  test('obrót elementu: zapis tylko z obrotem, obrys po obrocie, element zostaje na etykiecie', () {
+    const e = LabelElement(id: 'a', type: LabelElementType.text, x: 10, y: 10, w: 40, h: 10, text: 'x');
+    // Bez obrotu zapis jak przed obracaniem (te same podpisy starych wzorów).
+    expect(e.toJson().containsKey('rot'), isFalse);
+    final turned = e.copyWith(rotation: 450);
+    expect(turned.rotation, 90);
+    expect(e.copyWith(rotation: -15).rotation, 345);
+    expect(LabelElement.fromJson(turned.toJson()).rotation, 90);
+    final b = turned.bounds;
+    expect(b.width, closeTo(10, 1e-9));
+    expect(b.height, closeTo(40, 1e-9));
+    expect(b.center, const Offset(30, 15));
+
+    const t = LabelTemplate(widthMm: 100, heightMm: 50, elements: []);
+    // 40 mm w pionie od y = -5: przesuwa się w dół, aż górna krawędź dotknie etykiety.
+    final kept = keepOnLabel(turned, t);
+    expect(kept.bounds.top, closeTo(0, 1e-9));
+    expect(kept.x, 10);
+    // Element w całości na etykiecie zostaje bez zmian.
+    expect(identical(keepOnLabel(e, t), e), isTrue);
+    expect(keepOnLabel(e.copyWith(x: 80), t).x, 60);
+  });
+
+  testWidgets('obrócona linia drukuje się pionowo', (tester) async {
+    const t = LabelTemplate(
+      widthMm: 100,
+      heightMm: 50,
+      elements: [LabelElement(id: 'l', type: LabelElementType.line, x: 30, y: 24, w: 40, h: 2, rotation: 90)],
+    );
+    final raster = (await tester.runAsync(() => rasterizeLabel(t, const {})))!;
+    // Środek 50 × 25 mm; po obrocie linia biegnie od 5 do 45 mm w pionie i ma 2 mm szerokości.
+    expect(raster.isBlack(400, 60), isTrue);
+    expect(raster.isBlack(400, 340), isTrue);
+    expect(raster.isBlack(300, 200), isFalse);
+    expect(raster.isBlack(500, 200), isFalse);
+  });
+
+  test('dane dla dostawcy: tylko przy dostawie i włączonym przełączniku, z nawigacją do adresu', () {
+    final setup = LabelSetup.standard();
+    expect(setup.driverEnabled, isFalse);
+    expect(driverLabelValues(_order(), setup, restaurantName: 'REVE'), isEmpty);
+
+    final on = setup.copyWith(driverEnabled: true);
+    final labels = driverLabelValues(_order(), on, restaurantName: 'REVE');
+    expect(labels, hasLength(1));
+    expect(labels.single['adres'], 'ul. Lipowa 12/4, Białystok');
+    expect(labels.single['telefon'], '+48 600 100 200');
+    expect(labels.single['nawigacja'], startsWith('https://www.google.com/maps/dir/?api=1&destination=ul.%20Lipowa'));
+    expect(driverLabelValues(_order(kind: OrderKind.pickup), on, restaurantName: 'REVE'), isEmpty);
+    expect(navigationLink('  '), '');
+    // Wzór dla dostawcy ma kod QR z nawigacją i adres.
+    final texts = [for (final e in on.driver.elements) e.text];
+    expect(texts, containsAll(['{nawigacja}', '{adres}', '{telefon}', '{platnosc}']));
+  });
+
+  test('wzory lokalu: zapis z danymi dla dostawcy i odczyt starego wzoru bez nich', () {
+    final setup = LabelSetup.standard().copyWith(driverEnabled: true);
+    final rpc = setup.toRpc('r1');
+    expect(rpc['p_driver_enabled'], isTrue);
+    expect((rpc['p_driver'] as Map)['width_mm'], 100);
+    final json = jsonDecode(jsonEncode({
+      'width_mm': rpc['p_width_mm'],
+      'height_mm': rpc['p_height_mm'],
+      'per': rpc['p_per'],
+      'kinds': rpc['p_kinds'],
+      'sections': rpc['p_sections'],
+      'elements': rpc['p_elements'],
+      'driver_enabled': rpc['p_driver_enabled'],
+      'driver': rpc['p_driver'],
+    })) as Map<String, dynamic>;
+    final back = LabelSetup.fromJson(json);
+    expect(back.signature, setup.signature);
+    expect(back.driver.kinds, {OrderKind.delivery});
+
+    // Wzór zapisany przed 0113: dane dla dostawcy z wzoru domyślnego, wyłączone.
+    final old = LabelSetup.fromJson({...json}..remove('driver')..remove('driver_enabled'));
+    expect(old.driverEnabled, isFalse);
+    expect(old.driver.signature, LabelSetup.standard().driver.signature);
+    expect(old.items.signature, setup.items.signature);
+  });
+
   test('odmiana liczby etykiet', () {
     expect(labelCount(1), '1 etykieta');
     expect(labelCount(3), '3 etykiety');

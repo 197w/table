@@ -162,7 +162,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0111, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0113, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1190,6 +1190,31 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (`printer_transport.dart`): Windows winspool przez FFI (`ffi`, zadanie „RAW”), macOS `lp -o raw` (uprawnienie
   piaskownicy `com.apple.security.print`), sieć przez gniazdo; na tablecie tylko drukarka w sieci. Drukarka
   odłączona od USB nie zgłasza błędu: Windows trzyma zadanie w kolejce i drukuje po podłączeniu.
+  Obrót, zmiana rozmiaru i dane dla dostawcy (0113, 10.12.2026, prośby użytkownika: „dodaj możliwość obracania
+  obiektów w etykietach”, „napraw powiększanie i zmniejszanie obiektów w etykietach”, „dodaj Dane dla dostawcy do
+  konfiguracji w etykietach (ma się automatycznie drukować tylko przy dostawach)”). Element ma obrót w stopniach
+  wokół swojego środka (`LabelElement.rotation`, w JSON `rot` tylko przy obrocie różnym od zera, więc stare wzory
+  mają ten sam zapis; położenie i rozmiar to element przed obrotem, `bounds` to obrys po obrocie, `keepOnLabel`
+  trzyma go na etykiecie, `paintLabelElement` obraca rysunek i druk). Obraca się kółkiem nad zaznaczonym elementem
+  (co 15°, z Shift co 1°), polem „Obrót” i przyciskami ±90° w panelu elementu albo klawiszem R (Shift+R w lewo).
+  Płótno edytora (`_LabelCanvas`) obsługuje mysz jednym `Listener` z trafianiem w mm (najpierw kółko obrotu
+  i uchwyty zaznaczonego, potem elementy od wierzchu; cienkie co najmniej 10 px) i rysuje zaznaczenie, uchwyty
+  i obrysy osobną warstwą nad etykietą, z marginesem 40 px dookoła. Wcześniej uchwyty były osobnymi
+  `GestureDetector`ami: leżały pod elementami dodanymi później (dolny uchwyt „{danie}” łapał „{dodatki}”), przy
+  krawędzi etykiety wystawały poza pole kliknięcia, a przytrzymanie przed ruchem odznaczało element. Rogi tekstu,
+  kodu QR i logo zmieniają rozmiar z zachowaniem proporcji (tekst razem z czcionką; Shift bez proporcji), rogi
+  ramki odwrotnie, boki jeden wymiar, linia ma uchwyty tylko na końcach; przeciwna krawędź stoi także przy obrocie,
+  a element nie wychodzi poza etykietę (`_resize`). Test: `test/label_editor_test.dart`.
+  Dane dla dostawcy: drugi wzór lokalu (`label_templates.driver` jsonb z `width_mm`, `height_mm`, `elements`
+  i `driver_enabled`; `LabelSetup` z `items` i `driver`, `labelSetupProvider`, `LabelKind`). Panel po lewej:
+  „Dane dla dostawcy” z przełącznikiem „Drukuj przy dostawach” i „Wygląd danych dla dostawcy”, a nad etykietą
+  przełącznik „Dania / Dla dostawcy” edytuje jeden albo drugi wzór (cofanie obejmuje oba). Domyślny wzór 100 × 50 mm:
+  numer, DOSTAWA, godzina, klient, duży telefon i adres, uwagi, płatność i kod QR z nawigacją do adresu (nowe pole
+  {nawigacja}: link Google Maps `dir/?api=1&destination=…`, `navigationLink`; puste przy odbiorze). Drukuje się jedna
+  etykieta na dostawę, tylko przy dostawie i włączonym przełączniku (`driverLabelValues`), osobnym zadaniem razem
+  z etykietami dań: samo po przyjęciu (gdy „Sam po przyjęciu zamówienia” jest włączone na tym komputerze) albo
+  ikoną drukarki na karcie (`printOrder`). Zapis: `panel_save_label_template` z `p_driver_enabled` i `p_driver`
+  (domyślnie null: starszy panel zapisuje wzór dań i zostawia dane dla dostawcy bez zmian).
 - Dostawy i odbiór osobisty (0039, 0040, tylko Pro): lokal włącza je w „Ustawienia lokalu” → „Dostawa i odbiór”
   (`delivery_enabled`, `pickup_enabled`, `takeaway_cash` = gotówka, `takeaway_card` = karta przy odbiorze (0074,
   domyślnie włączona), opłata, minimalne zamówienie, obszar; od 9.12.2026 kategoria „Dostawy”).
@@ -1338,10 +1363,15 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   pogrupowane po rachunku i chwili wysłania, najstarsze pierwsze. Czas liczony od wysłania z sekundami;
   kolory po progach z `restaurants.kitchen_warn_minutes`/`kitchen_late_minutes` (domyślnie 4 i 6 min).
   Zamówienie na wynos ma na bilecie adres dostawy z imieniem gościa albo „Odbiór osobisty · imię”.
-  Stuknięcie pozycji albo „Gotowe” wywołuje `panel_kitchen_set` (sent ↔ ready, `ready_at`); cofnięta pozycja
-  ma `recalled_at` i jest niebieska. Anulowane pozycje widać na czerwono. Sterowanie klawiaturą
-  (1–9, strzałki, Spacja, Enter, Backspace, F, M, Esc; strzałki przechodzą między bilecikami, Spacja zbija
-  i schodzi niżej, Enter zamyka bilecik i zaznacza następny), dolny pasek ze średnim czasem (`panel_kitchen_stats`),
+  Zbija się po sztuce (0113, 10.12.2026, prośba użytkownika: „ktoś zamówił dwie te same pizze, w kuchni pokazuje
+  2×, ale zbija się jedna”): stuknięcie pozycji zbija jedną sztukę (`panel_kitchen_units` z `[{id, delta}]`,
+  `order_items.kitchen_done`), pozycja jest gotowa (ready, `ready_at`) dopiero po zbiciu wszystkich, a stuknięcie
+  zbitej w całości cofa jedną sztukę (wraca na kuchnię jako cofnięta). Częściowo zbita pokazuje dużą liczbę sztuk
+  do zrobienia i pod nazwą kropki z „Zbite 1 z 2”; licznik dań w nagłówku liczy sztuki. „Gotowe”, Enter i stare
+  `panel_kitchen_set` (też starszy panel) zbijają całe pozycje; cofnięcie bilecika wraca do sztuk zbitych przed nim.
+  Cofnięta pozycja ma `recalled_at` i jest niebieska. Anulowane pozycje widać na czerwono. Sterowanie klawiaturą
+  (1–9, strzałki, Spacja, Enter, Backspace, F, M, Esc; strzałki przechodzą między bilecikami, Spacja zbija sztukę
+  i po ostatniej schodzi niżej, Enter zamyka bilecik i zaznacza następny), dolny pasek ze średnim czasem (`panel_kitchen_stats`),
   ustawienia (progi, wyprzedzenie zamówień na godzinę „Na wynos” i „Na dostawę”, pozycje ukryte,
   `panel_set_kitchen_config`). W ustawieniach kuchni też „Powiadomienia o rezerwacjach” na tym komputerze
   (`KitchenReservationAlertsNotifier`, preferencja lokalna; wyłączone wyciszają `ReservationAlerts` na ekranie kuchni,

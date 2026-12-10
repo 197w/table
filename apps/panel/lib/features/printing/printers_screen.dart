@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,8 +36,8 @@ String _mm(double v) {
 
 double? _parseMm(String text) => double.tryParse(text.trim().replaceAll(',', '.'));
 
-/// Niezapisany wzór etykiety: przeżywa przejście do innej zakładki.
-typedef _Draft = ({String restaurantId, LabelTemplate template});
+/// Niezapisane wzory etykiet: przeżywają przejście do innej zakładki.
+typedef _Draft = ({String restaurantId, LabelSetup setup});
 
 class _DraftNotifier extends Notifier<_Draft?> {
   @override
@@ -60,12 +61,15 @@ class PrintersScreen extends ConsumerStatefulWidget {
 class _PrintersScreenState extends ConsumerState<PrintersScreen> {
   bool _panelOpen = true;
   _Section _section = _Section.labels;
+
+  /// Edytowany wzór: etykieta dań albo dane dla dostawcy.
+  LabelKind _kind = LabelKind.items;
   String? _selectedId;
   bool _preview = false;
   bool _sampleDelivery = true;
   bool _saving = false;
-  final _undo = <LabelTemplate>[];
-  final _redo = <LabelTemplate>[];
+  final _undo = <LabelSetup>[];
+  final _redo = <LabelSetup>[];
   final _canvasFocus = FocusNode(debugLabel: 'etykieta');
 
   @override
@@ -74,44 +78,64 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
     super.dispose();
   }
 
-  LabelTemplate _current(String restaurantId, LabelTemplate base) {
+  LabelSetup _current(String restaurantId, LabelSetup base) {
     final draft = ref.read(_labelDraftProvider);
-    return draft != null && draft.restaurantId == restaurantId ? draft.template : base;
+    return draft != null && draft.restaurantId == restaurantId ? draft.setup : base;
   }
 
-  /// Zmiana wzoru. [record] false w trakcie przeciągania (cofnięcie zapisuje się raz, na początku ruchu).
-  void _apply(String restaurantId, LabelTemplate base, LabelTemplate next, {bool record = true}) {
+  /// Edytowany wzór (dania albo dane dla dostawcy).
+  LabelTemplate _active(String restaurantId, LabelSetup base) => _current(restaurantId, base).of(_kind);
+
+  /// Zmiana wzorów. [record] false w trakcie przeciągania (cofnięcie zapisuje się raz, na początku ruchu).
+  void _apply(String restaurantId, LabelSetup base, LabelSetup next, {bool record = true}) {
     if (record) {
       _undo.add(_current(restaurantId, base));
       if (_undo.length > 60) _undo.removeAt(0);
       _redo.clear();
     }
-    ref.read(_labelDraftProvider.notifier).set((restaurantId: restaurantId, template: next));
+    ref.read(_labelDraftProvider.notifier).set((restaurantId: restaurantId, setup: next));
   }
 
-  void _record(String restaurantId, LabelTemplate base) {
+  /// Zmiana edytowanego wzoru.
+  void _applyActive(String restaurantId, LabelSetup base, LabelTemplate next, {bool record = true}) =>
+      _apply(restaurantId, base, _current(restaurantId, base).withTemplate(_kind, next), record: record);
+
+  void _record(String restaurantId, LabelSetup base) {
     _undo.add(_current(restaurantId, base));
     if (_undo.length > 60) _undo.removeAt(0);
     _redo.clear();
   }
 
-  void _undoStep(String restaurantId, LabelTemplate base, {bool redo = false}) {
+  void _undoStep(String restaurantId, LabelSetup base, {bool redo = false}) {
     final from = redo ? _redo : _undo;
     if (from.isEmpty) return;
     (redo ? _undo : _redo).add(_current(restaurantId, base));
     final next = from.removeLast();
-    ref.read(_labelDraftProvider.notifier).set((restaurantId: restaurantId, template: next));
-    if (_selectedId != null && !next.elements.any((e) => e.id == _selectedId)) _selectedId = null;
+    ref.read(_labelDraftProvider.notifier).set((restaurantId: restaurantId, setup: next));
+    if (_selectedId != null && !next.of(_kind).elements.any((e) => e.id == _selectedId)) _selectedId = null;
     setState(() {});
   }
 
-  void _updateElement(String restaurantId, LabelTemplate base, LabelElement e, {bool record = true}) {
-    final t = _current(restaurantId, base);
-    _apply(restaurantId, base, t.copyWith(elements: [for (final x in t.elements) x.id == e.id ? e : x]), record: record);
+  void _updateElement(String restaurantId, LabelSetup base, LabelElement e, {bool record = true}) {
+    final t = _active(restaurantId, base);
+    _applyActive(
+      restaurantId,
+      base,
+      t.copyWith(elements: [for (final x in t.elements) x.id == e.id ? e : x]),
+      record: record,
+    );
   }
 
-  void _add(String restaurantId, LabelTemplate base, LabelElementType type) {
-    final t = _current(restaurantId, base);
+  void _setKind(LabelKind kind) {
+    if (kind == _kind) return;
+    setState(() {
+      _kind = kind;
+      _selectedId = null;
+    });
+  }
+
+  void _add(String restaurantId, LabelSetup base, LabelElementType type) {
+    final t = _active(restaurantId, base);
     final w = t.widthMm.toDouble();
     final h = t.heightMm.toDouble();
     final id = newLabelElementId();
@@ -138,36 +162,40 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
       ),
       LabelElementType.logo => LabelElement(id: id, type: type, x: roundMm(math.max(0, w - 25)), y: 3, w: math.min(22, w), h: math.min(12, h)),
     };
-    _apply(restaurantId, base, t.copyWith(elements: [...t.elements, e]));
+    _applyActive(restaurantId, base, t.copyWith(elements: [...t.elements, e]));
     setState(() => _selectedId = id);
     _canvasFocus.requestFocus();
   }
 
-  void _delete(String restaurantId, LabelTemplate base, String id) {
-    final t = _current(restaurantId, base);
-    _apply(restaurantId, base, t.copyWith(elements: [for (final e in t.elements) if (e.id != id) e]));
+  void _delete(String restaurantId, LabelSetup base, String id) {
+    final t = _active(restaurantId, base);
+    _applyActive(restaurantId, base, t.copyWith(elements: [for (final e in t.elements) if (e.id != id) e]));
     setState(() => _selectedId = null);
   }
 
-  void _duplicate(String restaurantId, LabelTemplate base, String id) {
-    final t = _current(restaurantId, base);
+  /// Obraca element o [degrees] wokół środka; obrócony nie wychodzi poza etykietę.
+  void _rotate(String restaurantId, LabelSetup base, String id, double degrees) {
+    final t = _active(restaurantId, base);
+    final e = t.elements.where((x) => x.id == id).firstOrNull;
+    if (e == null) return;
+    _updateElement(restaurantId, base, keepOnLabel(e.copyWith(rotation: e.rotation + degrees), t));
+  }
+
+  void _duplicate(String restaurantId, LabelSetup base, String id) {
+    final t = _active(restaurantId, base);
     final source = t.elements.where((e) => e.id == id).firstOrNull;
     if (source == null) return;
-    final copy = source.copyWith(
-      id: newLabelElementId(),
-      x: math.min(source.x + 2, math.max(0, t.widthMm - source.w)),
-      y: math.min(source.y + 2, math.max(0, t.heightMm - source.h)),
-    );
-    _apply(restaurantId, base, t.copyWith(elements: [...t.elements, copy]));
+    final copy = keepOnLabel(source.copyWith(id: newLabelElementId(), x: source.x + 2, y: source.y + 2), t);
+    _applyActive(restaurantId, base, t.copyWith(elements: [...t.elements, copy]));
     setState(() => _selectedId = copy.id);
   }
 
-  Future<void> _save(String restaurantId, LabelTemplate template) async {
+  Future<void> _save(String restaurantId, LabelSetup setup) async {
     setState(() => _saving = true);
     try {
-      await ref.read(repositoryProvider).saveLabelTemplate(template.toRpc(restaurantId));
-      ref.invalidate(labelTemplateProvider(restaurantId));
-      await ref.read(labelTemplateProvider(restaurantId).future);
+      await ref.read(repositoryProvider).saveLabelTemplate(setup.toRpc(restaurantId));
+      ref.invalidate(labelSetupProvider(restaurantId));
+      await ref.read(labelSetupProvider(restaurantId).future);
       ref.read(_labelDraftProvider.notifier).set(null);
       if (mounted) showMessage(context, 'Etykieta zapisana. Wszystkie komputery lokalu drukują ją od teraz.', tone: ToastTone.success);
     } catch (e) {
@@ -184,7 +212,7 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
     setState(() => _selectedId = null);
   }
 
-  KeyEventResult _onKey(String restaurantId, LabelTemplate base, KeyEvent event, bool editable) {
+  KeyEventResult _onKey(String restaurantId, LabelSetup base, KeyEvent event, bool editable) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
     final ctrl = keys.isControlPressed || keys.isMetaPressed;
@@ -212,6 +240,10 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
       _duplicate(restaurantId, base, id);
       return KeyEventResult.handled;
     }
+    if (!ctrl && key == LogicalKeyboardKey.keyR) {
+      _rotate(restaurantId, base, id, keys.isShiftPressed ? -90 : 90);
+      return KeyEventResult.handled;
+    }
     final step = keys.isShiftPressed ? 5.0 : (keys.isAltPressed ? 0.1 : 0.5);
     final (dx, dy) = switch (key) {
       LogicalKeyboardKey.arrowLeft => (-step, 0.0),
@@ -221,17 +253,10 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
       _ => (0.0, 0.0),
     };
     if (dx == 0 && dy == 0) return KeyEventResult.ignored;
-    final t = _current(restaurantId, base);
+    final t = _active(restaurantId, base);
     final e = t.elements.where((x) => x.id == id).firstOrNull;
     if (e == null) return KeyEventResult.ignored;
-    _updateElement(
-      restaurantId,
-      base,
-      e.copyWith(
-        x: (e.x + dx).clamp(0, math.max(0, t.widthMm - e.w)).toDouble(),
-        y: (e.y + dy).clamp(0, math.max(0, t.heightMm - e.h)).toDouble(),
-      ),
-    );
+    _updateElement(restaurantId, base, keepOnLabel(e.copyWith(x: e.x + dx, y: e.y + dy), t));
     return KeyEventResult.handled;
   }
 
@@ -242,19 +267,22 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
     if (!restaurant.isPro) return const ProGate(feature: 'Drukarki i etykiety');
     final rid = restaurant.id;
     final editable = ref.watch(memberPermissionsProvider).contains('profile');
-    final async = ref.watch(labelTemplateProvider(rid));
+    final async = ref.watch(labelSetupProvider(rid));
     final base = async.value;
     if (base == null) {
       return async.hasError
-          ? ErrorView(error: async.error!, onRetry: () => ref.invalidate(labelTemplateProvider(rid)))
+          ? ErrorView(error: async.error!, onRetry: () => ref.invalidate(labelSetupProvider(rid)))
           : const LoadingView();
     }
     final draft = ref.watch(_labelDraftProvider);
-    final template = draft != null && draft.restaurantId == rid ? draft.template : base;
-    final dirty = template.signature != base.signature;
+    final setup = draft != null && draft.restaurantId == rid ? draft.setup : base;
+    final template = setup.of(_kind);
+    final driver = _kind == LabelKind.driver;
+    final dirty = setup.signature != base.signature;
     final logoUrl = restaurant.logoUrl;
     final logo = logoUrl == null ? null : ref.watch(labelLogoProvider(logoUrl)).value;
-    final values = sampleLabelValues(delivery: _sampleDelivery, restaurantName: restaurant.name);
+    // Dane dla dostawcy drukują się tylko przy dostawach, więc przykład to zawsze dostawa.
+    final values = sampleLabelValues(delivery: driver || _sampleDelivery, restaurantName: restaurant.name);
     final menu = ref.watch(menuProvider(rid)).value ?? const <MenuSection>[];
     final selected = template.elements.where((e) => e.id == _selectedId).firstOrNull;
 
@@ -272,10 +300,17 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
         _Section.labels => [
           _PrinterSection(template: template, values: values, logoUrl: logoUrl),
           _RulesSection(
-            template: template,
+            template: setup.items,
             menu: menu,
             editable: editable,
-            onChanged: (t) => _apply(rid, base, t),
+            onChanged: (t) => _apply(rid, base, setup.copyWith(items: t)),
+          ),
+          _DriverSection(
+            enabled: setup.driverEnabled,
+            editable: editable,
+            editing: driver,
+            onChanged: (v) => _apply(rid, base, setup.copyWith(driverEnabled: v)),
+            onEdit: () => _setKind(LabelKind.driver),
           ),
         ],
         _Section.fiscal => const [_DeviceSummary(fiscal: true)],
@@ -316,12 +351,14 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
                   ),
                 ],
                 const Spacer(),
-                SegmentedTabs<bool>(
-                  options: const [(true, 'Dostawa'), (false, 'Odbiór')],
-                  selected: _sampleDelivery,
-                  onChanged: (v) => setState(() => _sampleDelivery = v),
-                ),
-                const SizedBox(width: 8),
+                if (!driver) ...[
+                  SegmentedTabs<bool>(
+                    options: const [(true, 'Dostawa'), (false, 'Odbiór')],
+                    selected: _sampleDelivery,
+                    onChanged: (v) => setState(() => _sampleDelivery = v),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 SegmentedTabs<bool>(
                   options: const [(false, 'Edycja'), (true, 'Wydruk')],
                   selected: _preview,
@@ -335,7 +372,7 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
                   TextButton(onPressed: _saving ? null : _discard, child: const Text('Odrzuć zmiany')),
                   const SizedBox(width: 4),
                   FilledButton(
-                    onPressed: _saving ? null : () => _save(rid, template),
+                    onPressed: _saving ? null : () => _save(rid, setup),
                     child: Text(_saving ? 'Zapisywanie…' : 'Zapisz etykietę'),
                   ),
                 ],
@@ -359,6 +396,16 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                            child: Center(
+                              child: SegmentedTabs<LabelKind>(
+                                options: [for (final k in LabelKind.values) (k, k.label)],
+                                selected: _kind,
+                                onChanged: _setKind,
+                              ),
+                            ),
+                          ),
                           Expanded(
                             child: _preview
                                 ? _RasterPreview(template: template, values: values, logo: logo)
@@ -383,7 +430,8 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
                                   ? 'Tak wydrukuje drukarka: ${template.widthMm} × ${template.heightMm} mm, 203 dpi, '
                                         'czarne i białe punkty.'
                                   : '${template.widthMm} × ${template.heightMm} mm · przeciągnij element, żeby go '
-                                        'przesunąć; strzałki o 0,5 mm (Shift o 5 mm), Delete usuwa, Ctrl+D duplikuje.',
+                                        'przesunąć, róg powiększa i zmniejsza, kółko nad elementem obraca; strzałki '
+                                        'o 0,5 mm (Shift o 5 mm), R obraca o 90°, Delete usuwa, Ctrl+D duplikuje.',
                               textAlign: TextAlign.center,
                               style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
                             ),
@@ -402,7 +450,7 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
                         ? _TemplateInspector(
                             template: template,
                             editable: editable,
-                            onChanged: (t) => _apply(rid, base, t),
+                            onChanged: (t) => _applyActive(rid, base, t),
                             onSelect: (id) => setState(() {
                               _preview = false;
                               _selectedId = id;
@@ -414,6 +462,7 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
                             template: template,
                             editable: editable,
                             onChanged: (e) => _updateElement(rid, base, e),
+                            onRotate: (d) => _rotate(rid, base, selected.id, d),
                             onDelete: () => _delete(rid, base, selected.id),
                             onDuplicate: () => _duplicate(rid, base, selected.id),
                             onClose: () => setState(() => _selectedId = null),
@@ -813,6 +862,42 @@ class _PrinterSectionState extends ConsumerState<_PrinterSection> {
   }
 }
 
+/// Dane dla dostawcy (0113, 10.12.2026, prośba użytkownika: „ma się automatycznie drukować tylko przy
+/// dostawach”): włączenie dla lokalu i przejście do edycji wzoru.
+class _DriverSection extends StatelessWidget {
+  const _DriverSection({
+    required this.enabled,
+    required this.editable,
+    required this.editing,
+    required this.onChanged,
+    required this.onEdit,
+  });
+
+  final bool enabled;
+  final bool editable;
+  final bool editing;
+  final ValueChanged<bool> onChanged;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _GroupTitle('Dane dla dostawcy', subtitle: 'wspólne dla lokalu'),
+        _SwitchRow(
+          title: 'Drukuj przy dostawach',
+          description: 'Jedna etykieta na każdą dostawę: adres, telefon, płatność i kod QR z nawigacją. Drukuje się '
+              'razem z etykietami dań, przy odbiorze osobistym nie.',
+          value: enabled,
+          onChanged: editable ? onChanged : null,
+        ),
+        if (!editing) PanelAction(label: 'Wygląd danych dla dostawcy', onTap: onEdit),
+      ],
+    );
+  }
+}
+
 /// Zasady etykiety lokalu: na co drukujemy (każde danie albo zamówienie), rodzaje zamówień i działy menu.
 class _RulesSection extends StatelessWidget {
   const _RulesSection({required this.template, required this.menu, required this.editable, required this.onChanged});
@@ -833,7 +918,7 @@ class _RulesSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _GroupTitle('Etykieta', subtitle: 'wspólna dla lokalu'),
+        const _GroupTitle('Etykieta dań', subtitle: 'wspólna dla lokalu'),
         const _Caption('Jedna etykieta na'),
         IgnorePointer(
           ignoring: !editable,
@@ -897,7 +982,15 @@ class _RulesSection extends StatelessWidget {
 }
 
 /// Etykieta w edytorze: białe tło jak papier, elementy z wartościami przykładowego zamówienia. Element przesuwa
-/// się przeciąganiem, zaznaczony ma uchwyty do zmiany rozmiaru (co 0,5 mm, z Alt co 0,1 mm).
+/// się przeciąganiem. Zaznaczony ma uchwyty: rogi powiększają i zmniejszają z zachowaniem proporcji (tekst razem
+/// z czcionką, kod QR i logo bez zniekształcenia; ramka z Shift), boki zmieniają jeden wymiar, a kółko nad
+/// elementem obraca go wokół środka (co 15°, z Shift co 1°). Położenie i rozmiar co 0,5 mm, z Alt co 0,1 mm.
+///
+/// Mysz i dotyk obsługuje jeden `Listener` z trafianiem w milimetrach (10.12.2026, prośba użytkownika: „napraw
+/// powiększanie i zmniejszanie obiektów w etykietach”). Wcześniej uchwyty były osobnymi `GestureDetector`ami:
+/// leżały pod elementami dodanymi później (dolny uchwyt „{danie}” łapał „{dodatki}”), uchwyty przy krawędzi
+/// etykiety wystawały poza pole kliknięcia, a przytrzymanie przycisku przed ruchem odznaczało element (`onTapDown`
+/// tła) i uchwyty znikały w trakcie.
 class _LabelCanvas extends StatefulWidget {
   const _LabelCanvas({
     required this.template,
@@ -923,57 +1016,242 @@ class _LabelCanvas extends StatefulWidget {
   State<_LabelCanvas> createState() => _LabelCanvasState();
 }
 
-/// Uchwyt zmiany rozmiaru: które krawędzie przesuwa (-1 lewa/górna, 1 prawa/dolna, 0 bez zmiany).
+/// Uchwyt zmiany rozmiaru: które krawędzie przesuwa (-1 lewa/górna, 1 prawa/dolna, 0 bez zmiany), w układzie
+/// elementu przed obrotem.
 typedef _Handle = ({int h, int v});
 
+enum _DragMode { move, resize, rotate }
+
+/// Co jest pod kursorem: element, jego uchwyt albo kółko obrotu.
+typedef _Hit = ({LabelElement? element, _Handle? handle, bool rotate});
+
+const _cornerHandles = <_Handle>[
+  (h: -1, v: -1),
+  (h: 0, v: -1),
+  (h: 1, v: -1),
+  (h: -1, v: 0),
+  (h: 1, v: 0),
+  (h: -1, v: 1),
+  (h: 0, v: 1),
+  (h: 1, v: 1),
+];
+
+/// Uchwyty elementu. Linia ma je tylko na końcach.
+List<_Handle> _handlesOf(LabelElement e) {
+  if (e.type != LabelElementType.line) return _cornerHandles;
+  return e.w >= e.h ? const [(h: -1, v: 0), (h: 1, v: 0)] : const [(h: 0, v: -1), (h: 0, v: 1)];
+}
+
+Offset _turn(Offset p, double radians) {
+  final c = math.cos(radians);
+  final s = math.sin(radians);
+  return Offset(p.dx * c - p.dy * s, p.dx * s + p.dy * c);
+}
+
+/// Punkt elementu w jego układzie (środek = 0, przed obrotem) na etykiecie, w mm.
+Offset _fromLocal(LabelElement e, Offset local) => e.center + _turn(local, e.radians);
+
+/// Odległość kółka obrotu nad górną krawędzią elementu, w pikselach ekranu.
+const _rotateGapPx = 22.0;
+
 class _LabelCanvasState extends State<_LabelCanvas> {
-  LabelElement? _start;
+  static const _handleHitPx = 8.0;
+
+  // Widok z ostatniego układu: piksele na mm i lewy górny róg etykiety w polu edytora.
+  double _scale = 1;
   Offset _origin = Offset.zero;
+
+  _DragMode? _mode;
+  LabelElement? _start;
+  _Handle? _handle;
+  Offset _downMm = Offset.zero;
+  Offset _downPx = Offset.zero;
+  bool _moved = false;
+  MouseCursor _cursor = MouseCursor.defer;
+  String? _hoverId;
+
+  LabelElement? get _selected => widget.template.elements.where((e) => e.id == widget.selectedId).firstOrNull;
+
+  Offset _toMm(Offset px) => (px - _origin) / _scale;
 
   double _snap(double v) {
     if (HardwareKeyboard.instance.isAltPressed) return roundMm(v);
     return (v * 2).roundToDouble() / 2;
   }
 
-  void _begin(LabelElement e, Offset global) {
-    _start = e;
-    _origin = global;
-    widget.onSelect(e.id);
-    widget.onMoveStart();
+  Offset _rotateHandle(LabelElement e) => _fromLocal(e, Offset(0, -e.h / 2 - _rotateGapPx / _scale));
+
+  bool _inside(LabelElement e, Offset mm) {
+    final p = _turn(mm - e.center, -e.radians);
+    // Cienką linię łatwo złapać: pole kliknięcia co najmniej 10 px.
+    final min = 5 / _scale;
+    return p.dx.abs() <= math.max(e.w / 2, min) && p.dy.abs() <= math.max(e.h / 2, min);
   }
 
-  void _drag(Offset global, double scale, _Handle? handle) {
+  /// Uchwyty zaznaczonego elementu mają pierwszeństwo, potem elementy od wierzchu.
+  _Hit _hit(Offset mm) {
+    final sel = _selected;
+    if (sel != null && widget.editable) {
+      final r = _handleHitPx / _scale;
+      if ((_rotateHandle(sel) - mm).distance <= r) return (element: sel, handle: null, rotate: true);
+      for (final h in _handlesOf(sel)) {
+        if ((_fromLocal(sel, Offset(h.h * sel.w / 2, h.v * sel.h / 2)) - mm).distance <= r) {
+          return (element: sel, handle: h, rotate: false);
+        }
+      }
+    }
+    for (final e in widget.template.elements.reversed) {
+      if (_inside(e, mm)) return (element: e, handle: null, rotate: false);
+    }
+    return (element: null, handle: null, rotate: false);
+  }
+
+  /// Kursor zmiany rozmiaru w kierunku uchwytu, razem z obrotem elementu.
+  static MouseCursor _resizeCursor(LabelElement e, _Handle h) {
+    final deg = (math.atan2(h.v.toDouble(), h.h.toDouble()) * 180 / math.pi + e.rotation) % 180;
+    if (deg < 22.5 || deg >= 157.5) return SystemMouseCursors.resizeLeftRight;
+    if (deg < 67.5) return SystemMouseCursors.resizeUpLeftDownRight;
+    if (deg < 112.5) return SystemMouseCursors.resizeUpDown;
+    return SystemMouseCursors.resizeUpRightDownLeft;
+  }
+
+  void _hover(Offset px) {
+    if (_mode != null) return;
+    final hit = _hit(_toMm(px));
+    final e = hit.element;
+    final cursor = e == null
+        ? MouseCursor.defer
+        : hit.rotate
+        ? SystemMouseCursors.grab
+        : hit.handle != null
+        ? _resizeCursor(e, hit.handle!)
+        : (widget.editable ? SystemMouseCursors.move : SystemMouseCursors.click);
+    if (cursor != _cursor || e?.id != _hoverId) {
+      setState(() {
+        _cursor = cursor;
+        _hoverId = e?.id;
+      });
+    }
+  }
+
+  void _down(PointerDownEvent event) {
+    if (event.buttons & kPrimaryButton == 0) return;
+    final mm = _toMm(event.localPosition);
+    final hit = _hit(mm);
+    final e = hit.element;
+    widget.onSelect(e?.id);
+    if (e == null || !widget.editable) return;
+    _mode = hit.rotate
+        ? _DragMode.rotate
+        : hit.handle != null
+        ? _DragMode.resize
+        : _DragMode.move;
+    _start = e;
+    _handle = hit.handle;
+    _downMm = mm;
+    _downPx = event.localPosition;
+    _moved = false;
+    if (hit.rotate) setState(() => _cursor = SystemMouseCursors.grabbing);
+  }
+
+  void _drag(PointerMoveEvent event) {
     final s = _start;
-    if (s == null) return;
-    final d = (global - _origin) / scale;
+    final mode = _mode;
+    if (s == null || mode == null) return;
+    if (!_moved) {
+      final slop = event.kind == PointerDeviceKind.touch ? 8.0 : 2.0;
+      if ((event.localPosition - _downPx).distance < slop) return;
+      _moved = true;
+      // Cofnięcie zapisuje się raz, na początku ruchu.
+      widget.onMoveStart();
+    }
+    final mm = _toMm(event.localPosition);
+    widget.onMove(switch (mode) {
+      _DragMode.move => keepOnLabel(s.copyWith(x: _snap(s.x + mm.dx - _downMm.dx), y: _snap(s.y + mm.dy - _downMm.dy)), widget.template),
+      _DragMode.resize => _resize(s, _handle!, mm),
+      _DragMode.rotate => _rotateTo(s, mm),
+    });
+  }
+
+  void _up(PointerEvent _) {
+    final rotating = _mode == _DragMode.rotate;
+    _mode = null;
+    _start = null;
+    _handle = null;
+    if (rotating) setState(() => _cursor = SystemMouseCursors.grab);
+  }
+
+  bool _fits(LabelElement e) {
+    final b = e.bounds;
     final t = widget.template;
+    const slack = 0.06;
+    return b.left >= -slack && b.top >= -slack && b.right <= t.widthMm + slack && b.bottom <= t.heightMm + slack;
+  }
+
+  /// Zmiana rozmiaru uchwytem [h]: przeciwna krawędź (albo róg) stoi w miejscu, także przy obróconym elemencie.
+  LabelElement _resize(LabelElement s, _Handle h, Offset mm) {
     final minSize = s.type == LabelElementType.line ? 0.2 : 1.0;
-    if (handle == null) {
-      widget.onMove(
-        s.copyWith(
-          x: _snap(s.x + d.dx).clamp(0, math.max(0, t.widthMm - s.w)).toDouble(),
-          y: _snap(s.y + d.dy).clamp(0, math.max(0, t.heightMm - s.h)).toDouble(),
-        ),
-      );
-      return;
-    }
-    var x = s.x;
-    var y = s.y;
+    final d = _turn(mm - _downMm, -s.radians);
+    final corner = h.h != 0 && h.v != 0;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    // Rogi tekstu, kodu QR i logo zachowują proporcje (tekst rośnie razem z czcionką), z Shift bez proporcji;
+    // ramka odwrotnie.
+    final proportional = corner && (s.type == LabelElementType.box ? shift : !shift);
     var w = s.w;
-    var h = s.h;
-    if (handle.h == -1) {
-      x = _snap(s.x + d.dx).clamp(0, s.x + s.w - minSize).toDouble();
-      w = s.x + s.w - x;
-    } else if (handle.h == 1) {
-      w = _snap(s.w + d.dx).clamp(minSize, t.widthMm - s.x).toDouble();
+    var height = s.h;
+    var size = s.size;
+    if (proportional) {
+      // Rzut ruchu na przekątną od przeciwnego rogu.
+      final v = Offset(h.h * s.w, h.v * s.h);
+      final grabbed = v + d;
+      var k = (grabbed.dx * v.dx + grabbed.dy * v.dy) / (v.dx * v.dx + v.dy * v.dy);
+      k = math.max(k, minSize / math.min(s.w, s.h));
+      w = math.max(minSize, _snap(s.w * k));
+      k = w / s.w;
+      height = s.h * k;
+      if (s.type == LabelElementType.text) size = ((s.size * k) * 2).roundToDouble() / 2;
+    } else {
+      if (h.h != 0) w = math.max(minSize, _snap(s.w + h.h * d.dx));
+      if (h.v != 0) height = math.max(minSize, _snap(s.h + h.v * d.dy));
     }
-    if (handle.v == -1) {
-      y = _snap(s.y + d.dy).clamp(0, s.y + s.h - minSize).toDouble();
-      h = s.y + s.h - y;
-    } else if (handle.v == 1) {
-      h = _snap(s.h + d.dy).clamp(minSize, t.heightMm - s.y).toDouble();
+
+    LabelElement at(double f) {
+      final nw = s.w + (w - s.w) * f;
+      final nh = s.h + (height - s.h) * f;
+      final c = s.center + _turn(Offset(h.h * (nw - s.w) / 2, h.v * (nh - s.h) / 2), s.radians);
+      return s.copyWith(
+        x: c.dx - nw / 2,
+        y: c.dy - nh / 2,
+        w: nw,
+        h: nh,
+        size: (s.size + (size - s.size) * f).clamp(4, 120).toDouble(),
+      );
     }
-    widget.onMove(s.copyWith(x: x, y: y, w: w, h: h));
+
+    final next = at(1);
+    if (_fits(next) || !_fits(s)) return next;
+    // Najdalej, jak się da, bez wychodzenia poza etykietę.
+    var lo = 0.0;
+    var hi = 1.0;
+    for (var i = 0; i < 18; i++) {
+      final mid = (lo + hi) / 2;
+      if (_fits(at(mid))) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return at(lo);
+  }
+
+  /// Obrót kółkiem: kąt jak ruch kursora wokół środka, co 15° (z Shift co 1°).
+  LabelElement _rotateTo(LabelElement s, Offset mm) {
+    final c = s.center;
+    final from = math.atan2(_downMm.dy - c.dy, _downMm.dx - c.dx);
+    final to = math.atan2(mm.dy - c.dy, mm.dx - c.dx);
+    final step = HardwareKeyboard.instance.isShiftPressed ? 1.0 : 15.0;
+    final deg = ((s.rotation + (to - from) * 180 / math.pi) / step).roundToDouble() * step;
+    return keepOnLabel(s.copyWith(rotation: deg), widget.template);
   }
 
   @override
@@ -987,16 +1265,27 @@ class _LabelCanvasState extends State<_LabelCanvas> {
           9.0,
         ).clamp(1.0, 9.0);
         final size = Size(t.widthMm * scale, t.heightMm * scale);
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => widget.onSelect(null),
-          child: Center(
-            child: SizedBox.fromSize(
-              size: size,
+        _scale = scale;
+        _origin = Offset((box.maxWidth - size.width) / 2, (box.maxHeight - size.height) / 2);
+        return MouseRegion(
+          cursor: _cursor,
+          onHover: (e) => _hover(e.localPosition),
+          onExit: (_) {
+            if (_hoverId != null) setState(() => _hoverId = null);
+          },
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _down,
+            onPointerMove: _drag,
+            onPointerUp: _up,
+            onPointerCancel: _up,
+            child: SizedBox(
+              width: box.maxWidth,
+              height: box.maxHeight,
               child: Stack(
-                clipBehavior: Clip.none,
                 children: [
-                  Positioned.fill(
+                  Positioned.fromRect(
+                    rect: _origin & size,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 6))],
@@ -1010,7 +1299,21 @@ class _LabelCanvasState extends State<_LabelCanvas> {
                       ),
                     ),
                   ),
-                  for (final e in t.elements) ..._element(e, scale),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _OverlayPainter(
+                          template: t,
+                          selectedId: widget.selectedId,
+                          hoverId: _hoverId,
+                          editable: widget.editable,
+                          scale: scale,
+                          origin: _origin,
+                          accent: AppColors.accentFill,
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1019,101 +1322,95 @@ class _LabelCanvasState extends State<_LabelCanvas> {
       },
     );
   }
+}
 
-  List<Widget> _element(LabelElement e, double scale) {
-    final selected = e.id == widget.selectedId;
-    final rect = Rect.fromLTWH(e.x * scale, e.y * scale, e.w * scale, e.h * scale);
-    // Cienką linię łatwo złapać: pole kliknięcia co najmniej 10 px.
-    final hit = Rect.fromCenter(
-      center: rect.center,
-      width: math.max(rect.width, 10),
-      height: math.max(rect.height, 10),
-    );
-    final widgets = <Widget>[
-      Positioned.fromRect(
-        rect: hit,
-        child: MouseRegion(
-          cursor: widget.editable ? SystemMouseCursors.move : SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (_) => widget.onSelect(e.id),
-            onPanStart: widget.editable ? (d) => _begin(e, d.globalPosition) : null,
-            onPanUpdate: widget.editable ? (d) => _drag(d.globalPosition, scale, null) : null,
-            onPanEnd: widget.editable ? (_) => _start = null : null,
-            child: Center(
-              child: Container(
-                width: rect.width,
-                height: rect.height,
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: selected ? AppColors.accentFill : const Color(0x26000000),
-                    width: selected ? 1.5 : 1,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+/// Obrysy elementów, zaznaczenie z uchwytami i kółkiem obrotu (nad etykietą, razem z obrotem elementów).
+class _OverlayPainter extends CustomPainter {
+  _OverlayPainter({
+    required this.template,
+    required this.selectedId,
+    required this.hoverId,
+    required this.editable,
+    required this.scale,
+    required this.origin,
+    required this.accent,
+  });
+
+  final LabelTemplate template;
+  final String? selectedId;
+  final String? hoverId;
+  final bool editable;
+  final double scale;
+  final Offset origin;
+  final Color accent;
+
+  Offset _px(Offset mm) => origin + mm * scale;
+
+  Path _outline(LabelElement e) {
+    final corners = [
+      for (final (h, v) in const [(-1, -1), (1, -1), (1, 1), (-1, 1)]) _px(_fromLocal(e, Offset(h * e.w / 2, v * e.h / 2))),
     ];
-    if (selected && widget.editable) {
-      const handles = <_Handle>[
-        (h: -1, v: -1),
-        (h: 0, v: -1),
-        (h: 1, v: -1),
-        (h: -1, v: 0),
-        (h: 1, v: 0),
-        (h: -1, v: 1),
-        (h: 0, v: 1),
-        (h: 1, v: 1),
-      ];
-      // Linia ma uchwyty tylko na końcach.
-      final line = e.type == LabelElementType.line;
-      final horizontal = e.w >= e.h;
-      for (final handle in handles) {
-        if (line && (horizontal ? handle.v != 0 || handle.h == 0 : handle.h != 0 || handle.v == 0)) continue;
-        final at = Offset(
-          rect.left + rect.width * (handle.h + 1) / 2,
-          rect.top + rect.height * (handle.v + 1) / 2,
-        );
-        final cursor = switch (handle) {
-          (h: 0, v: _) => SystemMouseCursors.resizeUpDown,
-          (h: _, v: 0) => SystemMouseCursors.resizeLeftRight,
-          (h: -1, v: -1) || (h: 1, v: 1) => SystemMouseCursors.resizeUpLeftDownRight,
-          _ => SystemMouseCursors.resizeUpRightDownLeft,
-        };
-        widgets.add(
-          Positioned(
-            left: at.dx - 6,
-            top: at.dy - 6,
-            width: 12,
-            height: 12,
-            child: MouseRegion(
-              cursor: cursor,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (d) => _begin(e, d.globalPosition),
-                onPanUpdate: (d) => _drag(d.globalPosition, scale, handle),
-                onPanEnd: (_) => _start = null,
-                child: Center(
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: AppColors.accentFill, width: 1.5),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-    }
-    return widgets;
+    return Path()..addPolygon(corners, true);
   }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final faint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = const Color(0x26000000);
+    LabelElement? selected;
+    for (final e in template.elements) {
+      if (e.id == selectedId) {
+        selected = e;
+        continue;
+      }
+      canvas.drawPath(
+        _outline(e),
+        e.id == hoverId && editable
+            ? (Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1
+                ..color = accent.withValues(alpha: 0.6))
+            : faint,
+      );
+    }
+    final e = selected;
+    if (e == null) return;
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = accent;
+    canvas.drawPath(_outline(e), line);
+    if (!editable) return;
+    final fill = Paint()..color = const Color(0xFFFFFFFF);
+    // Kółko obrotu na kresce nad środkiem górnej krawędzi.
+    final top = _px(_fromLocal(e, Offset(0, -e.h / 2)));
+    final knob = _px(_fromLocal(e, Offset(0, -e.h / 2 - _rotateGapPx / scale)));
+    canvas.drawLine(top, knob, line);
+    canvas.drawCircle(knob, 5, fill);
+    canvas.drawCircle(knob, 5, line);
+    for (final h in _handlesOf(e)) {
+      final at = _px(_fromLocal(e, Offset(h.h * e.w / 2, h.v * e.h / 2)));
+      canvas.save();
+      canvas.translate(at.dx, at.dy);
+      canvas.rotate(e.radians);
+      final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: 9, height: 9), const Radius.circular(2));
+      canvas.drawRRect(r, fill);
+      canvas.drawRRect(r, line);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OverlayPainter old) =>
+      old.template != template ||
+      old.selectedId != selectedId ||
+      old.hoverId != hoverId ||
+      old.editable != editable ||
+      old.scale != scale ||
+      old.origin != origin ||
+      old.accent != accent;
 }
 
 class _LabelPainter extends CustomPainter {
@@ -1395,6 +1692,7 @@ class _ElementInspector extends StatefulWidget {
     required this.template,
     required this.editable,
     required this.onChanged,
+    required this.onRotate,
     required this.onDelete,
     required this.onDuplicate,
     required this.onClose,
@@ -1404,6 +1702,9 @@ class _ElementInspector extends StatefulWidget {
   final LabelTemplate template;
   final bool editable;
   final ValueChanged<LabelElement> onChanged;
+
+  /// Obrót o podaną liczbę stopni (przyciski ±90°).
+  final ValueChanged<double> onRotate;
   final VoidCallback onDelete;
   final VoidCallback onDuplicate;
   final VoidCallback onClose;
@@ -1627,6 +1928,39 @@ class _ElementInspectorState extends State<_ElementInspector> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _NumField(
+                label: 'Obrót',
+                suffix: '°',
+                value: e.rotation,
+                max: 360,
+                enabled: on,
+                onChanged: (v) => widget.onChanged(keepOnLabel(e.copyWith(rotation: v), t)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: 'Obróć o 90° w lewo (Shift+R)',
+              onPressed: on ? () => widget.onRotate(-90) : null,
+              icon: Transform.flip(flipX: true, child: const Glyph(AppIcons.arrowsClockwise, size: 18)),
+            ),
+            IconButton(
+              tooltip: 'Obróć o 90° w prawo (R)',
+              onPressed: on ? () => widget.onRotate(90) : null,
+              icon: const Glyph(AppIcons.arrowsClockwise, size: 18),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Położenie i rozmiar to element przed obrotem; obraca się wokół swojego środka.',
+            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+          ),
         ),
       ],
     );

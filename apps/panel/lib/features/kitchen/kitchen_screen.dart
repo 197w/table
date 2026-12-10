@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
@@ -52,12 +53,12 @@ class KitchenScreen extends ConsumerStatefulWidget {
 }
 
 class _KitchenScreenState extends ConsumerState<KitchenScreen> {
-  /// Zmiany kuchni, zanim baza je potwierdzi: numer pozycji i czy jest zbita.
+  /// Zmiany kuchni, zanim baza je potwierdzi: numer pozycji i ile jej sztuk jest zbitych.
   /// Dzięki temu bilecik reaguje od razu, bez czekania na serwer.
-  final _pending = <String, bool>{};
+  final _pending = <String, int>{};
 
-  /// Ostatnio zamknięty bilecik, do cofnięcia pomyłki.
-  ({String key, String label, List<String> ids})? _lastDone;
+  /// Ostatnio zamknięty bilecik, do cofnięcia pomyłki: pozycje z liczbą sztuk i ile było zbitych przed nim.
+  ({String key, String label, List<({String id, int quantity, int before})> items})? _lastDone;
 
   /// Bileciki widziane wcześniej. Nowy dzwoni i przez chwilę się wyróżnia.
   Set<String>? _known;
@@ -97,7 +98,13 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
     super.dispose();
   }
 
-  bool _isDone(OrderItem i) => _pending[i.id] ?? i.status == OrderItemStatus.ready;
+  /// Ile sztuk pozycji kuchnia zbiła (2× pizza: 0, 1 albo 2). Zbija się po sztuce (0113, 10.12.2026, prośba
+  /// użytkownika: „ktoś zamówił dwie te same pizze, w kuchni pokazuje 2×, ale zbija się jedna”).
+  int _doneOf(OrderItem i) =>
+      _pending[i.id] ??
+      (i.status == OrderItemStatus.ready ? i.quantity : i.kitchenDone.clamp(0, math.max(0, i.quantity - 1)));
+
+  bool _isDone(OrderItem i) => _doneOf(i) >= i.quantity;
 
   /// Bileciki w kuchni, bez zamówień na godzinę, których pora jeszcze nie przyszła.
   static List<KitchenTicket> _inKitchen(List<KitchenTicket> tickets) {
@@ -108,20 +115,27 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
   /// Pozycja cofnięta przez kuchnię i robiona od nowa.
   bool _isRecalled(OrderItem i) {
     final pending = _pending[i.id];
-    // Cofana właśnie pozycja od razu robi się niebieska, zanim baza to potwierdzi.
-    if (pending != null) return !pending;
+    if (pending != null && pending >= i.quantity) return false;
+    // Cofana właśnie zbita pozycja od razu robi się niebieska, zanim baza to potwierdzi.
+    if (pending != null && i.status == OrderItemStatus.ready) return true;
     return i.status == OrderItemStatus.sent && i.recalledAt != null;
   }
 
-  Future<void> _set(String restaurantId, List<String> ids, {required bool done}) async {
-    if (ids.isEmpty) return;
+  /// Zmienia liczbę zbitych sztuk pozycji: [id] → ile ma być zbitych ([quantity] sztuk: pozycja gotowa).
+  /// Baza dostaje różnice, więc szybkie kolejne stuknięcia się sumują.
+  Future<void> _setUnits(String restaurantId, List<({String id, int current, int target})> changes) async {
+    final send = [
+      for (final c in changes)
+        if (c.target != c.current) (id: c.id, delta: c.target - c.current),
+    ];
+    if (send.isEmpty) return;
     setState(() {
-      for (final id in ids) {
-        _pending[id] = done;
+      for (final c in changes) {
+        _pending[c.id] = c.target;
       }
     });
     try {
-      await ref.read(repositoryProvider).kitchenSet(ids, done: done);
+      await ref.read(repositoryProvider).kitchenUnits(send);
       // Czekamy na świeże dane, żeby bilecik nie mignął starym stanem po zdjęciu zmian kuchni.
       ref.invalidate(kitchenTicketsProvider(restaurantId));
       await ref.read(kitchenTicketsProvider(restaurantId).future);
@@ -130,28 +144,32 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
     } finally {
       if (mounted) {
         setState(() {
-          for (final id in ids) {
-            _pending.remove(id);
+          // Późniejsze stuknięcie w tę samą pozycję zostawia swoją zmianę.
+          for (final c in changes) {
+            if (_pending[c.id] == c.target) _pending.remove(c.id);
           }
         });
       }
     }
   }
 
+  /// Stuknięcie pozycji zbija jedną sztukę; w pozycji zbitej w całości cofa jedną.
   Future<void> _toggle(String restaurantId, OrderItem item) {
     if (item.status == OrderItemStatus.cancelled) return Future.value();
-    return _set(restaurantId, [item.id], done: !_isDone(item));
+    final done = _doneOf(item);
+    final target = done >= item.quantity ? item.quantity - 1 : done + 1;
+    return _setUnits(restaurantId, [(id: item.id, current: done, target: target)]);
   }
 
   Future<void> _bump(String restaurantId, KitchenTicket ticket, String label) async {
-    final ids = [
+    final items = [
       for (final i in ticket.items)
-        if (i.status != OrderItemStatus.cancelled && !_isDone(i)) i.id,
+        if (i.status != OrderItemStatus.cancelled && !_isDone(i)) (id: i.id, quantity: i.quantity, before: _doneOf(i)),
     ];
-    if (ids.isEmpty) return;
+    if (items.isEmpty) return;
     HapticFeedback.mediumImpact();
     setState(() {
-      _lastDone = (key: ticket.key, label: label, ids: ids);
+      _lastDone = (key: ticket.key, label: label, items: items);
       if (_selectedKey == ticket.key) {
         // Zaznaczenie przechodzi na następny bilecik, żeby dało się zamykać je po kolei Enterem.
         final tickets = _visible;
@@ -161,7 +179,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
         _cursor = next == null ? -1 : 0;
       }
     });
-    await _set(restaurantId, ids, done: true);
+    await _setUnits(restaurantId, [for (final i in items) (id: i.id, current: i.before, target: i.quantity)]);
   }
 
   Future<void> _undo(String restaurantId) async {
@@ -170,7 +188,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
     // Przywrócony bilecik nie jest nowym zamówieniem, więc nie dzwoni.
     _known?.add(last.key);
     setState(() => _lastDone = null);
-    await _set(restaurantId, last.ids, done: false);
+    await _setUnits(restaurantId, [for (final i in last.items) (id: i.id, current: i.quantity, target: i.before)]);
   }
 
   /// Dzwoni, gdy pojawi się bilecik, którego jeszcze nie było.
@@ -283,9 +301,11 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
     if (key == LogicalKeyboardKey.space) {
       if (selected != null && _cursor >= 0 && _cursor < selected.items.length) {
         final item = selected.items[_cursor];
-        final willBeDone = !_isDone(item) && item.status != OrderItemStatus.cancelled;
+        final willBeDone =
+            !_isDone(item) && item.status != OrderItemStatus.cancelled && _doneOf(item) + 1 >= item.quantity;
         _toggle(restaurantId, item);
-        // Po zbiciu zaznaczenie schodzi na następną pozycję, żeby kucharz mógł zbijać po kolei.
+        // Po zbiciu ostatniej sztuki zaznaczenie schodzi na następną pozycję, żeby kucharz mógł zbijać po kolei
+        // (2× pizza: dwa razy Spacja).
         if (willBeDone) _moveDown(tickets, index, skipDoneFrom: item.id);
       }
       return KeyEventResult.handled;
@@ -383,7 +403,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
           sum +
           t.items
               .where((i) => i.status != OrderItemStatus.cancelled && !_isDone(i))
-              .fold<int>(0, (s, i) => s + i.quantity),
+              .fold<int>(0, (s, i) => s + i.quantity - _doneOf(i)),
     );
 
     return Focus(
@@ -430,6 +450,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                                 config: config,
                                 labelOf: labelOf,
                                 isDone: _isDone,
+                                doneOf: _doneOf,
                                 isRecalled: _isRecalled,
                                 fresh: _fresh,
                                 selectedKey: _selectedKey,
@@ -641,6 +662,7 @@ class _TicketBoard extends StatelessWidget {
     required this.config,
     required this.labelOf,
     required this.isDone,
+    required this.doneOf,
     required this.isRecalled,
     required this.fresh,
     required this.selectedKey,
@@ -653,6 +675,7 @@ class _TicketBoard extends StatelessWidget {
   final KitchenConfig config;
   final String Function(KitchenTicket) labelOf;
   final bool Function(OrderItem) isDone;
+  final int Function(OrderItem) doneOf;
   final bool Function(OrderItem) isRecalled;
   final Set<String> fresh;
   final String? selectedKey;
@@ -694,6 +717,7 @@ class _TicketBoard extends StatelessWidget {
                             config: config,
                             label: labelOf(t),
                             isDone: isDone,
+                            doneOf: doneOf,
                             isRecalled: isRecalled,
                             fresh: fresh.contains(t.key),
                             selected: t.key == selectedKey,
@@ -833,6 +857,7 @@ class _Ticket extends StatelessWidget {
     required this.config,
     required this.label,
     required this.isDone,
+    required this.doneOf,
     required this.isRecalled,
     required this.fresh,
     required this.selected,
@@ -847,6 +872,7 @@ class _Ticket extends StatelessWidget {
   final KitchenConfig config;
   final String label;
   final bool Function(OrderItem) isDone;
+  final int Function(OrderItem) doneOf;
   final bool Function(OrderItem) isRecalled;
   final bool fresh;
   final bool selected;
@@ -1101,6 +1127,7 @@ class _Ticket extends StatelessWidget {
                   _Line(
                     item: ticket.items[i],
                     done: isDone(ticket.items[i]),
+                    doneUnits: doneOf(ticket.items[i]),
                     recalled: isRecalled(ticket.items[i]),
                     focused: i == cursor,
                     onTap: () => onToggle(ticket.items[i]),
@@ -1135,6 +1162,7 @@ class _Line extends StatelessWidget {
   const _Line({
     required this.item,
     required this.done,
+    required this.doneUnits,
     required this.recalled,
     required this.focused,
     required this.onTap,
@@ -1142,6 +1170,9 @@ class _Line extends StatelessWidget {
 
   final OrderItem item;
   final bool done;
+
+  /// Zbite sztuki pozycji (przy 2× pizza: 0, 1 albo 2).
+  final int doneUnits;
   final bool recalled;
   final bool focused;
   final VoidCallback onTap;
@@ -1156,6 +1187,8 @@ class _Line extends StatelessWidget {
     ].join(', ').ifEmpty;
     final cancelled = item.status == OrderItemStatus.cancelled;
     final struck = done || cancelled;
+    // Część sztuk zbita: duża liczba to sztuki do zrobienia, pod nazwą „Zbite 1 z 2”.
+    final partial = !done && !cancelled && item.quantity > 1 && doneUnits > 0;
     final decoration = struck ? TextDecoration.lineThrough : null;
     final nameColor = cancelled
         ? _late
@@ -1194,7 +1227,7 @@ class _Line extends StatelessWidget {
               SizedBox(
                 width: 64,
                 child: Text(
-                  '${item.quantity}×',
+                  '${partial ? item.quantity - doneUnits : item.quantity}×',
                   style: text.headlineMedium?.copyWith(
                     fontSize: 30,
                     fontWeight: FontWeight.w600,
@@ -1269,6 +1302,35 @@ class _Line extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                          ],
+                        ),
+                      ),
+                    if (partial)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
+                          children: [
+                            for (var u = 0; u < math.min(item.quantity, 12); u++)
+                              Container(
+                                width: 14,
+                                height: 14,
+                                margin: const EdgeInsets.only(right: 5),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: u < doneUnits ? AppColors.accent : null,
+                                  border: Border.all(color: u < doneUnits ? AppColors.accent : AppColors.textMuted, width: 2),
+                                ),
+                              ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Zbite $doneUnits z ${item.quantity}',
+                              style: text.titleMedium?.copyWith(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.accent,
+                                fontFeatures: _tabular,
+                              ),
+                            ),
                           ],
                         ),
                       ),

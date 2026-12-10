@@ -1780,6 +1780,7 @@ class OrderItem {
     this.servedAt,
     this.changes = const [],
     this.guestNo,
+    this.kitchenDone = 0,
   });
 
   final String id;
@@ -1816,6 +1817,9 @@ class OrderItem {
   /// Kiedy pozycję wydano gościom (Kompletowanie albo kelner). Null, dopóki nie jest wydana.
   final DateTime? servedAt;
 
+  /// Ile sztuk kuchnia już zbiła (0113): pozycja 2× pizza jest gotowa dopiero po zbiciu obu.
+  final int kitchenDone;
+
   int get totalGrosze => unitPriceGrosze * quantity;
 
   /// Wariant, dodatki i zmiany składników w jednym wierszu, np. „Duża, + skwarki, bez: cebula”.
@@ -1849,6 +1853,7 @@ class OrderItem {
       servedAt: _toDateOrNull(json['served_at']),
       changes: ItemChange.listFrom(json['changes']),
       guestNo: json['guest_no'] == null ? null : _toInt(json['guest_no']),
+      kitchenDone: _toInt(json['kitchen_done']),
     );
   }
 }

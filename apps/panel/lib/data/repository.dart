@@ -2125,6 +2125,21 @@ class PanelRepository {
     );
   }
 
+  /// Kuchnia zbija albo cofa sztuki pozycji (0113): [delta] 1 zbija jedną sztukę, -1 cofa jedną. Pozycja jest
+  /// gotowa, gdy zbite są wszystkie sztuki. Zwraca liczbę zmienionych pozycji.
+  Future<int> kitchenUnits(List<({String id, int delta})> changes) {
+    return _guard(
+      () => _db.rpc<int>(
+        'panel_kitchen_units',
+        params: {
+          'p_changes': [
+            for (final c in changes) {'id': c.id, 'delta': c.delta},
+          ],
+        },
+      ),
+    );
+  }
+
   /// Otwiera rachunek przy stoliku albo zwraca już otwarty. [memberId] to pracownik
   /// zalogowany kodem QR, zapisany jako ten, kto rachunek otworzył.
   /// Otwiera rachunek stolika (albo zwraca otwarty). [guests]: liczba gości; [skipGuests]: kelner pominął pytanie.

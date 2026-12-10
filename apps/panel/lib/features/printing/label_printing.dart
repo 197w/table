@@ -155,10 +155,10 @@ final systemPrintersProvider = FutureProvider.autoDispose<List<String>>((ref) as
   }
 });
 
-/// Wzór etykiety lokalu; bez zapisanego wzoru domyślny 100 × 50 mm.
-final labelTemplateProvider = FutureProvider.autoDispose.family<LabelTemplate, String>((ref, restaurantId) async {
+/// Wzory etykiet lokalu (dania i dane dla dostawcy); bez zapisanego wzoru domyślne 100 × 50 mm.
+final labelSetupProvider = FutureProvider.autoDispose.family<LabelSetup, String>((ref, restaurantId) async {
   ref.cacheFor(const Duration(minutes: 30));
-  return LabelTemplate.fromJson(await ref.watch(repositoryProvider).labelTemplateJson(restaurantId));
+  return LabelSetup.fromJson(await ref.watch(repositoryProvider).labelTemplateJson(restaurantId));
 });
 
 /// Logo lokalu jako obraz do etykiety. Null: lokal nie ma logo albo nie udało się go pobrać.
@@ -244,28 +244,37 @@ class LabelPrinting {
     await _send(t, [values], await _logo(t, logoUrl), 'Table: etykieta testowa');
   }
 
-  /// Etykiety zamówienia według wzoru lokalu. Zwraca liczbę wydrukowanych etykiet (0: nic do druku).
+  /// Etykiety zamówienia według wzorów lokalu: etykiety dań, a przy dostawie też dane dla dostawcy (gdy lokal
+  /// je włączył). Zwraca liczbę wydrukowanych etykiet (0: nic do druku).
   Future<int> printOrder(String restaurantId, TakeawayOrder order) async {
     final restaurant = _ref.read(currentRestaurantProvider);
-    final template = await _ref.read(labelTemplateProvider(restaurantId).future);
+    final setup = await _ref.read(labelSetupProvider(restaurantId).future);
     final menu = await _ref.read(menuProvider(restaurantId).future);
-    final labels = labelValuesForOrder(
-      order,
-      template,
-      restaurantName: restaurant?.name ?? '',
-      menu: labelMenuInfo(menu),
-    );
-    if (labels.isEmpty) return 0;
-    await _send(template, labels, await _logo(template, restaurant?.logoUrl), 'Table: ${order.label}');
+    final name = restaurant?.name ?? '';
+    final labels = labelValuesForOrder(order, setup.items, restaurantName: name, menu: labelMenuInfo(menu));
+    final driver = driverLabelValues(order, setup, restaurantName: name);
+    if (labels.isEmpty && driver.isEmpty) return 0;
+    if (labels.isNotEmpty) {
+      await _send(setup.items, labels, await _logo(setup.items, restaurant?.logoUrl), 'Table: ${order.label}');
+    }
+    if (driver.isNotEmpty) {
+      await _send(
+        setup.driver,
+        driver,
+        await _logo(setup.driver, restaurant?.logoUrl),
+        'Table: ${order.label}, dane dla dostawcy',
+      );
+    }
     await _PrintedOrders.add(order.id);
-    return labels.length;
+    return labels.length + driver.length;
   }
 }
 
 final labelPrintingProvider = Provider<LabelPrinting>(LabelPrinting.new);
 
 /// Automatyczny wydruk etykiet po przyjęciu zamówienia na wynos (dostawa, odbiór), tylko na komputerze
-/// z włączonym automatem. Trzyma go `shell.dart` na każdej zakładce.
+/// z włączonym automatem: etykiety dań, a przy dostawach też dane dla dostawcy. Trzyma go `shell.dart` na każdej
+/// zakładce.
 final labelAutoPrintProvider = Provider.autoDispose.family<void, String>((ref, restaurantId) {
   final settings = ref.watch(labelPrinterProvider);
   if (!settings.autoPrint || !settings.configured) return;

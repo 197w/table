@@ -51,6 +51,12 @@ void paintLabelElement(
   if (rect.width <= 0 || rect.height <= 0) return;
   final black = Paint()..color = _black;
   canvas.save();
+  if (e.rotation != 0) {
+    // Obrót wokół środka elementu; element rysuje się w swoim prostokącie jak bez obrotu.
+    canvas.translate(rect.center.dx, rect.center.dy);
+    canvas.rotate(e.radians);
+    canvas.translate(-rect.center.dx, -rect.center.dy);
+  }
   canvas.clipRect(rect);
   switch (e.type) {
     case LabelElementType.text:
@@ -194,7 +200,12 @@ Future<LabelRaster> rasterizeLabel(
     if (logo != null)
       for (final e in template.elements)
         if (e.type == LabelElementType.logo)
-          Rect.fromLTWH(e.x * dotsPerMm, e.y * dotsPerMm, e.w * dotsPerMm, e.h * dotsPerMm),
+          Rect.fromLTRB(
+            e.bounds.left * dotsPerMm,
+            e.bounds.top * dotsPerMm,
+            e.bounds.right * dotsPerMm,
+            e.bounds.bottom * dotsPerMm,
+          ),
   ];
   bool inLogo(int x, int y) {
     for (final r in dithered) {
