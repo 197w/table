@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:table_core/table_core.dart';
 import 'package:window_manager/window_manager.dart';
@@ -53,6 +54,13 @@ Future<void> main() async {
     url: Env.supabaseUrl,
     publishableKey: Env.supabasePublishableKey,
   );
+
+  // Nieobsłużone błędy trafiają same do TableDev (`report_app_issue`), z wersją, systemem i dziennikiem zdarzeń.
+  String? version;
+  try {
+    version = (await PackageInfo.fromPlatform()).version;
+  } catch (_) {}
+  AppReporter.install(app: 'panel', version: version);
 
   void startPanel() => runApp(
     ProviderScope(

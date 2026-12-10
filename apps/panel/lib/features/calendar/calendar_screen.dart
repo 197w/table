@@ -8,6 +8,7 @@ import 'package:table_core/table_core.dart';
 
 import '../../data/models.dart';
 import '../../data/providers.dart';
+import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
 
@@ -1755,7 +1756,7 @@ class _EventPanelState extends ConsumerState<_EventPanel> {
           ],
           if (canMenu) ...[
             const SizedBox(height: 10),
-            PopupMenuButton<String>(
+            PanelPopupMenu<String>(
               tooltip: 'Dodaj dział z menu',
               enabled: free.isNotEmpty,
               onSelected: (id) => setState(() => _pickedIds = {...pickedIds, id}),
@@ -1817,7 +1818,7 @@ class _EventPanelState extends ConsumerState<_EventPanel> {
             ),
           if (canMenu) ...[
             const SizedBox(height: 10),
-            PopupMenuButton<String>(
+            PanelPopupMenu<String>(
               tooltip: 'Dodaj zniżkę na sekcję',
               // Dopiero po wczytaniu zniżek wydarzenia, żeby zapis nie skasował tych z bazy.
               enabled: discountsReady && discountable.isNotEmpty,

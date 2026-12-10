@@ -6,6 +6,7 @@ import 'package:table_core/table_core.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
+import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
 import 'inventory_docs.dart';
 import 'inventory_invoices.dart';
@@ -728,7 +729,7 @@ class _CountRowState extends State<_CountRow> {
                 ),
                 if (canBox) ...[
                   const SizedBox(width: 4),
-                  PopupMenuButton<String>(
+                  PanelPopupMenu<String>(
                     enabled: widget.enabled,
                     tooltip: box == null ? 'Ważone bez pojemnika' : 'Ważone w pojemniku ${box.label}',
                     onSelected: (id) {

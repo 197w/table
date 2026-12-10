@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/menu_photo.dart';
 import '../../shared/panel_select.dart';
+import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
 import '../inventory/inventory_screen.dart';
@@ -848,9 +849,8 @@ class _ItemRow extends ConsumerWidget {
               if (editable)
                 SizedBox(
                   width: _actionsWidth,
-                  child: PopupMenuButton<String>(
+                  child: PanelPopupMenu<String>(
                     tooltip: 'Więcej',
-                    padding: EdgeInsets.zero,
                     icon: Glyph(AppIcons.dotsVertical, size: 16, color: AppColors.textMuted),
                     onSelected: (v) => switch (v) {
                       'edit' => onTap?.call(),

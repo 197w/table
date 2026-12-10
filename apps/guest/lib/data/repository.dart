@@ -192,7 +192,8 @@ class Repository {
         _db
             .from('restaurants')
             .select(
-              'id, name, cuisine, price_level, description, address, city, phone, plan, is_example, logo_url, max_party_size, '
+              'id, name, cuisine, price_level, description, address, city, phone, plan, removed_extensions, is_example, '
+              'logo_url, max_party_size, '
               'deposit_min_party, deposit_per_person_grosze, '
               'delivery_enabled, pickup_enabled, takeaway_cash, takeaway_card, delivery_fee_grosze, delivery_fee_tiers, '
               'delivery_min_grosze, delivery_area, '

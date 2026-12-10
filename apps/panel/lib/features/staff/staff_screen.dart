@@ -6,6 +6,7 @@ import 'package:table_core/table_core.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
+import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
 import '../../shared/staff_avatar.dart';
@@ -943,15 +944,9 @@ class _RestaurantPicker extends ConsumerWidget {
     final current = ref.watch(currentRestaurantProvider);
     final list = ref.watch(restaurantsProvider).value ?? const <PanelRestaurant>[];
     if (current == null) return const SizedBox.shrink();
-    return PopupMenuButton<String>(
+    return PanelPopupMenu<String>(
       tooltip: 'Zmień lokal',
-      position: PopupMenuPosition.under,
-      color: AppColors.surface,
       constraints: const BoxConstraints(minWidth: sidePanelWidth - 32),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: AppColors.ring),
-      ),
       onSelected: (id) => ref.read(selectedRestaurantIdProvider.notifier).select(id),
       itemBuilder: (context) => [
         for (final r in list)
@@ -3155,11 +3150,9 @@ class _MemberSheetState extends ConsumerState<_MemberSheet> {
           ),
           const SizedBox(height: 8),
         ],
-        PopupMenuButton<String>(
+        PanelPopupMenu<String>(
           enabled: extrasLeft.isNotEmpty,
           tooltip: 'Dodaj stanowisko',
-          position: PopupMenuPosition.under,
-          color: AppColors.surface,
           onSelected: (id) => setState(() => _extraPositions.add(id)),
           itemBuilder: (_) => [for (final p in extrasLeft) PopupMenuItem(value: p.id, child: Text(p.name))],
           child: _AddRow(label: 'Dodaj stanowisko', enabled: extrasLeft.isNotEmpty),

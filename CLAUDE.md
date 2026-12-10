@@ -1,6 +1,6 @@
 # Table
 
-Rezerwacje stolików i ranking kuchni. Repozytorium ma trzy aplikacje Flutter i wspólny pakiet:
+Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter i wspólne pakiety:
 
 - `apps/guest`: aplikacja dla gości na telefony (Android i iOS), identyfikator `pl.table.app`.
 - `apps/panel`: panel restauracji na komputery (Windows i macOS), identyfikator macOS `pl.table.panel`.
@@ -83,6 +83,9 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma trzy aplikacje Flutter i 
   i cała informacja; otwarcie oznacza ją jako przeczytaną (`staff_read_announcement`). Dyspozycyjność może trwać przez
   północ: koniec wcześniej niż początek to następny dzień („02:00+1”, „Do 02:00 następnego dnia”), odrzucane są tylko
   równe godziny.
+- `apps/dev`: TableDev, narzędzie zespołu Table na komputery (Windows i macOS, identyfikator macOS `pl.table.dev`,
+  od 10.12.2026): zgłoszenia błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API dla botów. Opis niżej
+  w „TableDev i zgłoszenia błędów”.
 - `packages/table_core`: wspólny motyw, czcionka Geist, ikony Phosphor, formatery, widżety i konfiguracja.
 - `packages/table_glass`: wtyczka Flutter tylko na iOS (Swift, `TableGlassPlugin`, CocoaPods i Swift Package jak
   `table_car`): natywne przyciski Liquid Glass (`UIButton.Configuration.glass()`, iOS 26) w UIWindow nad widokiem
@@ -143,6 +146,7 @@ cd apps/guest && flutter run -d <telefon albo symulator> --dart-define-from-file
 cd apps/panel && flutter run -d windows --dart-define-from-file=../../env.json
 cd apps/panel && flutter run -d macos --dart-define-from-file=../../env.json
 cd apps/staff && flutter run -d <telefon> --dart-define-from-file=../../env.json
+cd apps/dev && flutter run -d windows --dart-define-from-file=../../env.json
 ```
 
 Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dewelopera. macOS wymaga Xcode.
@@ -158,7 +162,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0108, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0111, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -437,6 +441,19 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   „Automatyczne uruchamianie w pełnym ekranie” (`StartFullscreenNotifier`, klucz `panel_pelny_ekran_przy_starcie`).
   Bez niej panel startuje zmaksymalizowany (`main.dart`), nie w małym oknie; wyjście z pełnego ekranu kuchni wraca
   do pełnego ekranu, gdy ta opcja jest włączona. Test: `test/settings_screen_test.dart`.
+- Rozszerzenia (0110, 10.12.2026, prośba użytkownika: „wszystkie zakładki z górnego panelu mają dostać możliwość
+  pobrania w Ustawieniach … w stylu rozszerzeń; Management nie da się odinstalować”): Ustawienia lokalu →
+  Rozszerzenia (`rozszerzenia`, `ExtensionsSection` w `features/profile/extensions_section.dart`): karty
+  „Zainstalowane” i „Do zainstalowania” (opis, zakładki, „Odinstaluj” z oknem skutków `uninstallEffects`
+  albo „Zainstaluj”; tylko kierownik i właściciel). Klucze to nazwy `PanelSection` (reservations, orders, kitchen,
+  deliveries, staff, customers); Management jest wbudowany (`removable`). Odinstalowane leżą w
+  `restaurants.removed_extensions` (zapis `panel_set_extension`, `panel_my_restaurants` je zwraca,
+  `PanelRestaurant.removedExtensions`); grupa i jej zakładki znikają dla wszystkich (`routeInstalled` w
+  `sections.dart`, filtr w `shell.dart` i `_RouteGuard`), a kategorie ustawień bez nich też (`visibleWith`).
+  Baza pilnuje skutków: bez Dostaw `delivery_enabled = false`, bez Zamówień `pickup_enabled = false` (przełączniki
+  w kategorii Dostawy są wtedy wyłączone z podpowiedzią), bez Kuchni wysłane pozycje od razu są gotowe, bez
+  Rezerwacji aplikacja gościa nie przyjmie rezerwacji ani listy oczekujących. Table pokazuje wtedy „Zadzwoń”
+  zamiast „Zarezerwuj stolik” (`RestaurantDetail.bookingEnabled`). Zakładki Table for employees zostają.
 - Management (0048–0050): Podsumowanie dnia (`panel_day_summary`, uprawnienie `day_close`): sprzedaż według płatności
   (gotówka, karta z terminala, karta online z aplikacji i zadatki, inne), rabaty, raport dobowy z kasy fiskalnej
   (napiwków tu nie pokazujemy, są w statystykach zespołu;
@@ -839,6 +856,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   inwentaryzacji). Tylko panel; aplikacje na telefony zostają przy swoich wyborach. Wszystkie rozwijane menu
   (`PopupMenuButton`: „⋯”, wybór pojemnika, dodawanie działu i zniżki) otwierają się pod przyciskiem, nie na nim od
   środka (24.11.2026, prośba użytkownika: „wszędzie od dołu”): `popupMenuTheme.position = PopupMenuPosition.under`.
+  Od 10.12.2026 (prośba użytkownika: „przyciski wyboru niech mają animację otwierania od środka, a nie od lewego
+  dolnego rogu”) menu panelu otwierają się od środka: `PanelMenuPanel` w `shared/panel_menu.dart` (tło, ramka i cień
+  w samym panelu, rośnie 0,92 → 1 od swojego środka i pojawia się z przezroczystości w 160 ms, przy „Ogranicz
+  ruch” od razu). Używa go `PanelSelect` (`MenuAnchor` z przezroczystym `panelMenuAnchorStyle`, `clipBehavior:
+  Clip.none` dla cienia) i `PanelPopupMenu` zamiast każdego `PopupMenuButton` w panelu (te same `PopupMenuItem`
+  i `PopupMenuDivider`, `onSelected`, `child` albo `icon`; wyłączona pozycja bez wartości to nagłówek, np. imię
+  i kod w menu pracownika). `DropdownPill` w `table_core` (Table: „Gdzie szukać”, „Sortuj”) też rośnie od środka.
+  Test: `test/panel_select_test.dart`.
   Zaokrąglenie (16.11.2026, prośba użytkownika, według zrzutów „Nowe wydarzenie” i „Zespół / Stanowiska”): przyciski
   z obrysem i tekstowe (`outlinedButtonTheme`, `textButtonTheme`, więc też `PanelAction`) mają promień 10 jak
   przyciski wypełnione i pola, a nie kształt pigułki (`StadiumBorder`). Tak samo wybór daty: `StepSwitcher`
@@ -944,7 +969,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Rezerwacje i plan sali tylko w planie Pro. Plan Free widzi opinie, menu, lokal i statystyki wyświetleń.
 - Dane właściciela („Ustawienia lokalu” → „Lokal” → „Dane właściciela”, 0043): tabela `restaurant_owner_details` (imię i nazwisko,
   telefon, e-mail, nazwa firmy, NIP, adres firmy), RLS: czyta tylko kierownik i właściciel (`has_staff_role manager`).
-  W panelu tylko do odczytu; zmiana tylko w Table Dev (narzędzie zespołu Table, jeszcze go nie ma):
+  W panelu tylko do odczytu; zmiana tylko w TableDev (`apps/dev`, od 10.12.2026; edycji danych właściciela jeszcze
+  w nim nie ma):
   `panel_set_owner_details` ma tylko rola serwisowa (0044). Nie ma ich w aplikacji Table ani w Table for employees. NIP z rejestracji lokalu
   trafia tutaj (`restaurants.nip` jest puste, bo kolumny `restaurants` są publiczne dla gości).
 - Limit osób w jednej rezerwacji z aplikacji ustawia lokal (`restaurants.max_party_size`, 1–30, domyślnie 12).
@@ -1220,6 +1246,15 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `TakeawayOrder.editableUntil`, prośba: „Edytuj z limitem 5 minut: zmiana kierowcy i dołączenie dostawy, zamówienie
   wraca do W przygotowaniu i jest żółte”): `panel_takeaway_edit` cofa kurs (z innymi z kursu) do `accepted`
   z `orders.editing_since`, karta na żółto „EDYTOWANE” w „W przygotowaniu”, „Gotowe” kończy edycję. Gość śledzi zamówienie na żywo („Moje” → „Zamówienia”).
+  Problem z dostawą (0109, 10.12.2026, prośba użytkownika: „przycisk Problem pod statusem dowozu, gdy kierowca
+  wyjechał; powody typu Brak kontaktu z klientem”): w Table for employees pod etapem kursu „W drodze” czerwony
+  przycisk „Problem” (`showOptionSheet` z powodami `DeliveryProblemReason` w `table_core/delivery_problem.dart`:
+  brak kontaktu z klientem, nie mogę znaleźć adresu, nie mogę wejść do budynku, klient odmówił, płatność,
+  zamówienie uszkodzone, awaria auta albo wypadek, duże opóźnienie, inny z opisem) zapisuje `delivery_problems`
+  (`staff_delivery_problem`, `orders.problem_at`); potem na karcie czerwona ramka z powodem i „Problem
+  rozwiązany” (`staff_delivery_problem_clear`). Panel: dźwięk, powiadomienie na 30 s z „Pokaż” i systemowe w tle
+  (`ReservationAlerts.onDeliveryProblem`), kropka na Dostawach, na karcie czerwony pasek „PROBLEM: …” z dostawcą,
+  godziną i opisem oraz „Rozwiązane” (`panel_delivery_problem_resolve`).
   Od paczki 3 „Dostawy” pokazują tylko dostawy, a odbiór osobisty ma zakładkę „Odbiór” w grupie Zamówienia (ten sam
   `DeliveriesScreen(kind: OrderKind.pickup)`: telefon, imię, godzina złożenia albo na którą, dania, kwota, opłacone;
   „Pokaż” w powiadomieniu otwiera właściwą zakładkę).
@@ -1403,6 +1438,40 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (`panel_inventory_stock`) = ostatnia inwentaryzacja składnika + ruchy od chwili, gdy go policzono. Historia pokazuje
   sprzedaż, dostawy, usunięcia, stan „powinno być” i różnicę. Warianty dania mają tę samą recepturę.
 
+## TableDev i zgłoszenia błędów
+
+- 10.12.2026, prośba użytkownika: „stwórz środowisko raportowania błędów i problemów w aplikacji na Windows i Mac …
+  gdzieś muszą lądować te błędy, czyli TableDev, którego jeszcze nie ma, ale przygotuj; dodaj też możliwość, żebym
+  mógł tam jakoś podpiąć OpenBot”. Migracja 0111.
+- Zgłoszenia leżą w `bug_reports` (aplikacja `app`: guest, staff, panel, dev; rodzaj `kind`: user albo error;
+  lokal, pracownik, system, `details` jsonb ze stosem i dziennikiem, odcisk `fingerprint`, zrzut, licznik
+  `occurrences`, stan new / in_progress / resolved / ignored, notatka zespołu). Zapis tylko przez
+  `report_app_issue` (limit 30 na godzinę na konto, 300 bez konta; ten sam błąd: aplikacja, odcisk i wersja
+  w ciągu 7 dni zwiększa licznik). Aplikacja gościa dalej wstawia „Zgłoś błąd” wprost (domyślnie guest, user).
+  Zrzuty w prywatnym zasobniku `app-reports` (`<uid>/<nazwa>.png`, do 5 MB).
+- `table_core/src/app_reports.dart`: `AppLog` (ostatnie 200 kroków w pamięci) i `AppReporter` (`install` łapie
+  `FlutterError.onError` i `PlatformDispatcher.onError`; ten sam błąd najwyżej raz na 10 min, 20 na uruchomienie;
+  w `flutter run` błędy tylko w dzienniku, zgłoszenia idą z wersji wydanej; `reportUser` dla „Zgłoś problem”).
+  Panel: `AppReporter.install` w `main.dart`, kontekst (lokal, pracownik, zakładka) i dziennik otwieranych zakładek
+  w `app.dart`, ikona robaka „Zgłoś problem” w górnym pasku obok motywu (`app/report_problem.dart`: rodzaj Błąd /
+  Działa inaczej / Pomysł, opis od 10 znaków, zrzut panelu sprzed otwarcia okna z `RepaintBoundary`
+  `panelScreenKey` do odznaczenia, dziennik do odznaczenia). Test: `test/report_problem_test.dart`.
+  Table for employees nie ma jeszcze ani „Zgłoś błąd”, ani automatycznych zgłoszeń.
+- TableDev (`apps/dev`): logowanie e-mailem i hasłem, wpuszcza tylko konta z `private.table_devs` (`dev_me`).
+  Dostęp dodaje użytkownik w SQL: `insert into private.table_devs (user_id) select id from auth.users where email
+  = '…';`. Zgłoszenia: lista z filtrami stanu, aplikacji i rodzaju, szukanie (treść, #numer, wersja), odświeżanie
+  co 30 s, szczegóły (dane, treść, zrzut z podpisanego adresu na 10 minut, stos, dziennik, cały JSON, „Kopiuj
+  całe”), stan i notatka (`dev_reports`, `dev_report`, `dev_set_report`, `dev_report_counts`). Integracje:
+  webhooki (`private.dev_webhooks`, `dev_webhooks`, `dev_save_webhook`, `dev_delete_webhook`, `dev_test_webhook`;
+  każde nowe zgłoszenie z wybranych aplikacji i rodzajów idzie przez pg_net, trigger `bug_reports_dispatch`;
+  format „agent” `{message, name}` z `Authorization: Bearer` jak wejście /hooks/agent botów typu OpenClaw, format
+  „json” `{event, message, report}`; ostatnie wysyłki z odpowiedzią z `net._http_response`) i tokeny API
+  (`tdv_…`, w bazie skrót sha256, widać go raz; `dev_create_api_token`, `dev_revoke_api_token`). API dla botów:
+  funkcja Edge `tabledev-api` (bez JWT, token `tdv_` w `Authorization: Bearer`): GET `/reports`, GET
+  `/reports/{id}` (z adresem zrzutu na 10 min), PATCH `/reports/{id}` `{status, note}` (notatka z nazwą tokenu).
+  „OpenBot” to nazwa od użytkownika; nie wiadomo, który to bot, więc integracja jest ogólna (webhook i API).
+  Test: `apps/dev/test/table_dev_test.dart` (udawane repozytorium `DevRepository.offline`).
+
 ## Zasady projektu
 
 - Czcionka Geist (400/500/600, bez 700). Skala tekstu w `AppTheme`.
@@ -1422,6 +1491,6 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 ## Sprawdzanie
 
 - `flutter analyze` bez uwag w każdej zmienionej aplikacji i pakiecie, `flutter test` w `apps/guest`,
-  `apps/panel` i `apps/staff`, przed każdą instalacją.
+  `apps/panel`, `apps/staff` i `apps/dev`, przed każdą instalacją.
 - Zrzut okna panelu (PrintWindow) bywa biały przy Impellerze albo wygaszonym monitorze. Wtedy wygląd sprawdzamy
   testem z `matchesGoldenFile` i prawdziwą czcionką Geist, poza repozytorium.

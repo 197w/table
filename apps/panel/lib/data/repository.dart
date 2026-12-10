@@ -782,6 +782,8 @@ class PanelRepository {
       'delivery_fee_grosze, payment_choice, payment_status, payment_test, promised_at, accepted_at, picked_up_at, '
       'scheduled_for, kitchen_at, ready_at, delivered_at, courier_returned_at, editing_since, '
       'courier_member, reject_reason, course_id, guest_id, courier:staff_members!orders_courier_member_fkey(name), '
+      'problem_at, delivery_problems(id, reason, note, created_at, resolved_at, '
+      'member:staff_members!delivery_problems_member_id_fkey(name)), '
       'order_items(*)';
 
   /// Szkice zamówień na wynos przyjmowanych w panelu: dane klienta są, dania się dokłada.
@@ -903,6 +905,11 @@ class PanelRepository {
   /// Kierowca wrócił do lokalu: zamyka jego dostarczone dostawy i wraca do kolejki (0102). Zwraca, ile zamknięto.
   Future<int> courierReturned(String orderId, {String? memberId}) => _guard(
     () => _db.rpc<int>('panel_courier_returned', params: {'p_order_id': orderId, 'p_member_id': memberId}),
+  );
+
+  /// Problem zgłoszony przez kierowcę rozwiązany w lokalu (0109).
+  Future<void> resolveDeliveryProblem(String orderId, {String? memberId}) => _guard(
+    () => _db.rpc<void>('panel_delivery_problem_resolve', params: {'p_order_id': orderId, 'p_member_id': memberId}),
   );
 
   /// „Edytuj” kurs gotowy albo w drodze (do 5 minut od „Gotowe”): wraca do przygotowania (0102).
@@ -1784,12 +1791,22 @@ class PanelRepository {
     return _guard(() => _db.rpc<void>('panel_save_label_template', params: params));
   }
 
-  /// Platformy dostaw lokalu (nazwy w kolejności), do kwot w podsumowaniu dnia.
+  /// Instaluje albo odinstalowuje rozszerzenie (grupę zakładek, 0110). Zwraca odinstalowane po zmianie.
+  Future<Set<String>> setExtension(String restaurantId, String key, {required bool installed}) => _guard(() async {
+    final rows = await _db.rpc<List<dynamic>?>('panel_set_extension', params: {
+      'p_restaurant_id': restaurantId,
+      'p_key': key,
+      'p_installed': installed,
+    });
+    return {for (final e in rows ?? const []) '$e'};
+  });
+
   /// Włącza albo wyłącza widoczność lokalu w aplikacji dla klientów (0096). Tylko lokal już zweryfikowany przez Table.
   Future<void> setListed(String restaurantId, bool listed) {
     return _guard(() => _db.rpc<void>('panel_set_listed', params: {'p_restaurant_id': restaurantId, 'p_listed': listed}));
   }
 
+  /// Platformy dostaw lokalu (nazwy w kolejności), do kwot w podsumowaniu dnia.
   Future<void> setDeliveryPlatforms(String restaurantId, List<String> names) {
     return _guard(
       () => _db.rpc<void>('panel_set_delivery_platforms', params: {'p_restaurant_id': restaurantId, 'p_names': names}),

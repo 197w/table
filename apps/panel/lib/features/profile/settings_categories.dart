@@ -67,6 +67,22 @@ enum SettingsCategory {
     'Składniki',
     'Spis',
   ]),
+  // Grupy zakładek jak rozszerzenia (10.12.2026, prośba użytkownika): instalowanie i odinstalowanie, Management
+  // wbudowany.
+  extensions('rozszerzenia', 'Rozszerzenia', 'Zakładki panelu do zainstalowania i odinstalowania', AppIcons.puzzlePiece, [
+    'Rozszerzenia',
+    'Zainstaluj',
+    'Pobierz',
+    'Odinstaluj',
+    'Zakładki',
+    'Rezerwacje',
+    'Zamówienia',
+    'Kuchnia',
+    'Dostawy',
+    'Pracownicy',
+    'Baza klientów',
+    'Management',
+  ]),
   computer('komputer', 'Ten komputer', 'Ustawienia tylko tego komputera', AppIcons.monitor, [
     'Pełny ekran',
     'Uruchamianie',
@@ -81,6 +97,15 @@ enum SettingsCategory {
 
   /// Nazwy sekcji i wierszy w kategorii: wyszukiwanie w panelu po lewej znajduje kategorię po nich.
   final List<String> keywords;
+
+  /// Kategoria ma sens przy zainstalowanych rozszerzeniach ([removed]: odinstalowane): bez Rezerwacji nie ma
+  /// ustawień rezerwacji, bez Dostaw i Zamówień (odbiór) nie ma ustawień dostawy, bez Pracowników grafiku.
+  bool visibleWith(Set<String> removed) => switch (this) {
+    reservations => !removed.contains('reservations'),
+    delivery => !(removed.contains('deliveries') && removed.contains('orders')),
+    staff => !removed.contains('staff'),
+    _ => true,
+  };
 
   static SettingsCategory? fromSlug(String? slug) {
     for (final c in values) {

@@ -56,6 +56,7 @@ class PanelRestaurant {
     this.logoUrl,
     this.listed = true,
     this.dayClose = Duration.zero,
+    this.removedExtensions = const {},
   });
 
   final String id;
@@ -64,6 +65,12 @@ class PanelRestaurant {
   final bool isPro;
   final StaffRole role;
   final String? logoUrl;
+
+  /// Odinstalowane rozszerzenia (grupy zakładek, 0110): `reservations`, `orders`, `kitchen`, `deliveries`, `staff`,
+  /// `customers`. Management jest zawsze.
+  final Set<String> removedExtensions;
+
+  bool hasExtension(String key) => !removedExtensions.contains(key);
 
   /// Zamknięcie dnia (0079): do tej godziny po północy sprzedaż liczy się do poprzedniego dnia (0: północ).
   final Duration dayClose;
@@ -84,6 +91,7 @@ class PanelRestaurant {
       logoUrl: json['logo_url'] as String?,
       listed: json['listed'] != false,
       dayClose: parseDayClose(json['day_close']),
+      removedExtensions: {for (final e in json['removed_extensions'] as List? ?? const []) '$e'},
     );
   }
 }
@@ -2254,12 +2262,16 @@ class TakeawayOrder {
     this.deliveredAt,
     this.courierReturnedAt,
     this.editingSince,
+    this.problem,
   });
 
   final String id;
   final OrderKind kind;
   final int number;
   final TakeawayStage stage;
+
+  /// Problem zgłoszony przez kierowcę z drogi (0109, „Problem” w Table for employees), jeszcze nierozwiązany.
+  final DeliveryProblem? problem;
 
   /// Kiedy oznaczono „Gotowe” (od tego liczy się 5 minut na edycję kursu).
   final DateTime? readyAt;
@@ -2427,7 +2439,18 @@ class TakeawayOrder {
     deliveredAt: _toDateOrNull(json['delivered_at']),
     courierReturnedAt: _toDateOrNull(json['courier_returned_at']),
     editingSince: _toDateOrNull(json['editing_since']),
+    problem: _openProblem(json['delivery_problems']),
   );
+
+  /// Najnowszy nierozwiązany problem z listy `delivery_problems` zamówienia.
+  static DeliveryProblem? _openProblem(Object? rows) {
+    if (rows is! List) return null;
+    final open = [
+      for (final r in rows)
+        if (r is Map && r['resolved_at'] == null) r,
+    ]..sort((a, b) => '${b['created_at']}'.compareTo('${a['created_at']}'));
+    return open.isEmpty ? null : DeliveryProblem.fromJson(open.first);
+  }
 
   /// Imię i nazwisko (bez nazwy firmy, gdy jest tylko ona).
   String? get personName => company != null && customerName == company ? null : customerName.ifEmpty;

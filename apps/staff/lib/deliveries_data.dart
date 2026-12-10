@@ -84,6 +84,7 @@ class Course {
     this.company,
     this.staffNote,
     this.prepaid = false,
+    this.problem,
   });
 
   final String id;
@@ -127,6 +128,9 @@ class Course {
   final DateTime? promisedAt;
   final List<CourseItem> items;
 
+  /// Otwarty problem zgłoszony z drogi (0109): lokal go widzi w Dostawach, dopóki ktoś go nie rozwiąże.
+  final DeliveryProblem? problem;
+
   /// Kurs można oddać, dopóki zamówienie jest w lokalu.
   bool get canHandOver => stage != CourseStage.onTheWay;
 
@@ -151,6 +155,7 @@ class Course {
     company: (j['customer_company'] as String?)?.trim().isEmpty ?? true ? null : j['customer_company'] as String,
     staffNote: (j['staff_note'] as String?)?.trim().isEmpty ?? true ? null : j['staff_note'] as String,
     prepaid: j['payment_choice'] == 'prepaid',
+    problem: DeliveryProblem.fromJson(j['problem']),
     items: [for (final i in j['items'] as List? ?? const []) CourseItem.fromJson(i as Map<String, dynamic>)],
   );
 }
@@ -295,6 +300,21 @@ class DeliveriesRepository {
 
   Future<void> delivered(String orderId, String memberId) =>
       _guard(() => _db.rpc<void>('staff_delivery_done', params: {'p_order_id': orderId, 'p_member_id': memberId}));
+
+  /// Problem w drodze (tylko kurs „W drodze”; „Inny problem” z opisem). Lokal dostaje powiadomienie w Dostawach.
+  Future<void> reportProblem(String orderId, String memberId, DeliveryProblemReason reason, {String? note}) => _guard(
+    () => _db.rpc<void>('staff_delivery_problem', params: {
+      'p_order_id': orderId,
+      'p_member_id': memberId,
+      'p_reason': reason.key,
+      'p_note': note,
+    }),
+  );
+
+  /// Problem rozwiązany na miejscu (np. klient oddzwonił).
+  Future<void> clearProblem(String orderId, String memberId) => _guard(
+    () => _db.rpc<void>('staff_delivery_problem_clear', params: {'p_order_id': orderId, 'p_member_id': memberId}),
+  );
 
   /// Oddaje kurs osobie [toMemberId] albo następnemu wolnemu (null). Zwraca imię nowego dostawcy.
   Future<String> handOver(String orderId, String memberId, {String? toMemberId}) => _guard(

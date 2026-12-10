@@ -521,9 +521,10 @@ class _DropdownPillState<T> extends State<DropdownPill<T>>
               offset: const Offset(0, 8),
               child: FadeTransition(
                 opacity: _progress,
+                // Rośnie od swojego środka, nie od rogu przy przycisku (10.12.2026, prośba użytkownika).
                 child: ScaleTransition(
                   scale: _scale,
-                  alignment: origin,
+                  alignment: Alignment.center,
                   child: _DropdownPanel<T>(
                     title: widget.title,
                     options: widget.options,

@@ -10,6 +10,7 @@ import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
 import 'delivery_fee_card.dart';
+import 'extensions_section.dart';
 import 'schedule_conflicts.dart';
 import 'settings_categories.dart';
 
@@ -77,11 +78,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider);
     if (restaurant == null) return const LoadingView();
-    final category = _category;
+    // Kategorie odinstalowanych rozszerzeń znikają (np. „Rezerwacje” bez rozszerzenia Rezerwacje).
+    final visible = [
+      for (final c in SettingsCategory.values)
+        if (c.visibleWith(restaurant.removedExtensions)) c,
+    ];
+    final category = visible.contains(_category) ? _category : SettingsCategory.extensions;
     final async = ref.watch(profileProvider(restaurant.id));
     final query = _search.text;
     final matches = [
-      for (final c in SettingsCategory.values)
+      for (final c in visible)
         if (c.match(query) case final hit?) (c, hit),
     ];
 
@@ -196,6 +202,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           editable: ref.watch(memberPermissionsProvider).contains('inventory_edit'),
         ),
       ],
+      SettingsCategory.extensions => [ExtensionsSection(restaurant: restaurant)],
       SettingsCategory.computer => [const _ThisComputerCard()],
     };
   }
@@ -1786,10 +1793,19 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.editable && widget.pro && !_busy;
-    SettingsRow toggle(String title, String description, bool value, ValueChanged<bool> onChanged) => SettingsRow(
+    // Bez rozszerzenia Dostawy (albo Zamówienia dla odbioru) przełącznik stoi wyłączony: baza i tak go wyłącza (0110).
+    final removed = ref.watch(currentRestaurantProvider)?.removedExtensions ?? const <String>{};
+    SettingsRow toggle(
+      String title,
+      String description,
+      bool value,
+      ValueChanged<bool> onChanged, {
+      String? missing,
+    }) => SettingsRow(
       title: title,
-      description: description,
-      trailing: Switch(value: value, onChanged: enabled ? onChanged : null),
+      description: missing == null ? description : 'Zainstaluj rozszerzenie $missing w kategorii „Rozszerzenia”.',
+      descriptionColor: missing == null ? null : AppColors.warning,
+      trailing: Switch(value: value && missing == null, onChanged: enabled && missing == null ? onChanged : null),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1805,6 +1821,7 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
               'Dowozicie zamówienia pod adres gościa.',
               _s.deliveryEnabled,
               (v) => _set('delivery_enabled', v, _copy(delivery: v), v ? 'Dostawa włączona.' : 'Dostawa wyłączona.'),
+              missing: removed.contains('deliveries') ? 'Dostawy' : null,
             ),
             toggle(
               'Odbiór osobisty',
@@ -1816,6 +1833,7 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
                 _copy(pickup: v),
                 v ? 'Odbiór osobisty włączony.' : 'Odbiór osobisty wyłączony.',
               ),
+              missing: removed.contains('orders') ? 'Zamówienia' : null,
             ),
           ],
         ),

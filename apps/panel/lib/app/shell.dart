@@ -10,8 +10,10 @@ import '../features/kiosk/kiosk_screen.dart';
 import '../features/onboarding/create_restaurant_screen.dart';
 import '../features/printing/fiscal_printing.dart';
 import '../features/printing/label_printing.dart';
+import '../shared/panel_menu.dart';
 import '../shared/panel_widgets.dart';
 import 'app.dart';
+import 'report_problem.dart';
 import 'panel_theme.dart';
 import 'reservation_alerts.dart';
 import 'sections.dart';
@@ -40,7 +42,9 @@ class PanelShell extends ConsumerWidget {
     final permissions = current == null
         ? const <String>{}
         : ref.watch(effectivePermissionsProvider(current.id)) ?? const <String>{};
-    bool allowed(String route) => canOpenRoute(route, permissions);
+    // Zakładki z odinstalowanych rozszerzeń (Ustawienia → Rozszerzenia) znikają dla wszystkich.
+    final removed = current?.removedExtensions ?? const <String>{};
+    bool allowed(String route) => canOpenRoute(route, permissions) && routeInstalled(route, removed);
     final news = ref.read(tabNewsProvider.notifier);
     if (current != null && current.isPro) {
       ref.watch(reservationsLiveProvider(current.id).select((s) => s.status));
@@ -50,10 +54,16 @@ class PanelShell extends ConsumerWidget {
         final now = next.value;
         if (before == null || now == null) return;
         final waiting = {for (final o in before) if (o.stage == TakeawayStage.placed) o.id};
+        // Problemy z drogi już znane (zamówienie i chwila zgłoszenia).
+        final problems = {for (final o in before) if (o.problem case final p?) (o.id, p.createdAt)};
         for (final o in now) {
           if (o.stage == TakeawayStage.placed && !waiting.contains(o.id)) {
             ReservationAlerts.instance.onTakeaway(o, muted: ref.read(alertsMutedProvider));
             news.add(o.kind == OrderKind.pickup ? TabNews.pickup : TabNews.deliveries);
+          }
+          if (o.problem case final p? when !problems.contains((o.id, p.createdAt))) {
+            ReservationAlerts.instance.onDeliveryProblem(o, p, muted: ref.read(alertsMutedProvider));
+            news.add(TabNews.deliveries);
           }
         }
       });
@@ -198,7 +208,8 @@ class _RouteGuard extends ConsumerWidget {
     if (current == null) return child;
     final permissions = ref.watch(effectivePermissionsProvider(current.id));
     if (permissions == null) return const LoadingView();
-    if (canOpenRoute(location, permissions)) {
+    bool open(String route) => canOpenRoute(route, permissions) && routeInstalled(route, current.removedExtensions);
+    if (open(location)) {
       // Jedno logowanie pracownika na cały panel. Bez niego każda zakładka pokazuje logowanie.
       final tab = tabForRoute(location);
       if (tab == null) return child;
@@ -208,7 +219,7 @@ class _RouteGuard extends ConsumerWidget {
       return child;
     }
 
-    final first = allPanelTabs.where((t) => canOpenRoute(t.route, permissions)).firstOrNull?.route;
+    final first = allPanelTabs.where((t) => open(t.route)).firstOrNull?.route;
     if (first != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) context.go(first);
@@ -319,6 +330,14 @@ class _TopBar extends ConsumerWidget {
                   ),
                   const SizedBox(width: 8),
                 ],
+                // Zgłoszenie błędu albo pomysłu do zespołu Table (TableDev), od 10.12.2026.
+                _BareIcon(
+                  icon: AppIcons.bug,
+                  tooltip: 'Zgłoś problem',
+                  size: 24,
+                  onTap: () => ReportProblemDialog.open(context),
+                ),
+                const SizedBox(width: 2),
                 _BareIcon(
                   icon: theme.icon,
                   tooltip: 'Motyw: ${theme.label}',
@@ -430,14 +449,8 @@ class _RestaurantSwitcher extends ConsumerWidget {
       return Tooltip(message: '${current.name} · ${current.city}', child: body);
     }
 
-    return PopupMenuButton<String>(
+    return PanelPopupMenu<String>(
       tooltip: 'Zmień lokal',
-      position: PopupMenuPosition.under,
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: AppColors.ring),
-      ),
       onSelected: (id) => ref.read(selectedRestaurantIdProvider.notifier).select(id),
       itemBuilder: (context) => [
         for (final r in restaurants)
@@ -498,16 +511,10 @@ class _MemberMenu extends ConsumerWidget {
           ),
         );
 
-    return PopupMenuButton<_MemberAction>(
+    return PanelPopupMenu<_MemberAction>(
       tooltip: member?.name ?? 'Nikt nie jest zalogowany',
-      position: PopupMenuPosition.under,
       offset: const Offset(0, 8),
-      color: AppColors.surface,
       constraints: const BoxConstraints(minWidth: 280, maxWidth: 320),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: AppColors.ring),
-      ),
       onSelected: (value) => switch (value) {
         _MemberAction.endShift => EndShiftDialog.open(context, person!),
         _MemberAction.startShift => ShiftScreen.open(context),

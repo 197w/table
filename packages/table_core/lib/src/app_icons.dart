@@ -88,6 +88,11 @@ abstract final class AppIcons {
   static const fileCsv = AppIconData('assets/icons/file-csv.svg');
   static const handCoins = AppIconData('assets/icons/hand-coins.svg');
   static const hourglass = AppIconData('assets/icons/hourglass-medium.svg');
+  static const downloadSimple = AppIconData('assets/icons/download-simple.svg');
+  static const key = AppIconData('assets/icons/key.svg');
+  static const phoneX = AppIconData('assets/icons/phone-x.svg');
+  static const puzzlePiece = AppIconData('assets/icons/puzzle-piece.svg');
+  static const robot = AppIconData('assets/icons/robot.svg');
   static const mapTrifold = AppIconData('assets/icons/map-trifold.svg');
   static const piggyBank = AppIconData('assets/icons/piggy-bank.svg');
   static const sealPercent = AppIconData('assets/icons/seal-percent.svg');

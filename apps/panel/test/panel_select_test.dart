@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 import 'package:table_panel/app/panel_theme.dart';
+import 'package:table_panel/shared/panel_menu.dart';
 import 'package:table_panel/shared/panel_select.dart';
 import 'package:table_panel/shared/panel_widgets.dart';
 
@@ -110,6 +111,92 @@ void main() {
       await tester.tap(find.text('Bez auta'));
       await tester.pumpAndSettle();
       expect(find.text('Fiat'), findsOneWidget);
+    });
+  });
+
+  group('menu otwierane od środka', () {
+    ScaleTransition scaleOf(WidgetTester tester) => tester.widget<ScaleTransition>(
+      find.descendant(of: find.byType(PanelMenuPanel), matching: find.byType(ScaleTransition)).first,
+    );
+
+    testWidgets('panel rośnie od swojego środka, nagłówek nie jest przyciskiem, wybór woła onSelected', (tester) async {
+      String? picked;
+      await _boot(
+        tester,
+        PanelPopupMenu<String>(
+          tooltip: 'Więcej',
+          onSelected: (v) => picked = v,
+          itemBuilder: (_) => [
+            const PopupMenuItem(enabled: false, child: Text('Nagłówek')),
+            const PopupMenuDivider(),
+            const PopupMenuItem(value: 'edit', child: Text('Edytuj')),
+            const PopupMenuItem(value: 'off', enabled: false, child: Text('Niedostępne')),
+          ],
+        ),
+      );
+      await tester.tap(find.byTooltip('Więcej'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      // W trakcie otwierania panel jest mniejszy, a rośnie od środka (nie od rogu).
+      final scale = scaleOf(tester);
+      expect(scale.alignment, Alignment.center);
+      expect(scale.scale.value, inExclusiveRange(0.9, 1.0));
+      await tester.pumpAndSettle();
+      expect(scaleOf(tester).scale.value, 1.0);
+
+      expect(find.text('Nagłówek'), findsOneWidget);
+      expect(find.ancestor(of: find.text('Nagłówek'), matching: find.byType(MenuItemButton)), findsNothing);
+      expect(find.byType(MenuItemButton), findsNWidgets(2));
+      final off = tester.widget<MenuItemButton>(
+        find.ancestor(of: find.text('Niedostępne'), matching: find.byType(MenuItemButton)),
+      );
+      expect(off.onPressed, isNull);
+
+      await tester.tap(find.text('Edytuj'));
+      await tester.pumpAndSettle();
+      expect(picked, 'edit');
+      expect(find.text('Edytuj'), findsNothing);
+    });
+
+    testWidgets('lista wyboru też otwiera się od środka i ma szerokość pola', (tester) async {
+      await _boot(
+        tester,
+        SizedBox(
+          width: 320,
+          child: PanelSelect<String>(
+            initialValue: 'a',
+            items: const [
+              DropdownMenuItem(value: 'a', child: Text('Pierwsza')),
+              DropdownMenuItem(value: 'b', child: Text('Druga')),
+            ],
+            onChanged: (_) {},
+          ),
+        ),
+      );
+      await tester.tap(find.text('Pierwsza'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(scaleOf(tester).alignment, Alignment.center);
+      expect(scaleOf(tester).scale.value, lessThan(1.0));
+      await tester.pumpAndSettle();
+      // Panel ma szerokość pola.
+      expect(tester.getSize(find.byType(PanelMenuPanel)).width, 320);
+    });
+
+    testWidgets('przy „Ogranicz ruch” menu jest od razu w pełnym rozmiarze', (tester) async {
+      await _boot(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: PanelPopupMenu<String>(
+            tooltip: 'Więcej',
+            itemBuilder: (_) => [const PopupMenuItem(value: 'a', child: Text('A'))],
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Więcej'));
+      await tester.pump();
+      expect(scaleOf(tester).scale.value, 1.0);
     });
   });
 

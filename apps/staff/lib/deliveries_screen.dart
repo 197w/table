@@ -163,6 +163,42 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
     );
   }
 
+  /// Problem w drodze: powód z listy, przy „Inny problem” opis. Lokal dostaje powiadomienie w Dostawach.
+  Future<void> _problem(Course course) async {
+    final reason = await showOptionSheet<DeliveryProblemReason>(
+      context: context,
+      title: 'Problem z #${course.number}',
+      message: 'Lokal od razu zobaczy to w Dostawach.',
+      options: [
+        for (final r in DeliveryProblemReason.values)
+          SheetOption(value: r, icon: r.icon, title: r.label, color: AppColors.error),
+      ],
+    );
+    if (reason == null || !mounted) return;
+    String? note;
+    if (reason.needsNote) {
+      note = await showTextSheet(
+        context: context,
+        title: 'Co się stało?',
+        label: 'Opis problemu',
+        hint: 'Np. zła ulica w zamówieniu',
+        maxLength: 300,
+        action: 'Zgłoś problem',
+      );
+      if (note == null || note.trim().isEmpty || !mounted) return;
+    }
+    HapticFeedback.mediumImpact();
+    await _run(
+      () => ref.read(deliveriesRepositoryProvider).reportProblem(
+        course.id,
+        widget.job.memberId,
+        reason,
+        note: note?.trim(),
+      ),
+      'Lokal wie o problemie z #${course.number}.',
+    );
+  }
+
   Future<void> _handOver(Course course, DeliveryBoard board) async {
     final others = board.queue.where((q) => q.memberId != widget.job.memberId).toList();
     final choice = await showTableSheet<String>(
@@ -266,6 +302,11 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                       ),
                       onDelivered: () => _delivered(course),
                       onHandOver: course.canHandOver ? () => _handOver(course, board) : null,
+                      onProblem: () => _problem(course),
+                      onProblemSolved: () => _run(
+                        () => ref.read(deliveriesRepositoryProvider).clearProblem(course.id, widget.job.memberId),
+                        'Problem przy #${course.number} rozwiązany.',
+                      ),
                     ),
                     const SizedBox(height: 14),
                   ],
@@ -500,10 +541,18 @@ class _CourseCard extends StatelessWidget {
     required this.onPickUp,
     required this.onDelivered,
     required this.onHandOver,
+    required this.onProblem,
+    required this.onProblemSolved,
     this.needsVehicle = false,
   });
 
   final Course course;
+
+  /// „Problem” pod stanem kursu w drodze (10.12.2026, prośba użytkownika): wybór powodu, lokal widzi go w Dostawach.
+  final VoidCallback onProblem;
+
+  /// „Problem rozwiązany”: kierowca sam zamyka zgłoszenie.
+  final VoidCallback onProblemSolved;
 
   /// Lokal z flotą, a dostawca nie zrobił jeszcze kontroli auta: kursu nie odbierze (02.12.2026, prośba
   /// użytkownika: „dopóki nie masz wybranego auta, nie można brać kursów”; baza też blokuje, 0101).
@@ -543,6 +592,26 @@ class _CourseCard extends StatelessWidget {
                   StatusChip(label: 'na ${hm(c.promisedAt!)}', icon: AppIcons.clock, color: AppColors.textMuted),
               ],
             ),
+            // Problem w drodze: przycisk pod stanem, dopóki kierowca jest w drodze; zgłoszony problem na czerwono.
+            if (c.stage == CourseStage.onTheWay) ...[
+              const SizedBox(height: 10),
+              if (c.problem case final problem?)
+                _ProblemBox(problem: problem, busy: busy, onSolved: onProblemSolved)
+              else
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      foregroundColor: AppColors.error,
+                      side: BorderSide(color: AppColors.error.withValues(alpha: 0.6)),
+                    ),
+                    onPressed: busy ? null : onProblem,
+                    icon: const Glyph(AppIcons.warning, size: 18),
+                    label: const Text('Problem'),
+                  ),
+                ),
+            ],
             if (mates.isNotEmpty) ...[
               const SizedBox(height: 10),
               Container(
@@ -701,6 +770,78 @@ class _CourseCard extends StatelessWidget {
                 label: const Text('Oddaj kurs'),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Zgłoszony problem: powód, godzina, opis i „Problem rozwiązany”.
+class _ProblemBox extends StatelessWidget {
+  const _ProblemBox({required this.problem, required this.busy, required this.onSolved});
+
+  final DeliveryProblem problem;
+  final bool busy;
+  final VoidCallback onSolved;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final color = AppColors.error;
+    return Semantics(
+      container: true,
+      label: 'Zgłoszony problem: ${problem.text}, o ${hm(problem.createdAt)}',
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.5)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Glyph(problem.reason.icon.duotone, size: 20, color: color),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          problem.reason.label,
+                          style: text.titleSmall?.copyWith(color: color, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          'Zgłoszone o ${hm(problem.createdAt)} · lokal widzi to w Dostawach',
+                          style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
+                        ),
+                        if (problem.note != null) ...[
+                          const SizedBox(height: 4),
+                          Text(problem.note!, style: text.bodyMedium),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                onPressed: busy ? null : onSolved,
+                icon: const Glyph(AppIcons.checkCircle, size: 18),
+                label: const Text('Problem rozwiązany'),
+              ),
+            ),
           ],
         ),
       ),

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
+import 'panel_menu.dart';
+
 
 /// Wspólny styl rozwijanych menu panelu (16.11.2026, prośba użytkownika, według zrzutu z UniFi): ciemny panel
 /// z zaokrąglonymi rogami i cienką linią, wiersze 40 px, najechany wiersz jaśniejszy, a wybrany ma haczyk
@@ -161,23 +163,31 @@ class _PanelSelectState<T> extends State<PanelSelect<T>> {
     return LayoutBuilder(
       builder: (context, box) => MenuAnchor(
         controller: _menu,
+        clipBehavior: Clip.none,
         onOpen: () => setState(() => _open = true),
         onClose: () => setState(() => _open = false),
         alignmentOffset: const Offset(0, 6),
         // Bez tego panel zostaje przy szerokości najdłuższej opcji zamiast szerokości pola.
         crossAxisUnconstrained: false,
-        style: panelMenuStyle(
+        // Panel rysuje [PanelMenuPanel]: otwiera się od środka (10.12.2026, prośba użytkownika).
+        style: panelMenuAnchorStyle(
           width: box.maxWidth.isFinite ? box.maxWidth : null,
           maxHeight: widget.menuMaxHeight,
         ),
         menuChildren: [
-          for (final item in widget.items)
-            MenuItemButton(
-              onPressed: item.enabled ? () => _pick(item.value) : null,
-              leadingIcon: panelMenuCheck(selected: item.value == _value),
-              style: panelMenuItemStyle(context, selected: item.value == _value),
-              child: item.child,
-            ),
+          PanelMenuPanel(
+            width: box.maxWidth.isFinite ? box.maxWidth : null,
+            maxHeight: widget.menuMaxHeight,
+            children: [
+              for (final item in widget.items)
+                MenuItemButton(
+                  onPressed: item.enabled ? () => _pick(item.value) : null,
+                  leadingIcon: panelMenuCheck(selected: item.value == _value),
+                  style: panelMenuItemStyle(context, selected: item.value == _value),
+                  child: item.child,
+                ),
+            ],
+          ),
         ],
         child: field,
       ),

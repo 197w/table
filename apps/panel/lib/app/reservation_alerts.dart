@@ -133,6 +133,45 @@ class ReservationAlerts {
     }
   }
 
+  /// Kierowca zgłosił problem z drogi (0109, „Problem” w Table for employees): powiadomienie zawsze, dźwięk bez
+  /// wyciszenia, systemowe, gdy panel jest w tle.
+  Future<void> onDeliveryProblem(TakeawayOrder order, DeliveryProblem problem, {required bool muted}) async {
+    if (!muted) {
+      try {
+        await _player.play(AssetSource('sounds/nowa_rezerwacja.wav'));
+      } catch (_) {
+        // Bez dźwięku zostaje powiadomienie.
+      }
+    }
+    final details = [
+      problem.reason.label,
+      ?problem.courierName,
+      ?problem.note,
+      ?order.address,
+    ].join(' · ');
+    final title = 'Problem z dostawą #${order.number}';
+    Toasts.instance.show(
+      details,
+      title: title,
+      tone: ToastTone.error,
+      icon: problem.reason.icon,
+      actionLabel: onOpenTakeaway == null ? null : 'Pokaż',
+      onAction: onOpenTakeaway == null ? null : () => onOpenTakeaway?.call(order.kind),
+      duration: const Duration(seconds: 30),
+    );
+    if (!_ready) return;
+    try {
+      if (await windowManager.isFocused()) return;
+    } catch (_) {
+      // Bez informacji o oknie pokazujemy też powiadomienie systemowe.
+    }
+    try {
+      await LocalNotification(title: title, body: details).show();
+    } catch (_) {
+      // System odmówił powiadomienia.
+    }
+  }
+
   /// Przygotowuje powiadomienia systemowe. Wywołaj raz przy starcie panelu.
   static Future<void> setup() async {
     try {

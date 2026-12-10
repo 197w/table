@@ -7,6 +7,7 @@ import 'package:table_core/table_core.dart';
 
 import '../../data/models.dart';
 import '../../data/providers.dart';
+import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/prep_time.dart';
 import 'person_badge.dart';
@@ -1750,7 +1751,7 @@ class _OrderPanel extends StatelessWidget {
                   ),
                 ),
                 if (order != null)
-                  PopupMenuButton<String>(
+                  PanelPopupMenu<String>(
                     tooltip: 'Więcej',
                     icon: Glyph(AppIcons.dotsVertical, size: 18, color: AppColors.textMuted),
                     onSelected: (v) => v == 'move' ? onMove?.call() : onCancel?.call(),
@@ -1939,7 +1940,7 @@ class _TakeawayPanel extends StatelessWidget {
                     ],
                   ),
                 ),
-                PopupMenuButton<String>(
+                PanelPopupMenu<String>(
                   tooltip: 'Więcej',
                   icon: Glyph(AppIcons.dotsVertical, size: 18, color: AppColors.textMuted),
                   onSelected: (v) => v == 'edit' ? onEdit() : onDiscard(),
@@ -2139,7 +2140,7 @@ class _OrderLine extends StatelessWidget {
               onPressed: () => onStatus(OrderItemStatus.served),
               icon: Glyph(AppIcons.check, size: 18, color: AppColors.accent),
             ),
-          PopupMenuButton<String>(
+          PanelPopupMenu<String>(
             tooltip: 'Więcej',
             // Bez tła: przy każdej pozycji rachunku kostka byłaby zbyt ciężka.
             style: IconButton.styleFrom(backgroundColor: Colors.transparent, side: BorderSide.none),

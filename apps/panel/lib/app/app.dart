@@ -36,8 +36,10 @@ import '../features/staff/team_stats_screen.dart';
 import '../features/stats/stats_screen.dart';
 import 'idle_logout.dart';
 import '../data/models.dart';
+import '../data/providers.dart';
 import '../shared/panel_widgets.dart';
 import 'panel_theme.dart';
+import 'report_problem.dart';
 import 'reservation_alerts.dart';
 import 'shell.dart';
 
@@ -69,11 +71,30 @@ class _PanelAppState extends ConsumerState<PanelApp>
         (kind) => _router.go(kind == OrderKind.pickup ? PanelRoutes.pickup : PanelRoutes.deliveries);
     // „Pokaż” w powiadomieniu o zamówieniu składnika otwiera Inwentaryzację.
     ReservationAlerts.instance.onOpenInventory = () => _router.go(PanelRoutes.inventory);
+    // Zgłoszenia do TableDev wiedzą, w jakim lokalu, kto i na której zakładce (main.dart włącza łapanie błędów).
+    AppReporter.context = () => (
+      restaurantId: ref.read(currentRestaurantProvider)?.id,
+      memberId: ref.read(panelMemberProvider)?.dbMemberId,
+      route: _router.routerDelegate.currentConfiguration.uri.path,
+    );
+    _router.routerDelegate.addListener(_logRoute);
+  }
+
+  String? _loggedRoute;
+
+  /// Dziennik zdarzeń do zgłoszeń: każda otwarta zakładka (sama ścieżka, bez parametrów z danymi).
+  void _logRoute() {
+    final path = _router.routerDelegate.currentConfiguration.uri.path;
+    if (path == _loggedRoute) return;
+    _loggedRoute = path;
+    AppLog.add(path, tag: 'ekran');
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _router.routerDelegate.removeListener(_logRoute);
+    AppReporter.context = null;
     ReservationAlerts.instance.onOpen = null;
     ReservationAlerts.instance.onOpenTakeaway = null;
     ReservationAlerts.instance.onOpenInventory = null;
@@ -116,11 +137,12 @@ class _PanelAppState extends ConsumerState<PanelApp>
       routerConfig: _router,
       // Powiadomienia w stylu Table nad całym panelem, także nad oknami dialogowymi.
       // Automatyczne wylogowanie pracownika liczy ruch w całym oknie, także w oknach dialogowych.
+      // Zrzut ekranu do „Zgłoś problem” obejmuje panel z oknami, bez powiadomień Table.
       builder: (context, child) => ToastHost(
         child: IdleLogout(
           location: () => _router.routerDelegate.currentConfiguration.uri.path,
           navigators: [_rootNavigator, _shellNavigator],
-          child: child ?? const SizedBox.shrink(),
+          child: RepaintBoundary(key: panelScreenKey, child: child ?? const SizedBox.shrink()),
         ),
       ),
       ),

@@ -63,6 +63,35 @@ enum PanelSection {
   final AppIconData icon;
   final List<PanelTab> tabs;
 
+  /// Grupy działają jak rozszerzenia (10.12.2026, prośba użytkownika: „restauracja wykupiła plan, ale nie potrzebuje
+  /// dostaw, więc może je odinstalować”): lokal instaluje i odinstalowuje je w Ustawieniach → Rozszerzenia.
+  /// Klucz w bazie (`restaurants.removed_extensions`, 0110) to [name]. Management jest wbudowany.
+  bool get removable => this != management;
+
+  /// Opis rozszerzenia w Ustawieniach → Rozszerzenia.
+  String get extensionDescription => switch (this) {
+    reservations => 'Rezerwacje stolików z aplikacji Table i od obsługi, plan sali na żywo, lista oczekujących.',
+    orders => 'Rachunki przy stolikach, historia zamówień, kompletowanie i zamówienia na odbiór osobisty.',
+    kitchen => 'Ekran kuchni z bilecikami, czasami i dźwiękiem nowego zamówienia.',
+    deliveries => 'Zamówienia z dostawą, mapa kursów z trasami i flota aut dostawców.',
+    staff => 'Zespół i stanowiska, grafik, statystyki zespołu i informacje dla pracowników.',
+    customers => 'Baza klientów z historią i notatkami oraz opinie gości.',
+    management => 'Podsumowanie dnia, kalendarz, menu, inwentaryzacja, statystyki, kody rabatowe i eksport.',
+  };
+
+  /// Co się zmieni po odinstalowaniu (okno potwierdzenia).
+  String get uninstallEffects => switch (this) {
+    reservations => 'Goście nie zarezerwują stolika w aplikacji Table (zobaczą „Zadzwoń”), a lista oczekujących '
+        'się zamknie. Rezerwacje i plan sali zostają w bazie.',
+    orders => 'Zniknie Zamówienia, Historia zamówień, Kompletowanie i Odbiór. Odbiór osobisty w aplikacji Table '
+        'się wyłączy. Kelner w Table for employees dalej widzi swoje zamówienia.',
+    kitchen => 'Zniknie ekran kuchni. Dania wysłane na kuchnię będą od razu „do wydania”.',
+    deliveries => 'Zniknie Dostawy, Mapa i Flota, a dostawa w aplikacji Table się wyłączy.',
+    staff => 'Zniknie Pracownicy, Grafik, Statystyki zespołu i Informacje. Pracownicy dalej logują się kodem.',
+    customers => 'Zniknie Baza klientów i Opinie w panelu. Goście dalej mogą wystawiać opinie.',
+    management => '',
+  };
+
   /// Grupa, do której należy adres. Null: strona spoza grup (np. Ustawienia lokalu).
   static PanelSection? forRoute(String location) {
     for (final section in values) {
@@ -89,6 +118,14 @@ const placeTabs = [
   PanelTab(PanelRoutes.activity, 'Logi', AppIcons.clockCounterClockwise),
   PanelTab(PanelRoutes.floor, 'Edycja sali', AppIcons.blueprint),
 ];
+
+/// Czy grupa zakładek z adresem [location] jest zainstalowana w lokalu ([removed]: odinstalowane rozszerzenia).
+/// Adresy poza grupami (Ustawienia, Drukarki, Logi, Edycja sali) i Management są zawsze.
+bool routeInstalled(String location, Set<String> removed) {
+  if (removed.isEmpty) return true;
+  final section = PanelSection.forRoute(location);
+  return section == null || !section.removable || !removed.contains(section.name);
+}
 
 /// Wszystkie zakładki panelu po kolei: grupy, a potem zakładki lokalu.
 List<PanelTab> get allPanelTabs => [

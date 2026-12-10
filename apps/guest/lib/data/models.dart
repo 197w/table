@@ -513,6 +513,7 @@ class RestaurantDetail {
     required this.city,
     required this.phone,
     required this.isPro,
+    this.removedExtensions = const {},
     required this.isExample,
     this.logoUrl,
     this.maxPartySize = 12,
@@ -610,6 +611,13 @@ class RestaurantDetail {
 
   bool get canOrder => isPro && (deliveryEnabled || pickupEnabled);
 
+  /// Rezerwacja w aplikacji: plan Pro i rozszerzenie Rezerwacje zainstalowane w panelu (0110; bez niego baza
+  /// odrzuca rezerwację z aplikacji, a strona lokalu pokazuje „Zadzwoń”).
+  bool get bookingEnabled => isPro && !removedExtensions.contains('reservations');
+
+  /// Rozszerzenia panelu odinstalowane przez lokal (0110).
+  final Set<String> removedExtensions;
+
   final String id;
   final String name;
   final String cuisine;
@@ -675,6 +683,7 @@ class RestaurantDetail {
       city: json['city'] as String,
       phone: json['phone'] as String,
       isPro: json['plan'] == 'pro',
+      removedExtensions: {for (final e in json['removed_extensions'] as List? ?? const []) '$e'},
       isExample: json['is_example'] == true,
       logoUrl: json['logo_url'] as String?,
       maxPartySize: _toInt(json['max_party_size']) == 0 ? 12 : _toInt(json['max_party_size']),

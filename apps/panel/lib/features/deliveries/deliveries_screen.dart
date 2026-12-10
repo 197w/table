@@ -10,6 +10,7 @@ import '../../app/panel_theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
+import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/prep_time.dart';
 import '../printing/label_printing.dart';
@@ -253,6 +254,11 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                           () => ref.read(repositoryProvider).assignCourier(o.id, courierId),
                           courierId == null ? 'Kurs wrócił do kolejki.' : 'Dostawca zmieniony.',
                         ),
+                        onResolveProblem: () => _run(
+                          rid,
+                          () => ref.read(repositoryProvider).resolveDeliveryProblem(o.id, memberId: _memberId),
+                          'Problem przy ${o.label} rozwiązany.',
+                        ),
                       ),
                   ],
                 ),
@@ -332,6 +338,65 @@ class _Column extends StatelessWidget {
   }
 }
 
+/// Problem zgłoszony przez kierowcę z drogi: powód, kto i kiedy, opis i „Rozwiązane”.
+class _ProblemBanner extends StatelessWidget {
+  const _ProblemBanner({required this.problem, required this.busy, required this.onResolve});
+
+  final DeliveryProblem problem;
+  final bool busy;
+  final VoidCallback onResolve;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final color = AppColors.error;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Glyph(problem.reason.icon.duotone, size: 20, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'PROBLEM: ${problem.reason.label}',
+                  style: text.labelLarge?.copyWith(color: color, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  [?problem.courierName, 'o ${_hm(problem.createdAt)}'].join(' · '),
+                  style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
+                ),
+                if (problem.note != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(problem.note!, style: text.bodyMedium),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: busy ? null : onResolve,
+            icon: const Glyph(AppIcons.checkCircle, size: 16),
+            label: const Text('Rozwiązane'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _OrderCard extends StatefulWidget {
   const _OrderCard({
     required this.order,
@@ -351,9 +416,13 @@ class _OrderCard extends StatefulWidget {
     required this.onMerge,
     required this.onSplit,
     required this.onPrint,
+    required this.onResolveProblem,
   });
 
   final TakeawayOrder order;
+
+  /// „Rozwiązane” przy problemie zgłoszonym przez kierowcę (0109).
+  final VoidCallback onResolveProblem;
 
   /// Czas z kuchni: w „Nowe” od wysłania na kuchnię, w „W przygotowaniu” od zbicia; w „Gotowe i w drodze” od
   /// kiedy kierowca jest na kursie.
@@ -400,7 +469,13 @@ class _OrderCardState extends State<_OrderCard> {
     final delivery = o.kind == OrderKind.delivery;
     final muted = text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular);
     // Dostarczone i czeka na powrót kierowcy: cała karta na zielono; kurs w edycji: na żółto (02.12.2026).
-    final highlight = o.awaitingReturn ? AppColors.accent : o.editing ? _editColor : null;
+    final highlight = o.problem != null
+        ? AppColors.error
+        : o.awaitingReturn
+        ? AppColors.accent
+        : o.editing
+        ? _editColor
+        : null;
     return Card(
       margin: EdgeInsets.zero,
       color: highlight == null ? null : Color.alphaBlend(highlight.withValues(alpha: 0.16), AppColors.surface),
@@ -468,6 +543,8 @@ class _OrderCardState extends State<_OrderCard> {
                   ],
                 ),
               ),
+            if (o.problem case final problem?)
+              _ProblemBanner(problem: problem, busy: widget.busy, onResolve: widget.onResolveProblem),
             if (o.waitingForKitchen())
               Text(
                 'Do kuchni o ${_hm(o.kitchenAt!)}${delivery ? ', wtedy też dostawca' : ''}.',
@@ -865,7 +942,7 @@ class _CourierRow extends StatelessWidget {
       ],
     );
     if (!canChange) return label;
-    return PopupMenuButton<String>(
+    return PanelPopupMenu<String>(
       tooltip: 'Zmień dostawcę',
       onSelected: (v) => onAssign(v.isEmpty ? null : v),
       itemBuilder: (_) => [
@@ -934,7 +1011,7 @@ class _CouriersStrip extends ConsumerWidget {
       children: [
         // Pasek „na zmianie”: dostawców dnia spoza zmiany nie pokazuje (są tylko na liście wyboru, 0103).
         for (final c in couriers.where((c) => c.onShift))
-          PopupMenuButton<String>(
+          PanelPopupMenu<String>(
             tooltip: vehicles.isEmpty ? c.name : 'Auto dla ${c.name} na dziś',
             enabled: vehicles.isNotEmpty,
             onSelected: (v) => assign(c.memberId, v.isEmpty ? null : v),

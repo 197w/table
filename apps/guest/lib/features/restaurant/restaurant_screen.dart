@@ -682,9 +682,9 @@ class _Features extends StatelessWidget {
       runSpacing: 8,
       children: [
         _FeatureChip(
-          icon: r.isPro ? AppIcons.calendarCheck : AppIcons.phone,
-          label: r.isPro ? 'Rezerwacja online' : 'Rezerwacja telefoniczna',
-          on: r.isPro,
+          icon: r.bookingEnabled ? AppIcons.calendarCheck : AppIcons.phone,
+          label: r.bookingEnabled ? 'Rezerwacja online' : 'Rezerwacja telefoniczna',
+          on: r.bookingEnabled,
         ),
         if (takeaway && r.deliveryEnabled)
           _FeatureChip(
@@ -1187,7 +1187,7 @@ class _BottomBar extends StatelessWidget {
     final order = r.canOrder && dishes > 0;
     final stacked = MediaQuery.textScalerOf(context).scale(16) > 20;
     if (nativeLiquidGlass) return _glass(context, r, order, stacked);
-    final primary = r.isPro
+    final primary = r.bookingEnabled
         ? FilledButton(onPressed: () => context.push(AppRoutes.booking(r.id)), child: const Text('Zarezerwuj stolik'))
         : FilledButton.icon(
             onPressed: onCall,
@@ -1252,11 +1252,11 @@ extension on _BottomBar {
       height: 52,
       blur: true,
       selected: true,
-      onPressed: r.isPro ? () => context.push(AppRoutes.booking(r.id)) : onCall,
-      semanticLabel: r.isPro ? 'Zarezerwuj stolik' : 'Zadzwoń, żeby zarezerwować',
+      onPressed: r.bookingEnabled ? () => context.push(AppRoutes.booking(r.id)) : onCall,
+      semanticLabel: r.bookingEnabled ? 'Zarezerwuj stolik' : 'Zadzwoń, żeby zarezerwować',
       content: label(
-        r.isPro ? null : AppIcons.phone,
-        r.isPro ? 'Zarezerwuj stolik' : 'Zadzwoń, żeby zarezerwować',
+        r.bookingEnabled ? null : AppIcons.phone,
+        r.bookingEnabled ? 'Zarezerwuj stolik' : 'Zadzwoń, żeby zarezerwować',
         AppColors.onAccent,
       ),
       fallback: const SizedBox.shrink(),
