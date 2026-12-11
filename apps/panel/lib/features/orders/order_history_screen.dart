@@ -58,7 +58,10 @@ class OrderHistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
-  late DateTime _day = businessToday(ref.read(dayCloseProvider));
+  /// Wybrany dzień; null: bieżący dzień lokalu (przesuwa go „Zakończ dzień”, 0114).
+  DateTime? _picked;
+  DateTime _today = businessToday(Duration.zero);
+  DateTime get _day => _picked ?? _today;
   String? _selectedId;
 
   // Panel po lewej: zaznaczone filtry (puste: wszystko), zwinięte grupy i zwinięcie panelu.
@@ -101,7 +104,8 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
   bool _stateMatches(PanelOrder o) => _states.isEmpty || _states.any((s) => s.matches(o));
 
   void _shift(int days) => setState(() {
-    _day = DateTime(_day.year, _day.month, _day.day + days);
+    final day = DateTime(_day.year, _day.month, _day.day + days);
+    _picked = day == _today ? null : day;
     _selectedId = null;
   });
 
@@ -110,11 +114,11 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
       context: context,
       initialDate: _day,
       firstDate: DateTime.now().subtract(const Duration(days: 730)),
-      lastDate: DateTime.now(),
+      lastDate: _today.isAfter(DateTime.now()) ? _today : DateTime.now(),
     );
     if (picked != null) {
       setState(() {
-        _day = dateOnly(picked);
+        _picked = dateOnly(picked) == _today ? null : dateOnly(picked);
         _selectedId = null;
       });
     }
@@ -139,7 +143,7 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
     if (restaurant == null) return const LoadingView();
     if (!restaurant.isPro) return const ProGate(feature: 'Historia zamówień');
 
-    final today = businessToday(ref.watch(dayCloseProvider));
+    final today = _today = ref.watch(businessDayProvider(restaurant.id).select((d) => d.openDay));
     final canRevenue = ref.watch(memberPermissionsProvider).contains('revenue');
     final query = (restaurantId: restaurant.id, day: _day);
     final searchQuery = (restaurantId: restaurant.id, query: _query);

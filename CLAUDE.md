@@ -162,7 +162,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0113, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0114, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -430,7 +430,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `/ustawienia?kategoria=<slug>`, `PanelRoutes.settingsCategory`, ostatnio otwarta w `settingsCategoryProvider`):
   Lokal (`lokal`: widoczność w aplikacji, banner, „Dane lokalu” z kuchnią, opisem i poziomem cen, dane właściciela),
   Godziny otwarcia (`godziny`: dzień po dniu z przełącznikiem, „Jak w poniedziałek”, dni wyjątkowe, zamknięcie
-  dnia), Rezerwacje (`rezerwacje`: rezerwacje w aplikacji, zadatek), Dostawy (`dostawy`: dostawa i odbiór, płatność,
+  dnia), Podsumowanie dnia (`podsumowanie`: gotówka na następny dzień, `CashFloatCard`), Rezerwacje (`rezerwacje`:
+  rezerwacje w aplikacji, zadatek), Dostawy (`dostawy`: dostawa i odbiór, płatność,
   opłata za dostawę, zamówienia z aplikacji: minimalne zamówienie, obszar, limity; platformy dostaw), Pracownicy
   (`pracownicy`: grafik), Inwentaryzacja (`inwentaryzacja`, tylko z `inventory_edit`) i Ten komputer (`komputer`).
   Dawna zakładka „Dane lokalu” (`/lokal`) przekierowuje do kategorii Lokal, a pusty ekran Dostaw prowadzi do kategorii
@@ -474,7 +475,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   koperty (rozbite na wiersze: raport − online − terminale − przelewy − kaucja) i Notatka; każdy blok ma jedną
   kontrolę `_DiffChip` („Zgadza się” zielona, żółta „Różnica ±”, szara „Wpisz …”). Formuły są w podpowiedziach przy
   ikonie „i”, nie w szarych opisach. Zapis w stałym pasku na dole z „Niezapisane zmiany” albo „Zapisano 23:40 ·
-  Kasia”. Dane i logika zapisu bez zmian (`daySummaryProvider`, `saveDayReport`):
+  Kasia” (od 0114 autozapis i „Zakończ dzień”, niżej). Dane i logika zapisu bez zmian (`daySummaryProvider`, `saveDayReport`):
   terminale (kilka, nazwa i kwota), policzona gotówka i notatka (`day_reports`, `panel_save_day_report`), petty cash
   (wydatki i wpłaty z kasy, `petty_cash`, `panel_add_petty`, `panel_delete_petty`); zgodność kwot zielona albo żółta różnica.
   Od 0079 (8.11.2026, prośby użytkownika): „Zamówienia netto” (opłacone bez anulowanych i pustych;
@@ -485,6 +486,44 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   koperty” (`envelopeCash`: raport dobowy minus karta online i zadatki, minus terminale (suma wpisanych, bez nich
   karty z panelu; bez napiwków kartą, których nie ma w raporcie), minus przelewy i inne, minus kaucja; liczona na
   żywo z rozbiciem).
+  „Zakończ dzień” i dzień lokalu (0114, 11.12.2026, prośba użytkownika: „dodaj automatyczne zapisywanie w
+  podsumowanie dnia, usuń przycisk »Zapisz podsumowanie« i zastąp go przyciskiem »Zakończ dzień«, dodaj dwa
+  potwierdzenia”; „lokal otwarty do 23, o 23 po zakończeniu dnia mimo 10 grudnia przeskakujemy na dzień fiskalny
+  11 grudnia; lokal otwarty do 2 w nocy to dalej 10 grudnia do zakończenia dnia w systemie; nie można zakończyć dnia
+  bez zamkniętych zamówień”). Podsumowanie zapisuje się samo (`daySaveDelay` 800 ms po ostatniej zmianie i przy
+  wyjściu z dnia; pasek na dole „Zapisywanie…”, „Zapisano automatycznie 23:40 · Kasia”, „Nie zapisano zmian” ze
+  „Spróbuj ponownie”, zła kwota wstrzymuje zapis). Po prawej na pasku „Zakończ dzień” (tylko bieżący dzień lokalu;
+  wyłączony z „Najpierw zamknij N zamówień”): najpierw okno z obrotem, raportem dobowym, „Do koperty”, „Powinno być”,
+  policzoną gotówką i brakami (`_CloseDayDialog`, „Dalej”), potem „Na pewno zakończyć dzień 20.11?” (nie da się
+  cofnąć). `panel_close_day(lokal, dzień, member)` (uprawnienie `day_close`, blokada doradcza): tylko bieżący dzień,
+  bez otwartych zamówień (`private.day_blocking_orders`: każde otwarte poza czekającym na płatność kartą online
+  i zamówieniem na późniejszą godzinę), zapisuje `day_reports.closed_at`, `closed_by_member`, `closed_by_name`
+  i gotówkę na następny dzień z tej chwili (`cash_float_grosze`), zwraca następny dzień. Zakończony dzień jest tylko
+  do odczytu (baner, pola wyłączone; `panel_save_day_report`, `panel_add_petty` i `panel_delete_petty` odmawiają,
+  `private.require_editable_day`, przyszłego dnia też). Cofnięcia zakończenia nie ma.
+  Dzień lokalu trwa od zakończenia poprzedniego do własnego zakończenia (`private.day_range`), a nie od zegara:
+  bieżący (`private.open_day`) to ostatni zakończony + 1, a po przerwie w pracy dzień pierwszej sprzedaży albo petty
+  cash po zakończeniu. Dni sprzed pierwszego zakończenia liczą się jak dawniej z godziny zamknięcia dnia, a przed
+  pierwszym zakończeniem noc po godzinach otwarcia wczoraj (do 2 h po zamknięciu z `private.open_window`) należy
+  jeszcze do wczoraj, więc pierwsze „Zakończ dzień” o 01:30 kończy właściwy dzień. `private.business_day`
+  i `private.month_range` też liczą z zakończeń (statystyki dzień po dniu, eksport). Panel: `panel_business_day(lokal,
+  dzień)` → `BusinessDay` (dzień, bieżący dzień, początek, koniec, zakończenie), `openBusinessDayProvider` (co minutę,
+  bo dzień może zakończyć inny komputer), `businessDayProvider` (zanim baza odpowie: `BusinessDay.clock` z zegara);
+  „dziś” w Podsumowaniu dnia, Historii zamówień (zakres od początku do końca dnia z bazy), Rozliczeniach dostawców
+  i Historii tras, początek dnia w Niezamkniętych, Dostawach i statystykach zespołu.
+  Nowe wiersze (ta sama prośba): „Netto (fiskalny)” w Kasie fiskalnej (raport dobowy minus netto z raportu,
+  `fiscalNetDifference`), blok „Płatności online” (online w panelu, „Na wynos opłacone online” z liczbą zamówień:
+  opłacone zamówienia na wynos z `payment_choice = card_online`, `takeaway_online`, `takeaway_online_count`; zadatki;
+  pole „Płatności online z raportu” operatora płatności, `day_reports.online_grosze`, w kopercie zamiast kwoty
+  z panelu). Petty cash wchodzi do „Do koperty” (− wydatki z kasy, + wpłaty do kasy). „Gotówka w kasie”: Do koperty
+  + „Na następny dzień” (Ustawienia lokalu → Podsumowanie dnia, `restaurant_day_settings.cash_float_grosze`, osobna
+  tabela, bo kolumny `restaurants` czytają goście; `panel_day_settings`, `panel_set_cash_float` tylko kierownik
+  i właściciel; zakończony dzień pamięta swoją) = „Powinno być” (`cashShouldBe`), napiwki gotówką poza nim
+  („wyjmij je przed liczeniem”). Górny kafel „Gotówka w kasie” pokazuje różnicę (policzona − powinno być).
+  „Policz nominały” otwiera `CashCountDialog` (banknoty 500–10 zł i monety 5 zł–1 gr, liczba sztuk z − i +, suma;
+  „Wpisz X zł” wpisuje sumę do „Policzona gotówka”), nominały zapisują się w `day_reports.cash_counts` (grosze
+  nominału → sztuki, `panel_save_day_report(p_extra)` z `online_grosze` i `cash_counts`). Testy:
+  `test/day_summary_screen_test.dart`, `test/day_close_test.dart`.
   Kalendarz (0080, Management → `/kalendarz`, uprawnienie `calendar`, w 0080 dostały je stanowiska ze `staff`,
   `day_close` albo `schedule`; `features/calendar/calendar_screen.dart`; zadanie „Kalendarz” z Todoist, wygląd jak
   Notion Calendar): po lewej `SidePanel` z „Nowe wydarzenie”, małym miesiącem (dziś na czerwono, zaznaczony zakres)
@@ -554,6 +593,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   zwraca `day_close`. Panel: `PanelRestaurant.dayClose`, `dayCloseProvider`, `businessDayOf`, `businessDayStart`,
   `businessToday`: „dziś” w Podsumowaniu dnia i Historii zamówień, zakres Historii zamówień, „Zakończone dziś”
   w Dostawach, „Dzisiaj” w statystykach zespołu, wcześniejsze dni w Niezamkniętych. Logi zostają od północy.
+  Od 0114 dzień kończy „Zakończ dzień” w Podsumowaniu dnia (wyżej); godzina zamknięcia dnia liczy już tylko dni
+  sprzed pierwszego zakończenia i dzień, zanim panel dostanie odpowiedź z bazy.
   Platformy dostaw (0067): lokal wpisuje je w „Ustawienia lokalu” → „Platformy dostaw” (np. Glovo, Uber Eats, Wolt;
   `restaurants.delivery_platforms`, `panel_set_delivery_platforms`), a w podsumowaniu dnia kwotę każdej platformy
   (`day_reports.platforms` jsonb, `panel_save_day_report(p_platforms)`); suma osobno, poza kasą fiskalną i „Powinno być”.

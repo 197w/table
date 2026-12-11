@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,7 +21,16 @@ const _terminalColor = Color(0xFF3B82F6);
 const _onlineColor = Color(0xFF7C5CFF);
 const _otherColor = Color(0xFFD99A15);
 
+/// Przerwa po ostatniej zmianie, po której podsumowanie zapisuje się samo.
+const daySaveDelay = Duration(milliseconds: 800);
+
 String? _money(int? grosze) => grosze == null ? null : groszeToText(grosze);
+
+/// „11.12”.
+String _dm(DateTime d) => '${d.day}.${d.month.toString().padLeft(2, '0')}';
+
+/// „+12,50 zł”, „−3,00 zł”, „0,00 zł”.
+String _signed(int grosze) => grosze == 0 ? Fmt.price(0) : '${grosze > 0 ? '+' : '−'}${Fmt.price(grosze.abs())}';
 
 /// „1 opakowanie”, „3 opakowania”, „5 opakowań”.
 String _packs(int n) {
@@ -41,11 +52,16 @@ String ordersWord(int n) {
 
 /// Management → Podsumowanie dnia. Przebudowane 20.11.2026 (prośba użytkownika: „strasznie nieczytelne”; wcześniej
 /// jedna kolumna dziewięciu sekcji z długimi opisami formuł). Od góry: niezamknięte zamówienia, cztery liczby dnia
-/// (obrót ze wszystkimi zamówieniami razem: w lokalu i na wynos, średni rachunek, gotówka do koperty, gotówka
-/// w kasie), po lewej „Jak zapłacono” z paskiem i petty cash, po prawej rozliczenie krok po kroku (kasa fiskalna,
-/// terminale, gotówka w kasie, platformy dostaw, koperta) z jedną kontrolą „Zgadza się” albo różnicą w każdym
-/// bloku i notatka. Formuły są w podpowiedziach przy ikonie „i”. Zapis w stałym pasku na dole. Uprawnienie
-/// „Podsumowanie dnia”.
+/// (obrót ze wszystkimi zamówieniami razem: w lokalu i na wynos, średni rachunek, gotówka do koperty, różnica
+/// gotówki w kasie), po lewej „Jak zapłacono” z paskiem i petty cash, po prawej rozliczenie krok po kroku (kasa
+/// fiskalna, terminale, płatności online, platformy dostaw, koperta, gotówka w kasie) z jedną kontrolą „Zgadza się”
+/// albo różnicą w każdym bloku i notatka. Formuły są w podpowiedziach przy ikonie „i”. Uprawnienie „Podsumowanie
+/// dnia”.
+///
+/// Od 11.12.2026 (0114, prośba użytkownika): podsumowanie zapisuje się samo, a zamiast „Zapisz podsumowanie” jest
+/// „Zakończ dzień” z dwoma potwierdzeniami. Zakończony dzień jest tylko do odczytu, a bieżący dzień lokalu
+/// przechodzi na następny (dzień fiskalny nie zależy od zegara: o 23:00 po zakończeniu jest już jutro, a o 01:00
+/// bez zakończenia jeszcze wczoraj). Zakończyć nie da się przy otwartych zamówieniach.
 class DaySummaryScreen extends ConsumerStatefulWidget {
   const DaySummaryScreen({super.key});
 
@@ -54,33 +70,40 @@ class DaySummaryScreen extends ConsumerStatefulWidget {
 }
 
 class _DaySummaryScreenState extends ConsumerState<DaySummaryScreen> {
-  // Dzień lokalu: przy zamknięciu dnia o 02:00 o 01:30 to jeszcze wczoraj.
-  late DateTime _day = businessToday(ref.read(dayCloseProvider));
+  /// Wybrany dzień; null: bieżący dzień lokalu (przesuwa go „Zakończ dzień”).
+  DateTime? _picked;
 
-  Future<void> _pickDay() async {
+  Future<void> _pickDay(DateTime day, DateTime today) async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: _day,
-      firstDate: DateTime.now().subtract(const Duration(days: 730)),
-      lastDate: DateTime.now(),
+      initialDate: day,
+      firstDate: today.subtract(const Duration(days: 730)),
+      lastDate: today,
     );
-    if (picked != null) setState(() => _day = dateOnly(picked));
+    if (picked != null) setState(() => _picked = dateOnly(picked) == today ? null : dateOnly(picked));
   }
+
+  void _show(DateTime day, DateTime today) => setState(() => _picked = day == today ? null : day);
 
   @override
   Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider);
     if (restaurant == null) return const LoadingView();
     final close = ref.watch(dayCloseProvider);
-    final today = businessToday(close);
-    final query = (restaurantId: restaurant.id, day: _day);
+    final today = ref.watch(businessDayProvider(restaurant.id).select((d) => d.openDay));
+    final picked = _picked;
+    final day = picked != null && picked.isBefore(today) ? picked : today;
+    final query = (restaurantId: restaurant.id, day: day);
     final async = ref.watch(daySummaryProvider(query));
-    // Rachunki otwarte w wybranym dniu lokalu albo wcześniej: do zamknięcia przed rozliczeniem.
+    // Bieżący dzień: wszystkie otwarte zamówienia (trzeba je zamknąć przed „Zakończ dzień”). Wcześniejszy dzień:
+    // otwarte przed jego końcem według zegara.
+    final dayEnd = businessDayStart(DateTime(day.year, day.month, day.day + 1), close);
     final unclosed = [
       for (final o in ref.watch(unclosedOrdersProvider(restaurant.id)).value ?? const <UnclosedOrder>[])
-        if (businessDayOf(o.order.openedAt, close).compareTo(_day) <= 0) o,
+        if (day == today || o.order.openedAt.isBefore(dayEnd)) o,
     ];
-    String hm(Duration d) => '${d.inHours.toString().padLeft(2, '0')}:${(d.inMinutes % 60).toString().padLeft(2, '0')}';
+    final now = DateTime.now();
+    final blocking = day == today ? unclosed.where((o) => o.blocksDayEnd(now)).length : 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,33 +111,33 @@ class _DaySummaryScreenState extends ConsumerState<DaySummaryScreen> {
         PageHeader(
           actions: [
             StepSwitcher(
-              label: '${Fmt.capitalize(Fmt.dayShort(_day))}${_day == today ? ' · dziś' : ''}',
+              label: '${Fmt.capitalize(Fmt.dayShort(day))}${day == today ? ' · dziś' : ''}',
               labelWidth: 150,
               previousTooltip: 'Poprzedni dzień',
               nextTooltip: 'Następny dzień',
-              onPrevious: () => setState(() => _day = DateTime(_day.year, _day.month, _day.day - 1)),
-              onNext: _day == today ? null : () => setState(() => _day = DateTime(_day.year, _day.month, _day.day + 1)),
-              resetTooltip: 'Wróć do dziś',
-              onReset: _day == today ? null : () => setState(() => _day = today),
-              extras: [(AppIcons.calendar, 'Wybierz dzień', _pickDay)],
+              onPrevious: () => _show(DateTime(day.year, day.month, day.day - 1), today),
+              onNext: day == today ? null : () => _show(DateTime(day.year, day.month, day.day + 1), today),
+              resetTooltip: 'Wróć do bieżącego dnia',
+              onReset: day == today ? null : () => _show(today, today),
+              extras: [(AppIcons.calendar, 'Wybierz dzień', () => _pickDay(day, today))],
             ),
           ],
         ),
         Expanded(
           child: async.when(
             skipLoadingOnReload: true,
+            skipError: true,
             loading: () => const LoadingView(),
             error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(daySummaryProvider(query))),
             data: (s) => _DayReport(
-              key: ValueKey(_day),
+              key: ValueKey(day),
               restaurantId: restaurant.id,
-              day: _day,
+              day: day,
+              openDay: today,
               summary: s,
               unclosed: unclosed,
-              dayNote: close > Duration.zero
-                  ? 'Dzień lokalu od ${hm(close)} do ${hm(close)} następnego dnia: sprzedaż po północy '
-                        'liczy się do tego dnia (zamknięcie dnia w Ustawieniach lokalu).'
-                  : null,
+              blocking: blocking,
+              onClosed: () => setState(() => _picked = null),
             ),
           ),
         ),
@@ -123,11 +146,13 @@ class _DaySummaryScreenState extends ConsumerState<DaySummaryScreen> {
   }
 }
 
-/// Niezamknięte zamówienia z wybranego dnia albo wcześniejszych: nie ma ich w obrocie, dopóki są otwarte.
+/// Niezamknięte zamówienia z wybranego dnia albo wcześniejszych: nie ma ich w obrocie, dopóki są otwarte,
+/// a w bieżącym dniu wstrzymują „Zakończ dzień”.
 class _UnclosedBanner extends ConsumerWidget {
-  const _UnclosedBanner({required this.orders});
+  const _UnclosedBanner({required this.orders, required this.blocking});
 
   final List<UnclosedOrder> orders;
+  final int blocking;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -153,12 +178,47 @@ class _UnclosedBanner extends ConsumerWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              '$n $word na ${Fmt.price(sum)}. Nie ma ich w obrocie, dopóki ktoś ich nie zamknie.',
+              '$n $word na ${Fmt.price(sum)}. Nie ma ich w obrocie, dopóki ktoś ich nie zamknie'
+              '${blocking > 0 ? ', a do tego czasu nie da się zakończyć dnia' : ''}.',
               style: text.titleSmall?.copyWith(fontFeatures: _tabular),
             ),
           ),
           if (canOpen)
             TextButton(onPressed: () => context.go(PanelRoutes.unclosed), child: const Text('Sprawdź')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Zakończony dzień: kiedy i kto, i że nic już się nie zmieni.
+class _ClosedBanner extends StatelessWidget {
+  const _ClosedBanner({required this.closedAt, required this.by});
+
+  final DateTime closedAt;
+  final String? by;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: _ok.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _ok.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          const Glyph(AppIcons.lock, size: 22, color: _ok),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Dzień zakończony ${Fmt.dayShort(closedAt)}, ${Fmt.time(closedAt)}${by == null ? '' : ' · $by'}. '
+              'Kwot, notatki i petty cash nie da się już zmienić.',
+              style: text.titleSmall,
+            ),
+          ),
         ],
       ),
     );
@@ -188,11 +248,12 @@ class _Amount extends StatelessWidget {
 }
 
 class _MoneyField extends StatelessWidget {
-  const _MoneyField({required this.controller, this.onChanged, this.width = 180});
+  const _MoneyField({required this.controller, this.onChanged, this.width = 180, this.enabled = true});
 
   final TextEditingController controller;
   final VoidCallback? onChanged;
   final double width;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -200,6 +261,7 @@ class _MoneyField extends StatelessWidget {
       width: width,
       child: TextField(
         controller: controller,
+        enabled: enabled,
         onChanged: (_) => onChanged?.call(),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
@@ -215,7 +277,8 @@ class _MoneyField extends StatelessWidget {
 class _DiffChip extends StatelessWidget {
   const _DiffChip({required this.expected, required this.actual, this.empty = 'Wpisz kwotę'});
 
-  final int expected;
+  /// Null: nie ma z czym porównać (szary napis [empty]).
+  final int? expected;
   final int? actual;
   final String empty;
 
@@ -223,9 +286,10 @@ class _DiffChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final a = actual;
-    final diff = a == null ? null : a - expected;
+    final e = expected;
+    final diff = a == null || e == null ? null : a - e;
     final color = diff == null ? AppColors.textMuted : (diff == 0 ? _ok : _warn);
-    final label = diff == null ? empty : (diff == 0 ? 'Zgadza się' : 'Różnica ${diff > 0 ? '+' : '−'}${Fmt.price(diff.abs())}');
+    final label = diff == null ? empty : (diff == 0 ? 'Zgadza się' : 'Różnica ${_signed(diff)}');
     final icon = diff == null ? AppIcons.hourglass : (diff == 0 ? AppIcons.checkCircle : AppIcons.warning);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -312,20 +376,14 @@ class _TitledCard extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: text.titleMedium),
-                    if (description != null) ...[
-                      const SizedBox(height: 2),
-                      Text(description!, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-                    ],
-                  ],
-                ),
-              ),
+              Text(title, style: text.titleMedium),
+              if (description != null) ...[
+                const SizedBox(height: 2),
+                Text(description!, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+              ],
             ],
           ),
         ),
@@ -338,10 +396,9 @@ class _TitledCard extends StatelessWidget {
 /// „Jak zapłacono”: pasek z udziałami form płatności i wiersze z kwotą i procentem, pod spodem rabaty, kaucja
 /// i anulowane.
 class _PaymentsCard extends StatelessWidget {
-  const _PaymentsCard({required this.summary, required this.dayNote});
+  const _PaymentsCard({required this.summary});
 
   final DaySummary summary;
-  final String? dayNote;
 
   @override
   Widget build(BuildContext context) {
@@ -376,7 +433,7 @@ class _PaymentsCard extends StatelessWidget {
     );
     return _TitledCard(
       title: 'Jak zapłacono',
-      description: dayNote ?? 'Rachunki zamknięte tego dnia.',
+      description: 'Rachunki zamknięte w tym dniu lokalu, do „Zakończ dzień”.',
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
         child: Column(
@@ -517,68 +574,34 @@ class _Line extends StatelessWidget {
   }
 }
 
-/// Pasek na dole: czy są niezapisane zmiany albo kiedy i kto zapisał, oraz „Zapisz podsumowanie”.
-class _SaveBar extends StatelessWidget {
-  const _SaveBar({required this.dirty, required this.busy, required this.saved, required this.by, required this.onSave});
-
-  final bool dirty;
-  final bool busy;
-  final DateTime? saved;
-  final String? by;
-  final VoidCallback onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final status = dirty
-        ? 'Niezapisane zmiany'
-        : saved == null
-        ? 'Jeszcze nie zapisano'
-        : 'Zapisano ${Fmt.time(saved!)}${by == null ? '' : ' · $by'}';
-    return Container(
-      padding: const EdgeInsets.fromLTRB(32, 12, 32, 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.ringStrong)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: dirty ? _warn : (saved == null ? AppColors.textDisabled : _ok), shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 10),
-          Text(status, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-          const Spacer(),
-          FilledButton.icon(
-            onPressed: busy ? null : onSave,
-            icon: const Glyph(AppIcons.check, size: 18),
-            label: const Text('Zapisz podsumowanie'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Raport dnia: liczby dnia, „Jak zapłacono” i petty cash po lewej, rozliczenie krok po kroku po prawej,
-/// zapis jednym przyciskiem w pasku na dole.
+/// Raport dnia: liczby dnia, „Jak zapłacono” i petty cash po lewej, rozliczenie krok po kroku po prawej. Zmiany
+/// zapisują się same (po [daySaveDelay] bez pisania i przy wyjściu z dnia), a pasek na dole ma stan zapisu
+/// i „Zakończ dzień”.
 class _DayReport extends ConsumerStatefulWidget {
   const _DayReport({
     super.key,
     required this.restaurantId,
     required this.day,
+    required this.openDay,
     required this.summary,
     required this.unclosed,
-    required this.dayNote,
+    required this.blocking,
+    required this.onClosed,
   });
 
   final String restaurantId;
   final DateTime day;
+
+  /// Bieżący dzień lokalu: tylko jego da się zakończyć.
+  final DateTime openDay;
   final DaySummary summary;
   final List<UnclosedOrder> unclosed;
-  final String? dayNote;
+
+  /// Otwarte zamówienia, które wstrzymują „Zakończ dzień”.
+  final int blocking;
+
+  /// Po „Zakończ dzień”: ekran wraca do bieżącego dnia lokalu (już następnego).
+  final VoidCallback onClosed;
 
   @override
   ConsumerState<_DayReport> createState() => _DayReportState();
@@ -586,10 +609,17 @@ class _DayReport extends ConsumerStatefulWidget {
 
 class _DayReportState extends ConsumerState<_DayReport> {
   late final DayReport? _report = widget.summary.report;
+
+  /// Repozytorium zapamiętane na zapis przy zamknięciu ekranu (wtedy `ref` już nie działa).
+  late final _repo = ref.read(repositoryProvider);
   late final _fiscal = TextEditingController(text: _money(_report?.fiscalGrosze) ?? '');
   late final _fiscalNet = TextEditingController(text: _money(_report?.fiscalNetGrosze) ?? '');
+  late final _online = TextEditingController(text: _money(_report?.onlineGrosze) ?? '');
   late final _cash = TextEditingController(text: _money(_report?.cashCountedGrosze) ?? '');
   late final _note = TextEditingController(text: _report?.note ?? '');
+
+  /// Policzone nominały (grosze nominału → sztuki).
+  late Map<int, int> _counts = {...?_report?.cashCounts};
 
   /// Kwoty z platform dostaw według nazwy (lista platform z „Ustawienia lokalu” i te zapisane w raporcie).
   late final Map<String, TextEditingController> _platforms = {
@@ -601,17 +631,45 @@ class _DayReportState extends ConsumerState<_DayReport> {
       (TextEditingController(text: t.name), TextEditingController(text: groszeToText(t.grosze))),
     if ((_report?.terminals ?? const []).isEmpty) (TextEditingController(text: 'Terminal 1'), TextEditingController()),
   ];
-  bool _busy = false;
 
-  /// Coś zmieniono od ostatniego zapisu.
-  bool _dirty = false;
+  // Autozapis: każda zmiana podbija [_version]; zapisane jest to, co było przy [_savedVersion].
+  Timer? _timer;
+  int _version = 0;
+  int _savedVersion = 0;
+  Future<void>? _inFlight;
+  bool _saving = false;
+  Object? _error;
+
+  /// Kwota w polu, której nie da się odczytać: do poprawki nic się nie zapisuje.
+  bool _invalid = false;
   DateTime? _savedAt;
   String? _savedBy;
 
+  /// Zalogowany pracownik (autor zapisu i zakończenia), czytany w build.
+  String? _memberId;
+  String? _memberName;
+
+  bool _closing = false;
+
+  /// Zakończony tu przed odświeżeniem podsumowania z bazy.
+  DateTime? _closedHere;
+
+  bool get _dirty => _version != _savedVersion;
+  DateTime? get _closedAt => _closedHere ?? widget.summary.report?.closedAt;
+  bool get _closed => _closedAt != null;
+
   @override
   void dispose() {
+    _timer?.cancel();
+    // Niezapisane zmiany przy wyjściu z dnia albo z zakładki: zapis po tym, który właśnie trwa.
+    if (_dirty && !_closed && !_invalidField()) {
+      final send = _snapshot();
+      final previous = _inFlight ?? Future<void>.value();
+      unawaited(previous.then((_) => send()).catchError((Object _) {}));
+    }
     _fiscal.dispose();
     _fiscalNet.dispose();
+    _online.dispose();
     _cash.dispose();
     _note.dispose();
     for (final (a, b) in _terminals) {
@@ -626,53 +684,195 @@ class _DayReportState extends ConsumerState<_DayReport> {
 
   int? _parse(TextEditingController c) => c.text.trim().isEmpty ? null : parseGrosze(c.text);
 
+  bool _invalidField() => [
+    _fiscal,
+    _fiscalNet,
+    _online,
+    _cash,
+    for (final (_, amount) in _terminals) amount,
+    ..._platforms.values,
+  ].any((c) => c.text.trim().isNotEmpty && parseGrosze(c.text) == null);
+
   int? get _terminalsSum {
     final values = [for (final (_, amount) in _terminals) _parse(amount)];
     if (values.every((v) => v == null)) return null;
     return values.fold<int>(0, (s, v) => s + (v ?? 0));
   }
 
-  void _changed() => setState(() => _dirty = true);
+  /// Zapis obecnych wartości (odczytanych teraz, wysłanych później).
+  Future<void> Function() _snapshot() {
+    final repo = _repo;
+    final restaurantId = widget.restaurantId;
+    final day = widget.day;
+    final fiscal = _parse(_fiscal);
+    final fiscalNet = _parse(_fiscalNet);
+    final terminals = [
+      for (final (name, amount) in _terminals)
+        if (_parse(amount) case final grosze?) TerminalReport(name.text.trim(), grosze),
+    ];
+    final cash = _parse(_cash);
+    final note = _note.text;
+    final memberId = _memberId;
+    final platforms = [
+      for (final e in _platforms.entries)
+        if (_parse(e.value) case final grosze?) TerminalReport(e.key, grosze),
+    ];
+    final online = _parse(_online);
+    final counts = Map<int, int>.of(_counts);
+    return () => repo.saveDayReport(
+      restaurantId,
+      day,
+      fiscalGrosze: fiscal,
+      fiscalNetGrosze: fiscalNet,
+      terminals: terminals,
+      cashCountedGrosze: cash,
+      note: note,
+      memberId: memberId,
+      platforms: platforms,
+      onlineGrosze: online,
+      cashCounts: counts,
+    );
+  }
 
-  Future<void> _save() async {
-    for (final c in [_fiscal, _fiscalNet, _cash, for (final (_, amount) in _terminals) amount, ..._platforms.values]) {
-      if (c.text.trim().isNotEmpty && parseGrosze(c.text) == null) {
-        showMessage(context, 'Wpisz kwotę, na przykład 1250 albo 1250,50.', tone: ToastTone.warning);
+  void _changed() {
+    if (_closed) return;
+    setState(() {
+      _version++;
+      _error = null;
+      _invalid = false;
+    });
+    _timer?.cancel();
+    _timer = Timer(daySaveDelay, () => unawaited(_flush()));
+  }
+
+  /// Zapisuje wszystko, co niezapisane (także zmiany zrobione w trakcie zapisu). False: zapis się nie udał.
+  Future<bool> _flush() async {
+    _timer?.cancel();
+    while (mounted && _dirty && _error == null && !_invalid) {
+      if (_inFlight case final running?) {
+        await running;
+        continue;
+      }
+      final run = _saveOnce();
+      _inFlight = run;
+      await run;
+      _inFlight = null;
+    }
+    return !_dirty;
+  }
+
+  Future<void> _saveOnce() async {
+    if (_invalidField()) {
+      setState(() => _invalid = true);
+      return;
+    }
+    final version = _version;
+    final send = _snapshot();
+    setState(() => _saving = true);
+    try {
+      await send();
+      if (!mounted) return;
+      setState(() {
+        _savedVersion = version;
+        _savedAt = DateTime.now();
+        _savedBy = _memberName;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e);
+        showError(context, e);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _retry() {
+    setState(() => _error = null);
+    unawaited(_flush());
+  }
+
+  Future<void> _countCash() async {
+    final result = await showDialog<Map<int, int>>(
+      context: context,
+      builder: (_) => CashCountDialog(initial: _counts, readOnly: _closed),
+    );
+    if (result == null || !mounted || _closed) return;
+    _counts = result;
+    _cash.text = result.isEmpty ? '' : groszeToText(cashCountsTotal(result));
+    _changed();
+  }
+
+  Future<void> _closeDay({
+    required EnvelopeCash? envelope,
+    required int? shouldBe,
+    required int? counted,
+    required int? terminals,
+  }) async {
+    if (_closing) return;
+    setState(() => _closing = true);
+    try {
+      if (!await _flush()) {
+        if (mounted) {
+          showMessage(
+            context,
+            _invalid
+                ? 'Popraw kwotę w rozliczeniu, na przykład 1250 albo 1250,50.'
+                : 'Podsumowanie się nie zapisało. Spróbuj jeszcze raz.',
+            tone: ToastTone.warning,
+          );
+        }
         return;
       }
-    }
-    setState(() => _busy = true);
-    try {
-      await ref.read(repositoryProvider).saveDayReport(
-        widget.restaurantId,
-        widget.day,
-        fiscalGrosze: _parse(_fiscal),
-        fiscalNetGrosze: _parse(_fiscalNet),
-        terminals: [
-          for (final (name, amount) in _terminals)
-            if (_parse(amount) != null) TerminalReport(name.text.trim(), _parse(amount)!),
-        ],
-        cashCountedGrosze: _parse(_cash),
-        note: _note.text,
-        memberId: ref.read(panelMemberProvider)?.dbMemberId,
-        platforms: [
-          for (final e in _platforms.entries)
-            if (_parse(e.value) != null) TerminalReport(e.key, _parse(e.value)!),
-        ],
+      if (!mounted) return;
+      final s = widget.summary;
+      final online = _parse(_online);
+      final first = await showDialog<bool>(
+        context: context,
+        builder: (_) => _CloseDayDialog(
+          day: widget.day,
+          summary: s,
+          fiscal: _parse(_fiscal),
+          envelope: envelope,
+          shouldBe: shouldBe,
+          counted: counted,
+          warnings: [
+            if (_parse(_fiscal) == null) 'Nie wpisano raportu dobowego z kasy fiskalnej.',
+            if (counted == null) 'Nie wpisano policzonej gotówki.',
+            if (counted != null && shouldBe != null && counted != shouldBe)
+              'Gotówka w kasie się nie zgadza: różnica ${_signed(counted - shouldBe)}.',
+            if (terminals == null && s.expectedCardGrosze > 0) 'Nie wpisano kwot z terminali płatniczych.',
+            if (online == null && s.cardOnlineGrosze > 0) 'Nie wpisano płatności online z raportu operatora.',
+          ],
+        ),
       );
-      ref.invalidate(daySummaryProvider((restaurantId: widget.restaurantId, day: widget.day)));
-      if (mounted) {
-        setState(() {
-          _dirty = false;
-          _savedAt = DateTime.now();
-          _savedBy = ref.read(panelMemberProvider)?.name;
-        });
-        showMessage(context, 'Podsumowanie dnia zapisane.', tone: ToastTone.success);
-      }
+      if (first != true || !mounted) return;
+      final sure = await confirm(
+        context,
+        title: 'Na pewno zakończyć dzień ${_dm(widget.day)}?',
+        message:
+            'Tego nie da się cofnąć. Kwot, notatki i petty cash z tego dnia nie zmienisz już na żadnym komputerze, '
+            'a sprzedaż od teraz liczy się do następnego dnia.',
+        action: 'Zakończ dzień',
+        destructive: true,
+      );
+      if (!sure || !mounted) return;
+      final next = await _repo.closeDay(widget.restaurantId, widget.day, memberId: _memberId);
+      if (!mounted) return;
+      setState(() => _closedHere = DateTime.now());
+      ref
+        ..invalidate(openBusinessDayProvider(widget.restaurantId))
+        ..invalidate(daySummaryProvider((restaurantId: widget.restaurantId, day: widget.day)));
+      showMessage(
+        context,
+        'Dzień ${_dm(widget.day)} zakończony. Sprzedaż liczy się teraz do ${_dm(next)}.',
+        tone: ToastTone.success,
+      );
+      widget.onClosed();
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _closing = false);
     }
   }
 
@@ -680,32 +880,37 @@ class _DayReportState extends ConsumerState<_DayReport> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final s = widget.summary;
-    // Karty z terminali inne niż w panelu: różnica przechodzi na gotówkę. Mniej na terminalu = ktoś zapłacił
-    // gotówką, choć w panelu jest karta, więc gotówki ma być więcej (i odwrotnie).
+    final member = ref.watch(panelMemberProvider);
+    _memberId = member?.dbMemberId;
+    _memberName = member?.name;
+    final editable = !_closed;
     final terminals = _terminalsSum;
-    final cardDiff = terminals == null ? 0 : s.expectedCardGrosze - terminals;
     // Platformy z ustawień lokalu: pole na kwotę dla każdej (zapisane wcześniej zostają, nawet po usunięciu z listy).
     final platformNames = ref.watch(profileProvider(widget.restaurantId)).value?.delivery.deliveryPlatforms ?? const <String>[];
-    for (final n in platformNames) {
-      _platforms.putIfAbsent(n, TextEditingController.new);
+    if (editable) {
+      for (final n in platformNames) {
+        _platforms.putIfAbsent(n, TextEditingController.new);
+      }
     }
     final platformsSum = _platforms.values.fold<int>(0, (sum, c) => sum + (_parse(c) ?? 0));
-    final expectedCash = s.expectedCashGrosze + cardDiff;
-    final avg = averageBill(s, fiscalNetGrosze: _parse(_fiscalNet));
-    final envelope = envelopeCash(s, fiscalGrosze: _parse(_fiscal), terminalsGrosze: terminals);
+    final fiscal = _parse(_fiscal);
+    final fiscalNet = _parse(_fiscalNet);
+    final online = _parse(_online);
+    final avg = averageBill(s, fiscalNetGrosze: fiscalNet);
+    final envelope = envelopeCash(s, fiscalGrosze: fiscal, terminalsGrosze: terminals, onlineGrosze: online);
+    final shouldBe = cashShouldBe(s, envelope);
     final countedCash = _parse(_cash);
-    final cashDiff = countedCash == null ? null : countedCash - expectedCash;
+    final cashDiff = countedCash == null || shouldBe == null ? null : countedCash - shouldBe;
+    final fromCounts = _counts.isNotEmpty && cashCountsTotal(_counts) == countedCash;
 
     final cashHelp = [
-      'Gotówka z rachunków ${Fmt.price(s.cashGrosze)}',
-      '+ napiwki gotówką ${Fmt.price(s.tipsCashGrosze)}',
-      if (s.pettyOutGrosze > 0) '− wydatki z kasy ${Fmt.price(s.pettyOutGrosze)}',
-      if (s.pettyInGrosze > 0) '+ wpłaty do kasy ${Fmt.price(s.pettyInGrosze)}',
-      if (cardDiff > 0) '+ ${Fmt.price(cardDiff)} (na terminalach mniej niż kart w panelu)',
-      if (cardDiff < 0) '− ${Fmt.price(-cardDiff)} (na terminalach więcej niż kart w panelu)',
+      'Powinno być = Do koperty + gotówka na następny dzień (Ustawienia lokalu → Podsumowanie dnia).',
+      if (s.tipsCashGrosze > 0)
+        'Napiwki gotówką (${Fmt.price(s.tipsCashGrosze)}) nie są wliczone: wyjmij je z kasy przed liczeniem.',
     ].join('\n');
-    final envelopeHelp =
-        'Raport dobowy minus płatności online, terminale (bez napiwków kartą), przelewy i inne oraz kaucja.';
+    const envelopeHelp =
+        'Raport dobowy minus płatności online (z raportu operatora, a bez niego z panelu), terminale (bez napiwków '
+        'kartą), przelewy i inne, kaucja i wydatki z kasy, plus wpłaty do kasy.';
 
     final tiles = _Tiles([
       StatTile(
@@ -737,46 +942,59 @@ class _DayReportState extends ConsumerState<_DayReport> {
           hint: envelope == null ? 'wpisz raport dobowy' : 'gotówka do odłożenia',
         ),
       ),
+      // Różnica gotówki w kasie (11.12.2026, prośba użytkownika: „w górnym widżecie powinna się wyświetlać różnica”).
       Tooltip(
         message: cashHelp,
         child: StatTile(
           label: 'Gotówka w kasie',
-          value: Fmt.price(expectedCash),
+          value: cashDiff == null ? '—' : _signed(cashDiff),
           icon: AppIcons.money,
-          color: cashDiff == null || cashDiff == 0 ? TileColors.amber : TileColors.rose,
-          hint: cashDiff == null
-              ? 'tyle powinno być, wpisz policzoną'
-              : (cashDiff == 0 ? 'policzona, zgadza się' : 'policzona ${cashDiff > 0 ? '+' : '−'}${Fmt.price(cashDiff.abs())}'),
+          color: cashDiff == null ? TileColors.amber : (cashDiff == 0 ? TileColors.green : TileColors.rose),
+          hint: shouldBe == null
+              ? 'różnica: najpierw wpisz raport dobowy'
+              : countedCash == null
+              ? 'różnica: wpisz policzoną gotówkę'
+              : cashDiff == 0
+              ? 'różnica: zgadza się z „Powinno być”'
+              : 'różnica: policzona ${Fmt.price(countedCash)}, powinno ${Fmt.price(shouldBe)}',
         ),
       ),
     ]);
 
     final left = <Widget>[
-      _PaymentsCard(summary: s, dayNote: widget.dayNote),
+      _PaymentsCard(summary: s),
       const SizedBox(height: 28),
-      _PettySection(restaurantId: widget.restaurantId, day: widget.day, summary: s),
+      _PettySection(restaurantId: widget.restaurantId, day: widget.day, summary: s, editable: editable),
     ];
 
     Widget divider() => Divider(height: 1, color: AppColors.ring);
+    final netFiscal = fiscalNetDifference(fiscal, fiscalNet);
     final right = <Widget>[
       _TitledCard(
         title: 'Rozliczenie dnia',
-        description: 'Wpisz kwoty z raportów i z kasy. Przy każdym kroku panel od razu pokazuje, czy się zgadza.',
+        description: editable
+            ? 'Wpisz kwoty z raportów i z kasy. Zmiany zapisują się same, a przy każdym kroku widać, czy się zgadza.'
+            : 'Dzień zakończony: kwoty tylko do odczytu.',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Block(
               icon: AppIcons.cashRegister,
               title: 'Kasa fiskalna',
-              chip: _DiffChip(expected: s.revenueGrosze, actual: _parse(_fiscal), empty: 'Wpisz raport'),
+              chip: _DiffChip(expected: s.revenueGrosze, actual: fiscal, empty: 'Wpisz raport'),
               help: 'Raport dobowy wydrukowany na koniec dnia porównujemy z obrotem w panelu.',
               children: [
                 _Line('Obrót w panelu', _Amount(Fmt.price(s.revenueGrosze))),
-                _Line('Raport dobowy (brutto)', _MoneyField(controller: _fiscal, onChanged: _changed)),
+                _Line('Raport dobowy (brutto)', _MoneyField(controller: _fiscal, onChanged: _changed, enabled: editable)),
                 _Line(
                   'Netto z raportu',
-                  _MoneyField(controller: _fiscalNet, onChanged: _changed),
+                  _MoneyField(controller: _fiscalNet, onChanged: _changed, enabled: editable),
                   sub: 'Do średniego rachunku.',
+                ),
+                _Line(
+                  'Netto (fiskalny)',
+                  _Amount(netFiscal == null ? '—' : Fmt.price(netFiscal)),
+                  sub: 'Raport dobowy minus netto z raportu.',
                 ),
               ],
             ),
@@ -785,7 +1003,7 @@ class _DayReportState extends ConsumerState<_DayReport> {
               icon: AppIcons.creditCard,
               title: 'Terminale płatnicze',
               chip: _DiffChip(expected: s.expectedCardGrosze, actual: terminals, empty: 'Wpisz terminale'),
-              help: 'Płatności kartą z napiwkami. Różnica między terminalami a panelem przechodzi na gotówkę w kasie.',
+              help: 'Płatności kartą z napiwkami. Różnica między terminalami a panelem przechodzi na gotówkę do koperty.',
               children: [
                 for (final (i, (name, amount)) in _terminals.indexed)
                   Padding(
@@ -795,50 +1013,67 @@ class _DayReportState extends ConsumerState<_DayReport> {
                         Expanded(
                           child: TextField(
                             controller: name,
+                            enabled: editable,
                             maxLength: 60,
                             onChanged: (_) => _changed(),
                             decoration: const InputDecoration(hintText: 'Nazwa terminala', isDense: true, counterText: ''),
                           ),
                         ),
                         const SizedBox(width: 12),
-                        _MoneyField(controller: amount, onChanged: _changed),
-                        DeleteButton(
-                          tooltip: 'Usuń terminal',
-                          onPressed: _terminals.length == 1
-                              ? null
-                              : () => setState(() {
-                                  final removed = _terminals.removeAt(i);
-                                  removed.$1.dispose();
-                                  removed.$2.dispose();
-                                  _dirty = true;
-                                }),
-                        ),
+                        _MoneyField(controller: amount, onChanged: _changed, enabled: editable),
+                        if (editable)
+                          DeleteButton(
+                            tooltip: 'Usuń terminal',
+                            onPressed: _terminals.length == 1
+                                ? null
+                                : () {
+                                    final removed = _terminals.removeAt(i);
+                                    removed.$1.dispose();
+                                    removed.$2.dispose();
+                                    _changed();
+                                  },
+                          ),
                       ],
                     ),
                   ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => setState(() {
-                      _terminals.add((TextEditingController(text: 'Terminal ${_terminals.length + 1}'), TextEditingController()));
-                      _dirty = true;
-                    }),
-                    icon: const Glyph(AppIcons.plus, size: 16),
-                    label: const Text('Dodaj terminal'),
+                if (editable)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        _terminals.add((TextEditingController(text: 'Terminal ${_terminals.length + 1}'), TextEditingController()));
+                        _changed();
+                      },
+                      icon: const Glyph(AppIcons.plus, size: 16),
+                      label: const Text('Dodaj terminal'),
+                    ),
                   ),
-                ),
                 _Line('Karty w panelu', _Amount(Fmt.price(s.expectedCardGrosze))),
               ],
             ),
             divider(),
+            // Płatności online do wpisania i kwota z zamówień na wynos opłaconych online (11.12.2026, prośba
+            // użytkownika).
             _Block(
-              icon: AppIcons.money,
-              title: 'Gotówka w kasie',
-              chip: _DiffChip(expected: expectedCash, actual: countedCash, empty: 'Wpisz gotówkę'),
-              help: 'Jak liczone:\n$cashHelp',
+              icon: AppIcons.deviceMobile,
+              title: 'Płatności online',
+              chip: _DiffChip(expected: s.cardOnlineGrosze, actual: online, empty: 'Wpisz online'),
+              help:
+                  'Karta w aplikacji Table i zadatki z rezerwacji. Wpisz kwotę z raportu operatora płatności: '
+                  'do koperty liczy się wtedy ona zamiast kwoty z panelu.',
               children: [
-                _Line('Powinno być', _Amount(Fmt.price(expectedCash), big: true)),
-                _Line('Policzona gotówka', _MoneyField(controller: _cash, onChanged: _changed)),
+                _Line('Online w panelu', _Amount(Fmt.price(s.cardOnlineGrosze))),
+                _Line(
+                  'Na wynos opłacone online',
+                  _Amount(Fmt.price(s.takeawayOnlineGrosze)),
+                  sub: s.takeawayOnlineCount == 0 ? 'Brak takich zamówień.' : ordersWord(s.takeawayOnlineCount),
+                ),
+                if (s.depositsGrosze > 0) _Line('Zadatki z rezerwacji', _Amount(Fmt.price(s.depositsGrosze))),
+                _Line(
+                  'Płatności online z raportu',
+                  _MoneyField(controller: _online, onChanged: _changed, enabled: editable),
+                  sub: 'Z raportu operatora płatności.',
+                ),
               ],
             ),
             if (_platforms.isNotEmpty) ...[
@@ -852,7 +1087,8 @@ class _DayReportState extends ConsumerState<_DayReport> {
                 ),
                 help: 'Osobno, poza kasą fiskalną i obrotem w panelu.',
                 children: [
-                  for (final e in _platforms.entries) _Line(e.key, _MoneyField(controller: e.value, onChanged: _changed)),
+                  for (final e in _platforms.entries)
+                    _Line(e.key, _MoneyField(controller: e.value, onChanged: _changed, enabled: editable)),
                 ],
               ),
             ],
@@ -872,10 +1108,17 @@ class _DayReportState extends ConsumerState<_DayReport> {
                   )
                 else ...[
                   _Line('Raport dobowy', _Amount(Fmt.price(envelope.fiscal))),
-                  if (envelope.online > 0) _Line('− Płatności online', _Amount('−${Fmt.price(envelope.online)}')),
+                  if (envelope.online > 0)
+                    _Line(
+                      '− Płatności online',
+                      _Amount('−${Fmt.price(envelope.online)}'),
+                      sub: envelope.onlineEntered ? 'z raportu operatora' : 'z panelu',
+                    ),
                   _Line('− Terminale (bez napiwków)', _Amount('−${Fmt.price(envelope.terminals)}')),
                   if (envelope.other > 0) _Line('− Przelewy i inne', _Amount('−${Fmt.price(envelope.other)}')),
                   if (envelope.kaucja > 0) _Line('− Kaucja', _Amount('−${Fmt.price(envelope.kaucja)}')),
+                  if (envelope.pettyOut > 0) _Line('− Wydatki z kasy', _Amount('−${Fmt.price(envelope.pettyOut)}')),
+                  if (envelope.pettyIn > 0) _Line('+ Wpłaty do kasy', _Amount('+${Fmt.price(envelope.pettyIn)}')),
                   const SizedBox(height: 4),
                   Divider(height: 1, color: AppColors.ring),
                   _Line(
@@ -883,6 +1126,48 @@ class _DayReportState extends ConsumerState<_DayReport> {
                     _Amount(Fmt.price(envelope.total), big: true, color: envelope.total < 0 ? _warn : null),
                   ),
                 ],
+              ],
+            ),
+            divider(),
+            _Block(
+              icon: AppIcons.money,
+              title: 'Gotówka w kasie',
+              chip: _DiffChip(
+                expected: shouldBe,
+                actual: countedCash,
+                empty: shouldBe == null ? 'Wpisz raport' : 'Wpisz gotówkę',
+              ),
+              help: cashHelp,
+              children: [
+                _Line('Do koperty', _Amount(envelope == null ? '—' : Fmt.price(envelope.total))),
+                _Line(
+                  '+ Na następny dzień',
+                  _Amount(Fmt.price(s.cashFloatGrosze)),
+                  sub: 'Ustawienia lokalu → Podsumowanie dnia.',
+                ),
+                const SizedBox(height: 4),
+                Divider(height: 1, color: AppColors.ring),
+                _Line('Powinno być', _Amount(shouldBe == null ? '—' : Fmt.price(shouldBe), big: true)),
+                _Line(
+                  'Policzona gotówka',
+                  _MoneyField(controller: _cash, onChanged: _changed, enabled: editable),
+                  sub: fromCounts ? 'Z nominałów.' : null,
+                ),
+                if (s.tipsCashGrosze > 0)
+                  _Line(
+                    'Napiwki gotówką',
+                    _Amount(Fmt.price(s.tipsCashGrosze)),
+                    sub: 'Poza „Powinno być”: wyjmij je przed liczeniem.',
+                  ),
+                if (editable || _counts.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _countCash,
+                      icon: const Glyph(AppIcons.coins, size: 16),
+                      label: Text(editable ? 'Policz nominały' : 'Pokaż nominały'),
+                    ),
+                  ),
               ],
             ),
           ],
@@ -895,6 +1180,7 @@ class _DayReportState extends ConsumerState<_DayReport> {
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
           child: TextField(
             controller: _note,
+            enabled: editable,
             minLines: 2,
             maxLines: 5,
             maxLength: 2000,
@@ -905,6 +1191,7 @@ class _DayReportState extends ConsumerState<_DayReport> {
       ),
     ];
 
+    final closedAt = _closedAt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -920,8 +1207,15 @@ class _DayReportState extends ConsumerState<_DayReport> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (closedAt != null) ...[
+                          _ClosedBanner(
+                            closedAt: closedAt,
+                            by: _closedHere != null ? _memberName : widget.summary.report?.closedBy,
+                          ),
+                          const SizedBox(height: 20),
+                        ],
                         if (widget.unclosed.isNotEmpty) ...[
-                          _UnclosedBanner(orders: widget.unclosed),
+                          _UnclosedBanner(orders: widget.unclosed, blocking: widget.blocking),
                           const SizedBox(height: 20),
                         ],
                         tiles,
@@ -948,19 +1242,372 @@ class _DayReportState extends ConsumerState<_DayReport> {
             ),
           ),
         ),
-        _SaveBar(dirty: _dirty, busy: _busy, saved: _savedAt ?? _report?.updatedAt, by: _savedAt != null ? _savedBy : _report?.updatedBy, onSave: _save),
+        _bar(
+          context,
+          onClose: () => _closeDay(envelope: envelope, shouldBe: shouldBe, counted: countedCash, terminals: terminals),
+        ),
       ],
+    );
+  }
+
+  /// Pasek na dole: stan autozapisu po lewej, „Zakończ dzień” po prawej.
+  Widget _bar(BuildContext context, {required VoidCallback onClose}) {
+    final text = Theme.of(context).textTheme;
+    final savedAt = _savedAt ?? _report?.updatedAt;
+    final savedBy = _savedAt != null ? _savedBy : _report?.updatedBy;
+    final closedAt = _closedAt;
+    final (String status, Color dot) = closedAt != null
+        ? ('Dzień zakończony ${Fmt.time(closedAt)}', _ok)
+        : _invalid
+        ? ('Popraw kwotę, na przykład 1250 albo 1250,50. Do tego czasu zmiany się nie zapisują.', _warn)
+        : _error != null
+        ? ('Nie zapisano zmian.', AppColors.error)
+        : (_saving || _dirty)
+        ? ('Zapisywanie…', AppColors.textDisabled)
+        : savedAt != null
+        ? ('Zapisano automatycznie ${Fmt.time(savedAt)}${savedBy == null ? '' : ' · $savedBy'}', _ok)
+        : ('Zmiany zapisują się automatycznie.', AppColors.textDisabled);
+
+    final isOpenDay = widget.day == widget.openDay;
+    final Widget? action = closedAt != null
+        ? null
+        : !isOpenDay
+        ? Text(
+            'Zakończyć można tylko bieżący dzień lokalu (${_dm(widget.openDay)}).',
+            style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.blocking > 0) ...[
+                Text(
+                  'Najpierw zamknij ${ordersWord(widget.blocking)}',
+                  style: text.bodyMedium?.copyWith(color: _warn, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 14),
+              ],
+              FilledButton.icon(
+                onPressed: widget.blocking > 0 || _closing ? null : onClose,
+                icon: const Glyph(AppIcons.lock, size: 18),
+                label: const Text('Zakończ dzień'),
+              ),
+            ],
+          );
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(32, 12, 32, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.ringStrong)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(
+          children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                status,
+                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (_error != null && closedAt == null)
+              TextButton(onPressed: _retry, child: const Text('Spróbuj ponownie')),
+            const Spacer(),
+            ?action,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pierwsze potwierdzenie „Zakończ dzień”: najważniejsze kwoty dnia i czego brakuje. Drugie (nie da się cofnąć)
+/// to zwykłe okno potwierdzenia.
+class _CloseDayDialog extends StatelessWidget {
+  const _CloseDayDialog({
+    required this.day,
+    required this.summary,
+    required this.fiscal,
+    required this.envelope,
+    required this.shouldBe,
+    required this.counted,
+    required this.warnings,
+  });
+
+  final DateTime day;
+  final DaySummary summary;
+  final int? fiscal;
+  final EnvelopeCash? envelope;
+  final int? shouldBe;
+  final int? counted;
+  final List<String> warnings;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final s = summary;
+    Widget row(String label, String value, {Color? color}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: text.bodyMedium?.copyWith(color: AppColors.textMuted))),
+          Text(
+            value,
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600, color: color, fontFeatures: _tabular),
+          ),
+        ],
+      ),
+    );
+    final e = envelope;
+    final c = counted;
+    final should = shouldBe;
+    return AlertDialog(
+      title: Text('Zakończyć dzień ${Fmt.dayShort(day)}?'),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            row('Obrót', '${Fmt.price(s.revenueGrosze)} · ${ordersWord(s.orders)}'),
+            row('Raport dobowy', fiscal == null ? 'nie wpisano' : Fmt.price(fiscal!), color: fiscal == null ? _warn : null),
+            row('Do koperty', e == null ? '—' : Fmt.price(e.total)),
+            row('Powinno być w kasie', should == null ? '—' : Fmt.price(should)),
+            row(
+              'Policzona gotówka',
+              c == null ? 'nie wpisano' : Fmt.price(c),
+              color: c == null || (should != null && c != should) ? _warn : null,
+            ),
+            if (warnings.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                decoration: BoxDecoration(
+                  color: _warn.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _warn.withValues(alpha: 0.45)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final w in warnings)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: Glyph(AppIcons.warning, size: 15, color: _warn),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(w, style: text.bodyMedium)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Text(
+              'Sprawdź kwoty. W następnym kroku potwierdzisz zakończenie dnia.',
+              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
+          child: const Text('Anuluj'),
+        ),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Dalej')),
+      ],
+    );
+  }
+}
+
+/// Liczenie gotówki nominałami (11.12.2026, prośba użytkownika: „po kliknięciu mają się wyświetlać wszystkie
+/// nominały i ile ich masz, ma to pomóc liczyć »Policzona gotówka«”): banknoty po lewej, monety po prawej, przy każdym
+/// liczba sztuk z − i + oraz kwota, na dole suma. „Wpisz” wpisuje sumę do „Policzona gotówka” i zapamiętuje
+/// nominały w podsumowaniu dnia. Zwraca nominały (grosze → sztuki) albo null.
+class CashCountDialog extends StatefulWidget {
+  const CashCountDialog({super.key, required this.initial, this.readOnly = false});
+
+  final Map<int, int> initial;
+
+  /// Zakończony dzień: tylko podgląd.
+  final bool readOnly;
+
+  @override
+  State<CashCountDialog> createState() => _CashCountDialogState();
+}
+
+class _CashCountDialogState extends State<CashCountDialog> {
+  late final Map<int, TextEditingController> _fields = {
+    for (final d in cashDenominations)
+      d: TextEditingController(text: (widget.initial[d] ?? 0) > 0 ? '${widget.initial[d]}' : ''),
+  };
+
+  @override
+  void dispose() {
+    for (final c in _fields.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  int _count(int d) => int.tryParse(_fields[d]!.text.trim()) ?? 0;
+
+  Map<int, int> get _counts => {
+    for (final d in cashDenominations)
+      if (_count(d) > 0) d: _count(d),
+  };
+
+  void _step(int d, int by) {
+    final value = (_count(d) + by).clamp(0, 99999);
+    _fields[d]!.text = value == 0 ? '' : '$value';
+    setState(() {});
+  }
+
+  Widget _row(BuildContext context, int d) {
+    final text = Theme.of(context).textTheme;
+    final count = _count(d);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 60,
+            child: Text(denominationLabel(d), style: text.titleSmall?.copyWith(fontFeatures: _tabular)),
+          ),
+          IconButton(
+            tooltip: 'Mniej',
+            onPressed: widget.readOnly || count == 0 ? null : () => _step(d, -1),
+            icon: const Glyph(AppIcons.minus, size: 16),
+          ),
+          SizedBox(
+            width: 64,
+            child: TextField(
+              key: ValueKey('nominal-$d'),
+              controller: _fields[d],
+              enabled: !widget.readOnly,
+              onChanged: (_) => setState(() {}),
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontFeatures: _tabular),
+              decoration: const InputDecoration(hintText: '0', isDense: true),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Więcej',
+            onPressed: widget.readOnly ? null : () => _step(d, 1),
+            icon: const Glyph(AppIcons.plus, size: 16),
+          ),
+          Expanded(
+            child: Text(
+              count == 0 ? '' : Fmt.price(d * count),
+              textAlign: TextAlign.right,
+              style: text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final total = cashCountsTotal(_counts);
+    Widget column(String title, Iterable<int> values) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(title, style: text.labelLarge?.copyWith(color: AppColors.textMuted)),
+        ),
+        for (final d in values) _row(context, d),
+      ],
+    );
+    return AlertDialog(
+      title: const Text('Policz gotówkę'),
+      content: SizedBox(
+        width: 700,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: column('Banknoty', cashDenominations.where((d) => d >= 1000))),
+                  const SizedBox(width: 28),
+                  Expanded(child: column('Monety', cashDenominations.where((d) => d < 1000))),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Divider(height: 1, color: AppColors.ring),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text('Razem', style: text.titleMedium),
+                  const Spacer(),
+                  Text(
+                    Fmt.price(total),
+                    style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: _tabular),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: widget.readOnly
+          ? [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Zamknij'))]
+          : [
+              TextButton(
+                onPressed: total == 0
+                    ? null
+                    : () {
+                        for (final c in _fields.values) {
+                          c.clear();
+                        }
+                        setState(() {});
+                      },
+                child: const Text('Wyczyść'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
+                child: const Text('Anuluj'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, _counts),
+                child: Text('Wpisz ${Fmt.price(total)}'),
+              ),
+            ],
     );
   }
 }
 
 /// Petty cash: drobne wydatki z kasy (np. cytryny, taksówka) i wpłaty do kasy (np. drobne do wydawania).
 class _PettySection extends ConsumerStatefulWidget {
-  const _PettySection({required this.restaurantId, required this.day, required this.summary});
+  const _PettySection({required this.restaurantId, required this.day, required this.summary, required this.editable});
 
   final String restaurantId;
   final DateTime day;
   final DaySummary summary;
+
+  /// Zakończony dzień: bez dodawania i usuwania.
+  final bool editable;
 
   @override
   ConsumerState<_PettySection> createState() => _PettySectionState();
@@ -1037,41 +1684,47 @@ class _PettySectionState extends ConsumerState<_PettySection> {
       title: 'Petty cash',
       description: s.petty.isEmpty
           ? 'Drobne wydatki z kasy i wpłaty do kasy.'
-          : 'Bilans dnia ${balance < 0 ? '−' : '+'}${Fmt.price(balance.abs())}: wliczony w „Powinno być”.',
+          : 'Bilans dnia ${balance < 0 ? '−' : '+'}${Fmt.price(balance.abs())}: wliczony w „Do koperty”.',
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          child: Row(
-            children: [
-              SegmentedTabs<bool>(
-                options: const [(true, 'Wydatek'), (false, 'Wpłata')],
-                selected: _out,
-                onChanged: (v) => setState(() => _out = v),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _description,
-                  maxLength: 200,
-                  onSubmitted: (_) => _add(),
-                  decoration: InputDecoration(
-                    hintText: _out ? 'Na co, np. cytryny' : 'Skąd, np. drobne',
-                    isDense: true,
-                    counterText: '',
+        if (widget.editable)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            child: Row(
+              children: [
+                SegmentedTabs<bool>(
+                  options: const [(true, 'Wydatek'), (false, 'Wpłata')],
+                  selected: _out,
+                  onChanged: (v) => setState(() => _out = v),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _description,
+                    maxLength: 200,
+                    onSubmitted: (_) => _add(),
+                    decoration: InputDecoration(
+                      hintText: _out ? 'Na co, np. cytryny' : 'Skąd, np. drobne',
+                      isDense: true,
+                      counterText: '',
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              _MoneyField(controller: _amount, width: 130),
-              const SizedBox(width: 6),
-              IconButton.filled(
-                tooltip: 'Dodaj',
-                onPressed: _busy ? null : _add,
-                icon: const Glyph(AppIcons.plus, size: 18),
-              ),
-            ],
+                const SizedBox(width: 10),
+                _MoneyField(controller: _amount, width: 130),
+                const SizedBox(width: 6),
+                IconButton.filled(
+                  tooltip: 'Dodaj',
+                  onPressed: _busy ? null : _add,
+                  icon: const Glyph(AppIcons.plus, size: 18),
+                ),
+              ],
+            ),
+          )
+        else if (s.petty.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            child: Text('Brak wpisów.', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
           ),
-        ),
         for (final e in s.petty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
@@ -1092,7 +1745,7 @@ class _PettySectionState extends ConsumerState<_PettySection> {
                   ),
                 ),
                 _Amount('${e.out ? '−' : '+'}${Fmt.price(e.amountGrosze)}'),
-                DeleteButton(tooltip: 'Usuń', compact: true, onPressed: () => _delete(e), size: 15),
+                if (widget.editable) DeleteButton(tooltip: 'Usuń', compact: true, onPressed: () => _delete(e), size: 15),
               ],
             ),
           ),

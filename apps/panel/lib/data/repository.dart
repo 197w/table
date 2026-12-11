@@ -1175,31 +1175,34 @@ class PanelRepository {
 
   /// Statystyki zespołu za miesiąc kalendarzowy [month].
   /// Parametry okresu statystyk zespołu: od północy, ostatnie dni albo bieżący miesiąc.
-  static Map<String, dynamic> _teamPeriod(TeamPeriod period, Duration close) {
+  static Map<String, dynamic> _teamPeriod(TeamPeriod period, DateTime? dayStart) {
     final now = DateTime.now();
     return switch (period) {
-      TeamPeriod.today => {'p_from': businessDayStart(businessDayOf(now, close), close).toUtc().toIso8601String()},
+      TeamPeriod.today => {
+        'p_from': (dayStart ?? businessDayStart(businessDayOf(now, Duration.zero), Duration.zero)).toUtc().toIso8601String(),
+      },
       TeamPeriod.week => {'p_days': 7},
       TeamPeriod.twoWeeks => {'p_days': 14},
       TeamPeriod.month => {'p_month': _isoDay(monthStart(now))},
     };
   }
 
-  Future<List<TeamStat>> teamStats(String restaurantId, TeamPeriod period, {Duration close = Duration.zero}) {
+  /// [dayStart]: początek bieżącego dnia lokalu (okres „Dzisiaj”).
+  Future<List<TeamStat>> teamStats(String restaurantId, TeamPeriod period, {DateTime? dayStart}) {
     return _guard(() async {
       final rows = await _db.rpc<List<dynamic>>(
         'panel_team_stats',
-        params: {'p_restaurant_id': restaurantId, ..._teamPeriod(period, close)},
+        params: {'p_restaurant_id': restaurantId, ..._teamPeriod(period, dayStart)},
       );
       return [for (final r in rows) TeamStat.fromJson(r as Map<String, dynamic>)];
     });
   }
 
-  Future<TeamSummary> teamSummary(String restaurantId, TeamPeriod period, {Duration close = Duration.zero}) {
+  Future<TeamSummary> teamSummary(String restaurantId, TeamPeriod period, {DateTime? dayStart}) {
     return _guard(() async {
       final json = await _db.rpc<Map<String, dynamic>>(
         'panel_team_summary',
-        params: {'p_restaurant_id': restaurantId, ..._teamPeriod(period, close)},
+        params: {'p_restaurant_id': restaurantId, ..._teamPeriod(period, dayStart)},
       );
       return TeamSummary.fromJson(json);
     });
@@ -1762,6 +1765,8 @@ class PanelRepository {
     String? note,
     String? memberId,
     List<TerminalReport> platforms = const [],
+    int? onlineGrosze,
+    Map<int, int> cashCounts = const {},
   }) {
     return _guard(
       () => _db.rpc<void>('panel_save_day_report', params: {
@@ -1774,7 +1779,53 @@ class PanelRepository {
         'p_note': note,
         'p_member_id': memberId,
         'p_platforms': [for (final p in platforms) p.toJson()],
+        // 0114: płatności online z raportu operatora i policzone nominały (zawsze podane: zastępują zapisane).
+        'p_extra': {
+          'online_grosze': onlineGrosze,
+          'cash_counts': {
+            for (final e in cashCounts.entries)
+              if (e.value > 0) '${e.key}': e.value,
+          },
+        },
       }),
+    );
+  }
+
+  /// Dzień lokalu z bazy (0114): bieżący (bez [day]) albo wybrany, z początkiem, końcem i zakończeniem.
+  Future<BusinessDay> businessDay(String restaurantId, [DateTime? day]) {
+    return _guard(() async {
+      final json = await _db.rpc<Map<String, dynamic>>(
+        'panel_business_day',
+        params: {'p_restaurant_id': restaurantId, 'p_day': day == null ? null : _dateOnly(day)},
+      );
+      return BusinessDay.fromJson(json);
+    });
+  }
+
+  /// „Zakończ dzień” (0114): dzień [day] zamyka się do zmian, sprzedaż od teraz liczy się do następnego.
+  /// Zwraca następny dzień lokalu. Baza odmawia przy otwartych zamówieniach i dniu innym niż bieżący.
+  Future<DateTime> closeDay(String restaurantId, DateTime day, {String? memberId}) {
+    return _guard(() async {
+      final json = await _db.rpc<Map<String, dynamic>>(
+        'panel_close_day',
+        params: {'p_restaurant_id': restaurantId, 'p_day': _dateOnly(day), 'p_member_id': memberId},
+      );
+      return DateTime.parse(json['next_day'] as String);
+    });
+  }
+
+  /// Gotówka zostawiana w kasie na następny dzień (grosze, 0114).
+  Future<int> cashFloat(String restaurantId) {
+    return _guard(() async {
+      final json = await _db.rpc<Map<String, dynamic>>('panel_day_settings', params: {'p_restaurant_id': restaurantId});
+      return (json['cash_float_grosze'] as num?)?.toInt() ?? 0;
+    });
+  }
+
+  /// Zmiana gotówki na następny dzień: kierownik albo właściciel.
+  Future<void> setCashFloat(String restaurantId, int grosze) {
+    return _guard(
+      () => _db.rpc<void>('panel_set_cash_float', params: {'p_restaurant_id': restaurantId, 'p_grosze': grosze}),
     );
   }
 
@@ -1926,10 +1977,13 @@ class PanelRepository {
   }
 
 
-  /// Zamknięte rachunki (opłacone i anulowane) z jednego dnia, najnowsze pierwsze.
-  Future<List<PanelOrder>> orderHistory(String restaurantId, DateTime day, {Duration close = Duration.zero}) {
+  /// Zamknięte rachunki (opłacone i anulowane) z jednego dnia lokalu, najnowsze pierwsze. Zakres dnia daje baza
+  /// (0114: od zakończenia poprzedniego dnia do zakończenia tego).
+  Future<List<PanelOrder>> orderHistory(String restaurantId, DateTime day) {
     return _guard(() async {
-      final rows = await _db
+      final range = await businessDay(restaurantId, day);
+      if (range.day.isAfter(range.openDay)) return const <PanelOrder>[];
+      var query = _db
           .from('orders')
           .select(
             'id, table_id, reservation_id, note, status, opened_at, closed_at, '
@@ -1939,9 +1993,9 @@ class PanelRepository {
           )
           .eq('restaurant_id', restaurantId)
           .inFilter('status', ['paid', 'cancelled'])
-          .gte('closed_at', businessDayStart(day, close).toUtc().toIso8601String())
-          .lt('closed_at', businessDayStart(DateTime(day.year, day.month, day.day + 1), close).toUtc().toIso8601String())
-          .order('closed_at', ascending: false);
+          .gte('closed_at', range.startsAt.toUtc().toIso8601String());
+      if (range.endsAt case final ends?) query = query.lt('closed_at', ends.toUtc().toIso8601String());
+      final rows = await query.order('closed_at', ascending: false);
       return rows.map(PanelOrder.fromJson).toList();
     });
   }
@@ -2083,7 +2137,7 @@ class PanelRepository {
           .select(
             'id, table_id, reservation_id, note, status, opened_at, kind, number, fulfillment, guests, guests_skipped, '
             'discount_grosze, deposit_grosze, delivery_fee_grosze, customer_name, customer_company, customer_phone, '
-            'delivery_address, payment_choice, courier:staff_members!orders_courier_member_fkey(name), '
+            'delivery_address, payment_choice, scheduled_for, courier:staff_members!orders_courier_member_fkey(name), '
             'opener:staff_members!opened_by_member(name), order_items(*)',
           )
           .eq('restaurant_id', restaurantId)

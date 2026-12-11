@@ -111,6 +111,72 @@ DateTime businessDayOf(DateTime t, Duration close) {
 /// Początek dnia lokalu [day], np. 7.11 o 02:00 przy zamknięciu dnia o 02:00.
 DateTime businessDayStart(DateTime day, Duration close) => DateTime(day.year, day.month, day.day).add(close);
 
+/// Dzień lokalu z bazy (0114, 11.12.2026, prośba użytkownika: „po kliknięciu »Zakończ dzień« nie można już nic
+/// edytować … mimo że jest 10 grudnia godzina 23, po zapisaniu przeskakujemy na dzień fiskalny 11 grudnia; jeśli
+/// lokal jest otwarty do 2 w nocy, to dalej mamy 10 grudnia, mimo że fizycznie jest 11 grudnia, do momentu
+/// zakończenia dnia w systemie”). Dzień trwa od zakończenia poprzedniego dnia do własnego zakończenia; dni sprzed
+/// pierwszego „Zakończ dzień” liczą się jak dotąd od godziny zamknięcia dnia z ustawień.
+class BusinessDay {
+  const BusinessDay({
+    required this.day,
+    required this.openDay,
+    required this.startsAt,
+    this.endsAt,
+    this.closedAt,
+    this.closedBy,
+  });
+
+  /// Data dnia (bez godziny).
+  final DateTime day;
+
+  /// Bieżący dzień lokalu: niezakończony, do niego liczy się sprzedaż teraz.
+  final DateTime openDay;
+
+  /// Początek dnia: zakończenie poprzedniego dnia albo godzina zamknięcia dnia z ustawień.
+  final DateTime startsAt;
+
+  /// Koniec dnia; null: dzień jeszcze trwa.
+  final DateTime? endsAt;
+
+  /// Kiedy i kto kliknął „Zakończ dzień”; null: dzień niezakończony.
+  final DateTime? closedAt;
+  final String? closedBy;
+
+  bool get closed => closedAt != null;
+
+  factory BusinessDay.fromJson(Map<String, dynamic> json) {
+    final day = DateTime.parse(json['day'] as String);
+    return BusinessDay(
+      day: day,
+      openDay: json['open_day'] == null ? day : DateTime.parse(json['open_day'] as String),
+      // Przyszły dzień nie ma początku: od razu „teraz”, więc nic do niego nie należy.
+      startsAt: _toDateOrNull(json['starts']) ?? DateTime.now(),
+      endsAt: _toDateOrNull(json['ends']),
+      closedAt: _toDateOrNull(json['closed_at']),
+      closedBy: json['closed_by_name'] as String?,
+    );
+  }
+
+  /// Zanim baza odpowie (albo bez połączenia): dzień według zegara i godziny zamknięcia dnia z ustawień.
+  factory BusinessDay.clock(DateTime now, Duration close) {
+    final day = businessDayOf(now, close);
+    return BusinessDay(day: day, openDay: day, startsAt: businessDayStart(day, close));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is BusinessDay &&
+      other.day == day &&
+      other.openDay == openDay &&
+      other.startsAt == startsAt &&
+      other.endsAt == endsAt &&
+      other.closedAt == closedAt &&
+      other.closedBy == closedBy;
+
+  @override
+  int get hashCode => Object.hash(day, openDay, startsAt, endsAt, closedAt, closedBy);
+}
+
 // ---------------------------------------------------------------
 // Rezerwacje
 // ---------------------------------------------------------------
@@ -2148,9 +2214,27 @@ class Announcement {
 /// Niezamknięte zamówienie (Management → Niezamknięte zamówienia): rachunek albo zamówienie na wynos,
 /// z etapem i osobą, która je otworzyła.
 class UnclosedOrder {
-  const UnclosedOrder({required this.order, this.stage, this.openedBy, this.paymentChoice, this.courierName});
+  const UnclosedOrder({
+    required this.order,
+    this.stage,
+    this.openedBy,
+    this.paymentChoice,
+    this.courierName,
+    this.scheduledFor,
+  });
 
   final PanelOrder order;
+
+  /// Zamówienie na godzinę (dostawa, odbiór).
+  final DateTime? scheduledFor;
+
+  /// Wstrzymuje „Zakończ dzień” (0114, `private.day_blocking_orders`): każde otwarte zamówienie poza czekającym na
+  /// płatność kartą w aplikacji i zamówieniem na późniejszą godzinę.
+  bool blocksDayEnd(DateTime now) =>
+      stage != TakeawayStage.awaitingPayment && (scheduledFor == null || !scheduledFor!.isAfter(now));
+
+  /// Otwarte przed początkiem bieżącego dnia lokalu (z poprzednich dni).
+  bool openedBefore(DateTime dayStart) => order.openedAt.isBefore(dayStart);
 
   /// Jak gość chce zapłacić za zamówienie na wynos: cash, card_online, card_on_delivery albo prepaid.
   final String? paymentChoice;
@@ -2187,6 +2271,7 @@ class UnclosedOrder {
       openedBy: (json['opener'] as Map<String, dynamic>?)?['name'] as String?,
       paymentChoice: json['payment_choice'] as String?,
       courierName: (json['courier'] as Map<String, dynamic>?)?['name'] as String?,
+      scheduledFor: _toDateOrNull(json['scheduled_for']),
     );
   }
 }
@@ -4844,7 +4929,21 @@ class DayReport {
     this.updatedAt,
     this.updatedBy,
     this.platforms = const [],
+    this.onlineGrosze,
+    this.cashCounts = const {},
+    this.closedAt,
+    this.closedBy,
   });
+
+  /// Płatności online wpisane z raportu operatora płatności (0114).
+  final int? onlineGrosze;
+
+  /// Policzone nominały: grosze nominału → liczba sztuk (0114).
+  final Map<int, int> cashCounts;
+
+  /// „Zakończ dzień” (0114): od tej chwili dnia nie da się zmienić.
+  final DateTime? closedAt;
+  final String? closedBy;
 
   final int? fiscalGrosze;
 
@@ -4870,8 +4969,24 @@ class DayReport {
     updatedAt: _toDateOrNull(json['updated_at']),
     updatedBy: json['updated_by_name'] as String?,
     platforms: TerminalReport.listFrom(json['platforms']),
+    onlineGrosze: json['online_grosze'] == null ? null : _toInt(json['online_grosze']),
+    cashCounts: {
+      for (final e in (json['cash_counts'] as Map<String, dynamic>? ?? const {}).entries)
+        ?int.tryParse(e.key): _toInt(e.value),
+    },
+    closedAt: _toDateOrNull(json['closed_at']),
+    closedBy: json['closed_by_name'] as String?,
   );
 }
+
+/// Nominały złotówki od największego (w groszach): banknoty 500–10 zł, monety 5 zł–1 gr.
+const cashDenominations = [50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+
+/// „500 zł”, „2 zł”, „50 gr”.
+String denominationLabel(int grosze) => grosze >= 100 ? '${grosze ~/ 100} zł' : '$grosze gr';
+
+/// Suma policzonych nominałów w groszach.
+int cashCountsTotal(Map<int, int> counts) => counts.entries.fold(0, (s, e) => s + e.key * e.value);
 
 /// Dzień lokalu: sprzedaż według płatności, petty cash i raporty z końca dnia.
 class DaySummary {
@@ -4899,7 +5014,21 @@ class DaySummary {
     this.kaucjaGrosze = 0,
     this.kaucjaCount = 0,
     this.dayClose = '00:00',
+    this.openDay,
+    this.takeawayOnlineGrosze = 0,
+    this.takeawayOnlineCount = 0,
+    this.cashFloatGrosze = 0,
   });
+
+  /// Bieżący dzień lokalu (0114); null: starsza baza.
+  final DateTime? openDay;
+
+  /// Zamówienia na wynos opłacone online w aplikacji Table: kwota i liczba (część karty online).
+  final int takeawayOnlineGrosze;
+  final int takeawayOnlineCount;
+
+  /// Gotówka zostawiana w kasie na następny dzień (ustawienie lokalu, a w zakończonym dniu ta z chwili zakończenia).
+  final int cashFloatGrosze;
 
   /// Zadatki z rezerwacji odjęte od rachunków (w karcie online).
   final int depositsGrosze;
@@ -4971,29 +5100,58 @@ class DaySummary {
     kaucjaGrosze: _toInt(json['kaucja_grosze']),
     kaucjaCount: _toInt(json['kaucja_count']),
     dayClose: json['day_close'] as String? ?? '00:00',
+    openDay: json['open_day'] == null ? null : DateTime.parse(json['open_day'] as String),
+    takeawayOnlineGrosze: _toInt(json['takeaway_online']),
+    takeawayOnlineCount: _toInt(json['takeaway_online_count']),
+    cashFloatGrosze: _toInt(json['cash_float']),
     petty: [for (final e in (json['petty'] as List? ?? const [])) PettyEntry.fromJson(e as Map<String, dynamic>)],
     report: json['report'] == null ? null : DayReport.fromJson(json['report'] as Map<String, dynamic>),
   );
 }
 
 /// Gotówka do koperty (8.11.2026, prośba użytkownika): raport dobowy z kasy fiskalnej minus płatności online
-/// (karta w aplikacji Table i zadatki), minus płatności z terminali (suma wpisanych terminali, a bez nich karty
-/// z panelu; bez napiwków kartą, których nie ma w raporcie), minus przelewy i inne, minus kaucja.
-typedef EnvelopeCash = ({int fiscal, int online, int terminals, int other, int kaucja, int total});
+/// (wpisane z raportu operatora płatności, a bez nich karta w aplikacji Table i zadatki z panelu), minus płatności
+/// z terminali (suma wpisanych terminali, a bez nich karty z panelu; bez napiwków kartą, których nie ma w raporcie),
+/// minus przelewy i inne, minus kaucja. Od 0114 (11.12.2026) też minus wydatki z kasy i plus wpłaty do kasy
+/// (petty cash): „Powinno być” w kasie to „Do koperty” plus gotówka na następny dzień, więc petty cash liczy się tu.
+typedef EnvelopeCash = ({
+  int fiscal,
+  int online,
+  bool onlineEntered,
+  int terminals,
+  int other,
+  int kaucja,
+  int pettyOut,
+  int pettyIn,
+  int total,
+});
 
-EnvelopeCash? envelopeCash(DaySummary s, {required int? fiscalGrosze, int? terminalsGrosze}) {
+EnvelopeCash? envelopeCash(DaySummary s, {required int? fiscalGrosze, int? terminalsGrosze, int? onlineGrosze}) {
   if (fiscalGrosze == null) return null;
   final terminals = (terminalsGrosze ?? s.expectedCardGrosze) - s.tipsCardGrosze;
-  final total = fiscalGrosze - s.cardOnlineGrosze - terminals - s.otherGrosze - s.kaucjaGrosze;
+  final online = onlineGrosze ?? s.cardOnlineGrosze;
+  final total =
+      fiscalGrosze - online - terminals - s.otherGrosze - s.kaucjaGrosze - s.pettyOutGrosze + s.pettyInGrosze;
   return (
     fiscal: fiscalGrosze,
-    online: s.cardOnlineGrosze,
+    online: online,
+    onlineEntered: onlineGrosze != null,
     terminals: terminals,
     other: s.otherGrosze,
     kaucja: s.kaucjaGrosze,
+    pettyOut: s.pettyOutGrosze,
+    pettyIn: s.pettyInGrosze,
     total: total,
   );
 }
+
+/// Ile gotówki powinno być w kasie (11.12.2026, prośba użytkownika): „Do koperty” plus gotówka zostawiana na
+/// następny dzień. Null: bez raportu dobowego nie ma „Do koperty”.
+int? cashShouldBe(DaySummary s, EnvelopeCash? envelope) => envelope == null ? null : envelope.total + s.cashFloatGrosze;
+
+/// „Netto (fiskalny)” (11.12.2026, prośba użytkownika): raport dobowy minus netto z raportu. Null bez jednego z nich.
+int? fiscalNetDifference(int? fiscalGrosze, int? fiscalNetGrosze) =>
+    fiscalGrosze == null || fiscalNetGrosze == null ? null : fiscalGrosze - fiscalNetGrosze;
 
 /// Średni rachunek: netto z raportu dobowego (a bez niego netto z panelu) podzielone przez zamówienia netto.
 /// Null: brak zamówień.

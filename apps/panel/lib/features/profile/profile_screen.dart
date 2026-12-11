@@ -9,6 +9,7 @@ import '../../shared/menu_photo.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
+import 'cash_float_card.dart';
 import 'delivery_fee_card.dart';
 import 'extensions_section.dart';
 import 'schedule_conflicts.dart';
@@ -171,6 +172,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _ExceptionsCard(profile: profile, editable: manage),
         _DayCloseCard(profile: profile, editable: manage),
       ],
+      SettingsCategory.daySummary => [CashFloatCard(restaurantId: profile.id, editable: manage)],
       SettingsCategory.reservations => [
         _ReservationSettingsCard(key: ValueKey('rezerwacje-${profile.id}'), profile: profile, editable: manage),
         _DepositCard(key: ValueKey('zadatek-${profile.id}'), profile: profile, editable: manage),
@@ -778,7 +780,9 @@ class _DepositCardState extends ConsumerState<_DepositCard> {
 
 /// Co ile lokal robi inwentaryzację. Zmiana z uprawnieniem „Edytowanie składników”.
 /// Zamknięcie dnia (0079, 8.11.2026, prośba użytkownika): lokal otwarty po północy ustawia godzinę, do której
-/// sprzedaż liczy się do poprzedniego dnia (podsumowanie dnia, statystyki, Historia zamówień, eksport).
+/// sprzedaż liczy się do poprzedniego dnia (podsumowanie dnia, statystyki, Historia zamówień, eksport). Od 0114
+/// dzień kończy „Zakończ dzień” w Podsumowaniu dnia; ta godzina liczy dni sprzed pierwszego zakończenia
+/// i statystyki dzień po dniu.
 class _DayCloseCard extends ConsumerStatefulWidget {
   const _DayCloseCard({required this.profile, required this.editable});
 
@@ -828,8 +832,8 @@ class _DayCloseCardState extends ConsumerState<_DayCloseCard> {
         SettingsRow(
           title: 'Dzień kończy się o',
           description:
-              'Lokal otwarty do 2 w nocy ustawia 02:00: sprzedaż do tej godziny liczy się do poprzedniego dnia '
-              'w podsumowaniu dnia, statystykach, Historii zamówień i eksporcie.',
+              'Dzień kończy przycisk „Zakończ dzień” w Podsumowaniu dnia. Ta godzina liczy dni sprzed pierwszego '
+              'zakończenia i statystyki dzień po dniu: lokal otwarty do 2 w nocy ustawia 02:00.',
           trailing: SizedBox(
             width: 190,
             child: PanelSelect<String>(

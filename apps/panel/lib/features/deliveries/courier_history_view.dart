@@ -70,7 +70,7 @@ class _CourierHistoryState extends ConsumerState<_CourierHistory> {
       if (!mounted || _day != null) return;
       final id = ref.read(currentRestaurantProvider)?.id;
       if (id == null) return;
-      final today = businessToday(ref.read(dayCloseProvider));
+      final today = ref.read(businessDayProvider(id)).openDay;
       ref.invalidate(courierDaysProvider((restaurantId: id, day: today)));
       final member = _memberId;
       if (member != null) ref.invalidate(courierHistoryProvider((restaurantId: id, memberId: member, day: today)));
@@ -185,7 +185,7 @@ class _CourierHistoryState extends ConsumerState<_CourierHistory> {
   @override
   Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider)!;
-    final today = businessToday(ref.watch(dayCloseProvider));
+    final today = ref.watch(businessDayProvider(restaurant.id).select((d) => d.openDay));
     final day = _day ?? today;
     final daysAsync = ref.watch(courierDaysProvider((restaurantId: restaurant.id, day: day)));
     final days = daysAsync.value ?? const <CourierDay>[];

@@ -155,7 +155,7 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
   Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider);
     if (restaurant == null) return const LoadingView();
-    final (from, to) = _period.range(businessToday(ref.watch(dayCloseProvider)));
+    final (from, to) = _period.range(ref.watch(businessDayProvider(restaurant.id).select((d) => d.openDay)));
     final query = (restaurantId: restaurant.id, from: from, to: to);
     final async = ref.watch(courierSettlementsProvider(query));
     final runs = CourierRun.group(async.value ?? const <SettlementOrder>[]);

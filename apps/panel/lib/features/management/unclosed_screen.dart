@@ -54,9 +54,9 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
     final labels = {for (final t in tables) ?t.id: '${t.isSeat ? 'Miejsce' : 'Stolik'} ${t.label}'};
     String labelOf(PanelOrder o) => o.takeawayLabel ?? labels[o.tableId] ?? 'Bez stolika';
     final all = async.value ?? const <UnclosedOrder>[];
-    final now = DateTime.now();
-    final close = ref.watch(dayCloseProvider);
-    bool earlierOf(UnclosedOrder o) => o.fromEarlierDay(now, close);
+    // Z poprzednich dni: otwarte przed początkiem bieżącego dnia lokalu (od 0114 dzień kończy „Zakończ dzień”).
+    final dayStart = ref.watch(businessDayProvider(restaurant.id).select((d) => d.startsAt));
+    bool earlierOf(UnclosedOrder o) => o.openedBefore(dayStart);
 
     final query = _search.text.trim().toLowerCase();
     bool matches(UnclosedOrder e) {

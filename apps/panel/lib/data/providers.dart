@@ -111,8 +111,29 @@ DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 /// Zamknięcie dnia wybranego lokalu (0079): sprzedaż do tej godziny po północy liczy się do poprzedniego dnia.
 final dayCloseProvider = Provider<Duration>((ref) => ref.watch(currentRestaurantProvider)?.dayClose ?? Duration.zero);
 
-/// Dzisiejszy dzień lokalu (o 01:30 przy zamknięciu dnia 02:00 to jeszcze wczoraj).
+/// Dzisiejszy dzień lokalu według zegara (o 01:30 przy zamknięciu dnia 02:00 to jeszcze wczoraj). Od 0114 ekrany
+/// biorą bieżący dzień z bazy ([businessDayProvider]); ten zostaje na czas, zanim baza odpowie.
 DateTime businessToday(Duration close) => businessDayOf(DateTime.now(), close);
+
+/// Bieżący dzień lokalu z bazy (0114): przesuwa się dopiero po „Zakończ dzień”. Co minutę od nowa, bo dzień może
+/// zakończyć inny komputer, a bez zakończeń dzień zmienia się z zegarem.
+final openBusinessDayProvider = FutureProvider.autoDispose.family<BusinessDay, String>((ref, id) {
+  ref.cacheFor();
+  final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return ref.watch(repositoryProvider).businessDay(id);
+});
+
+/// Bieżący dzień lokalu: z bazy, a zanim odpowie (albo bez połączenia) według zegara i zamknięcia dnia.
+final businessDayProvider = Provider.autoDispose.family<BusinessDay, String>(
+  (ref, id) =>
+      ref.watch(openBusinessDayProvider(id)).value ?? BusinessDay.clock(DateTime.now(), ref.watch(dayCloseProvider)),
+);
+
+/// Gotówka zostawiana w kasie na następny dzień (Ustawienia lokalu → Podsumowanie dnia, 0114).
+final cashFloatProvider = FutureProvider.autoDispose.family<int, String>(
+  (ref, id) => (ref..cacheFor()).watch(repositoryProvider).cashFloat(id),
+);
 
 class SelectedDayNotifier extends Notifier<DateTime> {
   @override
@@ -566,12 +587,20 @@ typedef TeamStatsQuery = ({String restaurantId, TeamPeriod period});
 
 /// Statystyki zespołu za miesiąc (pierwszy dzień miesiąca).
 final teamStatsProvider = FutureProvider.autoDispose.family<List<TeamStat>, TeamStatsQuery>(
-  (ref, q) => (ref..cacheFor()).watch(repositoryProvider).teamStats(q.restaurantId, q.period, close: ref.watch(dayCloseProvider)),
+  (ref, q) => (ref..cacheFor()).watch(repositoryProvider).teamStats(
+    q.restaurantId,
+    q.period,
+    dayStart: ref.watch(businessDayProvider(q.restaurantId).select((d) => d.startsAt)),
+  ),
 );
 
 final teamSummaryProvider = FutureProvider.autoDispose.family<TeamSummary, TeamStatsQuery>(
   (ref, q) =>
-      (ref..cacheFor()).watch(repositoryProvider).teamSummary(q.restaurantId, q.period, close: ref.watch(dayCloseProvider)),
+      (ref..cacheFor()).watch(repositoryProvider).teamSummary(
+        q.restaurantId,
+        q.period,
+        dayStart: ref.watch(businessDayProvider(q.restaurantId).select((d) => d.startsAt)),
+      ),
 );
 
 /// Stawki brutto za godzinę i rodzaje umów według numeru pracownika.
@@ -814,9 +843,9 @@ final takeawayOrdersProvider = FutureProvider.autoDispose.family<List<TakeawayOr
   (ref, id) {
     ref.cacheFor();
     ref.watch(ordersLiveProvider(id).select((s) => s.version));
-    // „Zakończone dziś”: od początku dnia lokalu (zamknięcie dnia, np. 02:00).
-    final close = ref.watch(dayCloseProvider);
-    return ref.watch(repositoryProvider).takeawayOrders(id, since: businessDayStart(businessDayOf(DateTime.now(), close), close));
+    // „Zakończone dziś”: od początku bieżącego dnia lokalu (zakończenie poprzedniego dnia albo zamknięcie dnia).
+    final since = ref.watch(businessDayProvider(id).select((d) => d.startsAt));
+    return ref.watch(repositoryProvider).takeawayOrders(id, since: since);
   },
 );
 
@@ -992,7 +1021,9 @@ final orderHistoryProvider = FutureProvider.autoDispose.family<List<PanelOrder>,
   (ref, q) {
     ref.cacheFor();
     ref.watch(ordersLiveProvider(q.restaurantId).select((s) => s.version));
-    return ref.watch(repositoryProvider).orderHistory(q.restaurantId, q.day, close: ref.watch(dayCloseProvider));
+    // Zakres dnia zmienia „Zakończ dzień”, więc historia słucha bieżącego dnia lokalu.
+    ref.watch(businessDayProvider(q.restaurantId).select((d) => d.openDay));
+    return ref.watch(repositoryProvider).orderHistory(q.restaurantId, q.day);
   },
 );
 
