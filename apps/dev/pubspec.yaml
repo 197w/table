@@ -1,5 +1,5 @@
 name: table_dev
-description: "TableDev: zgłoszenia błędów i problemów z aplikacji Table (narzędzie zespołu, Windows i macOS)."
+description: "TableDev: lokale, zgłoszenia ze strony i zgłoszenia błędów z aplikacji Table (narzędzie zespołu, Windows i macOS)."
 publish_to: "none"
 version: 0.1.0+1
 resolution: workspace
@@ -13,6 +13,9 @@ dependencies:
     sdk: flutter
   table_core:
     path: ../../packages/table_core
+  # Wygląd i elementy panelu restauracji (górny pasek, panel po lewej, tabele, okna z prawej).
+  table_panel:
+    path: ../panel
   material_ui: ^1.2.0
   supabase_flutter: ^2.17.2
   intl: any

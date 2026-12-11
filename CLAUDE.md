@@ -84,8 +84,9 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter 
   północ: koniec wcześniej niż początek to następny dzień („02:00+1”, „Do 02:00 następnego dnia”), odrzucane są tylko
   równe godziny.
 - `apps/dev`: TableDev, narzędzie zespołu Table na komputery (Windows i macOS, identyfikator macOS `pl.table.dev`,
-  od 10.12.2026): zgłoszenia błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API dla botów. Opis niżej
-  w „TableDev i zgłoszenia błędów”.
+  od 10.12.2026), w wyglądzie panelu (zależność `table_panel`): lokale (wyszukiwarka, weryfikacja lokali i zamówienia
+  Pro ze strony Table), zgłoszenia błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API dla botów. Opis
+  niżej w „TableDev i zgłoszenia błędów”.
 - `packages/table_core`: wspólny motyw, czcionka Geist, ikony Phosphor, formatery, widżety i konfiguracja.
 - `packages/table_glass`: wtyczka Flutter tylko na iOS (Swift, `TableGlassPlugin`, CocoaPods i Swift Package jak
   `table_car`): natywne przyciski Liquid Glass (`UIButton.Configuration.glass()`, iOS 26) w UIWindow nad widokiem
@@ -1542,6 +1543,31 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `/reports/{id}` (z adresem zrzutu na 10 min), PATCH `/reports/{id}` `{status, note}` (notatka z nazwą tokenu).
   „OpenBot” to nazwa od użytkownika; nie wiadomo, który to bot, więc integracja jest ogólna (webhook i API).
   Test: `apps/dev/test/table_dev_test.dart` (udawane repozytorium `DevRepository.offline`).
+- Wygląd panelu i lokale (11.12.2026, prośba użytkownika: „zmień UI na to, co jest w Table; pierwsza zakładka (na
+  niej się otwiera) to wyszukiwarka restauracji, pod wyszukiwarką są widżety: jeden pokazuje »Ostatnio
+  wyszukiwane«, a drugi »Dodane przez ciebie«; pod zakładką będą »Zgłoszenia«, które są wysyłane ze strony
+  internetowej”). Motyw panelu (`devTheme()` = `PanelTheme.build(PanelPalette.dark)`), układ jak `shell.dart`
+  panelu (`DevShell` w `app.dart`): górny pasek ze stołem `TableMark`, grupami `DevGroup` (Lokale, Aplikacje)
+  i kontem z „Wyloguj się”, wąski pasek boczny z zakładkami `DevTab` (Lokale: Wyszukiwarka, Zgłoszenia;
+  Aplikacje: Błędy i problemy, Integracje) i liczbą czekających spraw (`dev_badges`, co minutę: lokale i zamówienia
+  Pro do sprawdzenia, nowe zgłoszenia błędów; kropka na grupie). Otwiera się na Wyszukiwarce
+  (`restaurants_screen.dart`, `RestaurantsScreen`): pole szuka w bazie (`dev_search_restaurants`: nazwa, miasto,
+  adres, firma, e-mail właściciela, NIP, telefon, bez polskich znaków) i pokazuje tabelę wyników; bez tekstu kafle
+  (lokale, widoczne w aplikacji, Pro) i dwa widżety z `dev_restaurants_home`: „Ostatnio wyszukiwane” (lokale
+  otwarte z wyszukiwarki przez zalogowaną osobę, `dev_remember_restaurant`, `private.table_dev_recent`) i „Dodane
+  przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`). Kliknięty lokal otwiera okno
+  przy prawej krawędzi (`RestaurantSheet`, `dev_restaurant`): stan i plan, dane lokalu z położeniem i bannerem,
+  właściciel i konta, aktywność z 30 dni, zamówienia Pro; na dole „Zweryfikuj” (z położeniem wklejonym z mapy,
+  `parseCoordinates`, i notatką; `dev_verify_restaurant` ustawia weryfikację, widoczność włącza potem sam lokal
+  z bannerem) i „Odrzuć” (`dev_reject_restaurant`), przy czekającym zamówieniu „Włącz Pro” (`dev_activate_pro`,
+  po wpłacie za fakturę) i „Odrzuć zamówienie” (`dev_reject_pro`); każda decyzja przez okno `DecisionDialog`.
+  Zgłoszenia ze strony (`site_requests_screen.dart`, `dev_site_requests`): nowe lokale z `panel_create_restaurant`
+  i zamówienia Pro z `site_order_pro`, w układzie list panelu (`SidePanelLayout`: wyszukiwanie, filtry Rodzaj i Stan
+  z liczbami, na start „Do sprawdzenia”; kafle i tabela; zgłoszenie otwiera to samo okno lokalu z danymi do
+  faktury). Błędy i problemy też w tym układzie (filtry Stan, Aplikacja, Rodzaj z liczbami liczy TableDev
+  z ostatnich 300 zgłoszeń, baza dostaje tylko wyszukiwanie; na start Nowe i W toku; szczegóły w oknie z prawej).
+  Wspólne elementy: `apps/dev/lib/ui.dart` (`DevTable`, `DevRow`, `devCell`, `StateBadge`, `FactGroup`,
+  `EndSheetStack`, `foldText`). Baza: migracja 0112.
 
 ## Zasady projektu
 

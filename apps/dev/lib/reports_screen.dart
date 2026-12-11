@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
+import 'package:table_panel/shared/side_panel.dart';
 
 import 'data.dart';
+import 'ui.dart';
 
 /// Tekst stosu i dziennika: czcionka o stałej szerokości z systemu.
 const monoStyle = TextStyle(fontFamily: 'Consolas', fontFamilyFallback: ['Menlo', 'monospace'], fontSize: 12.5, height: 1.45);
@@ -45,6 +47,10 @@ String reportAsText(DevReport r) {
   return lines.join('\n');
 }
 
+/// Aplikacje → Błędy i problemy, w układzie list panelu (11.12.2026, prośba użytkownika: „zmień UI na to, co jest
+/// w Table”): po lewej panel z wyszukiwaniem (treść, #numer, wersja; szuka baza) i filtrami Stan, Aplikacja i Rodzaj
+/// z liczbami (na start Nowe i W toku), po prawej tabela ostatnich 300 zgłoszeń, a kliknięte otwiera szczegóły przy
+/// prawej krawędzi ([ReportDetails]).
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key, required this.repository, this.onChanged});
 
@@ -59,17 +65,17 @@ class ReportsScreen extends StatefulWidget {
 
 class _ReportsScreenState extends State<ReportsScreen> {
   final _search = TextEditingController();
-  ReportStatus? _status = ReportStatus.open;
-  String? _app;
-  ReportKind? _kind;
+  final _statuses = <ReportStatus>{ReportStatus.open, ReportStatus.inProgress};
+  final _apps = <String>{};
+  final _kinds = <ReportKind>{};
+  final _closed = <String>{};
+  bool _panelOpen = true;
   List<DevReport>? _reports;
   Object? _error;
   int? _selectedId;
   Timer? _timer;
   Timer? _debounce;
   int _loadSeq = 0;
-
-  ReportFilter get _filter => (status: _status, app: _app, kind: _kind, search: _search.text);
 
   @override
   void initState() {
@@ -86,11 +92,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
     super.dispose();
   }
 
+  /// Baza filtruje tylko po wyszukiwaniu, a stan, aplikację i rodzaj panel, żeby filtry miały liczby.
   Future<void> _load({bool quiet = false}) async {
     final seq = ++_loadSeq;
     if (!quiet) setState(() => _error = null);
     try {
-      final list = await widget.repository.reports(_filter);
+      final list = await widget.repository.reports((status: null, app: null, kind: null, search: _search.text));
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _reports = list;
@@ -103,235 +110,207 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
-  void _setFilter(VoidCallback change) {
-    setState(change);
-    _load();
-  }
+  void _toggle<T>(Set<T> set, T value, bool on) => setState(() => on ? set.add(value) : set.remove(value));
+
+  void _toggleSection(String key) => setState(() => _closed.contains(key) ? _closed.remove(key) : _closed.add(key));
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final reports = _reports;
+    final all = _reports ?? const <DevReport>[];
+    bool statusOk(DevReport r) => _statuses.isEmpty || _statuses.contains(r.status);
+    bool appOk(DevReport r) => _apps.isEmpty || _apps.contains(r.app);
+    bool kindOk(DevReport r) => _kinds.isEmpty || _kinds.contains(r.kind);
+    final shown = [for (final r in all) if (statusOk(r) && appOk(r) && kindOk(r)) r];
 
-    Widget chip(String label, bool selected, VoidCallback onTap) => ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      visualDensity: VisualDensity.compact,
-    );
-
-    final list = Container(
-      width: 440,
-      decoration: BoxDecoration(border: Border(right: BorderSide(color: AppColors.ring))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-            child: Row(
-              children: [
-                Expanded(child: Text('Zgłoszenia', style: text.titleLarge)),
-                IconButton(
-                  tooltip: 'Odśwież',
-                  onPressed: () {
-                    _load();
-                    widget.onChanged?.call();
-                  },
-                  icon: const Glyph(AppIcons.arrowsClockwise, size: 18),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: TextField(
-              controller: _search,
-              decoration: const InputDecoration(
-                hintText: 'Szukaj w treści, #numer albo wersja',
-                prefixIcon: Padding(padding: EdgeInsets.all(12), child: Glyph(AppIcons.search, size: 16)),
-              ),
-              onChanged: (_) {
-                _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 350), _load);
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final s in ReportStatus.values) chip(s.label, _status == s, () => _setFilter(() => _status = s)),
-                chip('Wszystkie', _status == null, () => _setFilter(() => _status = null)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                chip('Każda aplikacja', _app == null, () => _setFilter(() => _app = null)),
-                for (final a in ReportApp.values) chip(a.label, _app == a.key, () => _setFilter(() => _app = a.key)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                chip('Każdy rodzaj', _kind == null, () => _setFilter(() => _kind = null)),
-                for (final k in ReportKind.values) chip(k.label, _kind == k, () => _setFilter(() => _kind = k)),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: AppColors.ring),
-          Expanded(
-            child: _error != null && reports == null
-                ? ErrorView(error: _error!, onRetry: _load)
-                : reports == null
-                ? const LoadingView()
-                : reports.isEmpty
-                ? const MessageView(
-                    icon: AppIcons.checkCircle,
-                    title: 'Nic tu nie ma',
-                    message: 'Żadne zgłoszenie nie pasuje do filtrów.',
-                  )
-                : ListView.separated(
-                    itemCount: reports.length,
-                    separatorBuilder: (_, _) => Divider(height: 1, color: AppColors.ring),
-                    itemBuilder: (context, i) => _ReportTile(
-                      report: reports[i],
-                      selected: reports[i].id == _selectedId,
-                      onTap: () => setState(() => _selectedId = reports[i].id),
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-
-    final selected = _selectedId;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final panel = SidePanel(
+      header: const PanelTitle(icon: AppIcons.bug, title: 'Błędy i problemy'),
+      search: _search,
+      searchHint: 'Szukaj w treści, #numer albo wersja',
+      onSearch: () {
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(milliseconds: 350), _load);
+      },
       children: [
-        list,
-        Expanded(
-          child: selected == null
-              ? const MessageView(
-                  icon: AppIcons.bug,
-                  title: 'Wybierz zgłoszenie',
-                  message: 'Tu zobaczysz treść, stos błędu, dziennik zdarzeń i zrzut ekranu.',
-                )
-              : ReportDetails(
-                  key: ValueKey(selected),
-                  repository: widget.repository,
-                  id: selected,
-                  onChanged: (r) {
-                    setState(() {
-                      final list = _reports;
-                      if (list == null) return;
-                      final i = list.indexWhere((x) => x.id == r.id);
-                      if (i >= 0) _reports = [...list]..[i] = r;
-                    });
-                    widget.onChanged?.call();
-                  },
-                ),
+        FilterSection(
+          first: true,
+          title: 'Stan',
+          open: !_closed.contains('status'),
+          onToggle: () => _toggleSection('status'),
+          options: [
+            for (final s in ReportStatus.values)
+              (
+                label: s.label,
+                count: all.where((r) => r.status == s && appOk(r) && kindOk(r)).length,
+                checked: _statuses.contains(s),
+                onChanged: (on) => _toggle(_statuses, s, on),
+                dot: statusColor(s),
+              ),
+          ],
+        ),
+        FilterSection(
+          title: 'Aplikacja',
+          open: !_closed.contains('app'),
+          onToggle: () => _toggleSection('app'),
+          options: [
+            for (final a in ReportApp.values)
+              (
+                label: a.label,
+                count: all.where((r) => r.app == a.key && statusOk(r) && kindOk(r)).length,
+                checked: _apps.contains(a.key),
+                onChanged: (on) => _toggle(_apps, a.key, on),
+                dot: null,
+              ),
+          ],
+        ),
+        FilterSection(
+          title: 'Rodzaj',
+          open: !_closed.contains('kind'),
+          onToggle: () => _toggleSection('kind'),
+          options: [
+            for (final k in ReportKind.values)
+              (
+                label: k.label,
+                count: all.where((r) => r.kind == k && statusOk(r) && appOk(r)).length,
+                checked: _kinds.contains(k),
+                onChanged: (on) => _toggle(_kinds, k, on),
+                dot: null,
+              ),
+          ],
         ),
       ],
     );
-  }
-}
 
-class _ReportTile extends StatelessWidget {
-  const _ReportTile({required this.report, required this.selected, required this.onTap});
-
-  final DevReport report;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final r = report;
-    final meta = [
-      '#${r.id}',
-      [r.appLabel, ?r.appVersion].join(' '),
-      ?r.restaurantName,
-      if (r.occurrences > 1) '${r.occurrences}×',
-      whenText(r.lastSeenAt),
-    ].join(' · ');
-    return Material(
-      color: selected ? AppColors.accentTint : Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final Widget content;
+    if (_error != null && _reports == null) {
+      content = ErrorView(error: _error!, onRetry: _load);
+    } else if (_reports == null) {
+      content = const LoadingView();
+    } else {
+      content = ListView(
+        padding: const EdgeInsets.fromLTRB(28, 20, 28, 28),
+        children: [
+          Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Glyph(
-                  r.kind == ReportKind.error ? AppIcons.bug : AppIcons.chatText,
-                  size: 18,
-                  color: r.kind == ReportKind.error ? AppColors.error : AppColors.accent,
+              Expanded(
+                child: Text(
+                  '${shown.length} z ${all.length} ostatnich zgłoszeń',
+                  style: text.labelLarge?.copyWith(color: AppColors.textMuted),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              IconButton(
+                tooltip: 'Odśwież',
+                onPressed: () {
+                  _load();
+                  widget.onChanged?.call();
+                },
+                icon: const Glyph(AppIcons.arrowsClockwise, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          DevTable(
+            empty: 'Żadne zgłoszenie nie pasuje do filtrów.',
+            head: [
+              tableHead(context, 'Zgłoszenie', 6),
+              tableHead(context, 'Aplikacja', 2),
+              tableHead(context, 'Lokal', 2),
+              tableHead(context, 'Ostatnio', 2),
+              tableHead(context, 'Stan', 2),
+            ],
+            rows: [
+              for (final r in shown)
+                DevRow(
+                  selected: r.id == _selectedId,
+                  onTap: () => setState(() => _selectedId = _selectedId == r.id ? null : r.id),
                   children: [
-                    Text(r.message, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodyMedium),
-                    const SizedBox(height: 4),
-                    Text(
-                      meta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+                    Expanded(
+                      flex: 6,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Glyph(
+                              r.kind == ReportKind.error ? AppIcons.bug : AppIcons.chatText,
+                              size: 18,
+                              color: r.kind == ReportKind.error ? AppColors.error : AppColors.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(r.message, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodyMedium),
+                                Text(
+                                  ['#${r.id}', if (r.occurrences > 1) '${r.occurrences}×', ?r.topicLabel].join(' · '),
+                                  style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                      ),
+                    ),
+                    devCell(context, r.appLabel, sub: r.appVersion, flex: 2),
+                    devCell(context, r.restaurantName ?? '—', sub: r.memberName, flex: 2),
+                    devCell(context, whenText(r.lastSeenAt), flex: 2),
+                    Expanded(
+                      flex: 2,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: StateBadge(r.status.label, color: statusColor(r.status)),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              _StatusDot(status: r.status),
             ],
           ),
-        ),
-      ),
+        ],
+      );
+    }
+
+    final selected = _selectedId;
+    return SidePanelLayout(
+      open: _panelOpen,
+      onToggle: () => setState(() => _panelOpen = !_panelOpen),
+      panel: panel,
+      content: content,
+      endSheet: selected == null
+          ? null
+          : DevEndSheet(
+              key: ValueKey(selected),
+              child: ReportDetails(
+                repository: widget.repository,
+                id: selected,
+                onClose: () => setState(() => _selectedId = null),
+                onChanged: (r) {
+                  setState(() {
+                    final list = _reports;
+                    if (list == null) return;
+                    final i = list.indexWhere((x) => x.id == r.id);
+                    if (i >= 0) _reports = [...list]..[i] = r;
+                  });
+                  widget.onChanged?.call();
+                },
+              ),
+            ),
     );
   }
-}
-
-class _StatusDot extends StatelessWidget {
-  const _StatusDot({required this.status});
-
-  final ReportStatus status;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-    message: status.label,
-    child: Container(
-      margin: const EdgeInsets.only(top: 6),
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(color: statusColor(status), shape: BoxShape.circle),
-    ),
-  );
 }
 
 /// Całe zgłoszenie: stan, dane, treść, zrzut ekranu, stos, dziennik i notatka zespołu.
 class ReportDetails extends StatefulWidget {
-  const ReportDetails({super.key, required this.repository, required this.id, this.onChanged});
+  const ReportDetails({super.key, required this.repository, required this.id, this.onChanged, this.onClose});
 
   final DevRepository repository;
   final int id;
   final ValueChanged<DevReport>? onChanged;
+
+  /// W oknie przy prawej krawędzi: „Zamknij” obok „Kopiuj całe”.
+  final VoidCallback? onClose;
 
   @override
   State<ReportDetails> createState() => _ReportDetailsState();
@@ -401,8 +380,21 @@ class _ReportDetailsState extends State<ReportDetails> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final r = _report;
-    if (_error != null) return ErrorView(error: _error!, onRetry: _load);
-    if (r == null) return const LoadingView();
+    if (_error != null || r == null) {
+      final body = _error != null ? ErrorView(error: _error!, onRetry: _load) : const LoadingView();
+      final close = widget.onClose;
+      if (close == null) return body;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 16, 16, 0),
+            child: IconButton(tooltip: 'Zamknij', onPressed: close, icon: const Glyph(AppIcons.close, size: 18)),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
 
     Widget section(String title, Widget child, {Widget? action}) => Padding(
       padding: const EdgeInsets.only(top: 24),
@@ -459,6 +451,10 @@ class _ReportDetailsState extends State<ReportDetails> {
               icon: const Glyph(AppIcons.copy, size: 16),
               label: const Text('Kopiuj całe'),
             ),
+            if (widget.onClose case final close?) ...[
+              const SizedBox(width: 4),
+              IconButton(tooltip: 'Zamknij', onPressed: close, icon: const Glyph(AppIcons.close, size: 18)),
+            ],
           ],
         ),
         const SizedBox(height: 14),

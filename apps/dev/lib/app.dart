@@ -2,27 +2,23 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
+import 'package:table_panel/app/panel_theme.dart';
+import 'package:table_panel/features/auth/login_screen.dart' show TableMark;
+import 'package:table_panel/shared/panel_widgets.dart' show PanelMotion, PanelPress;
 
 import 'data.dart';
 import 'integrations_screen.dart';
 import 'reports_screen.dart';
+import 'restaurants_screen.dart';
+import 'site_requests_screen.dart';
 
 export 'data.dart';
 
-/// Motyw Table na komputer: przyciski 40 px o szerokości treści (motyw z `table_core` jest na telefon,
-/// z przyciskami na całą szerokość).
+/// Motyw panelu restauracji (11.12.2026, prośba użytkownika: „zmień UI na to, co jest w Table”): ciemna paleta
+/// panelu, przyciski i pola 40 px, rozwijane menu i przewijanie jak w panelu. Ustawia też kolory `AppColors`.
 ThemeData devTheme() {
-  final base = AppTheme.build(AppPalette.dark);
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
-  const size = Size(64, 40);
-  return base.copyWith(
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: size, shape: shape).merge(base.filledButtonTheme.style),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(minimumSize: size, shape: shape).merge(base.outlinedButtonTheme.style),
-    ),
-  );
+  AppColors.use(PanelPalette.dark);
+  return PanelTheme.build(PanelPalette.dark);
 }
 
 class TableDevApp extends StatelessWidget {
@@ -148,14 +144,14 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 Row(
                   children: [
-                    Glyph(AppIcons.bug.duotone, size: 32, color: AppColors.accent),
-                    const SizedBox(width: 12),
+                    const TableMark(width: 34),
+                    const SizedBox(width: 14),
                     Text('TableDev', style: text.headlineMedium),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Zgłoszenia błędów i problemów z aplikacji Table. Tylko dla zespołu Table.',
+                  'Lokale, zgłoszenia ze strony i zgłoszenia błędów z aplikacji Table. Tylko dla zespołu Table.',
                   style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 24),
@@ -218,29 +214,58 @@ class _NoAccess extends StatelessWidget {
   }
 }
 
-enum DevSection { reports, integrations }
+/// Grupy w górnym pasku, jak `PanelSection` w panelu.
+enum DevGroup {
+  restaurants('Lokale', AppIcons.storefront),
+  apps('Aplikacje', AppIcons.squaresFour);
 
-/// Pasek po lewej (Zgłoszenia, Integracje, konto) i wybrana część.
+  const DevGroup(this.label, this.icon);
+
+  final String label;
+  final AppIconData icon;
+}
+
+/// Zakładki w bocznym pasku. Pierwsza (na niej TableDev się otwiera) to wyszukiwarka lokali, pod nią zgłoszenia
+/// ze strony Table (11.12.2026, prośba użytkownika).
+enum DevTab {
+  search(DevGroup.restaurants, 'Wyszukiwarka', AppIcons.search),
+  requests(DevGroup.restaurants, 'Zgłoszenia', AppIcons.envelope),
+  reports(DevGroup.apps, 'Błędy i problemy', AppIcons.bug),
+  integrations(DevGroup.apps, 'Integracje', AppIcons.robot);
+
+  const DevTab(this.group, this.label, this.icon);
+
+  final DevGroup group;
+  final String label;
+  final AppIconData icon;
+}
+
+/// Wygląd panelu restauracji (11.12.2026, prośba użytkownika: „zmień UI na to, co jest w Table”): górny pasek ze
+/// stołem Table w lewym rogu, grupami (Lokale, Aplikacje) i kontem po prawej, pod nim wąski pasek boczny z zakładkami
+/// grupy i liczbą czekających spraw (`dev_badges`: lokale i zamówienia Pro do sprawdzenia, nowe zgłoszenia błędów).
 class DevShell extends StatefulWidget {
-  const DevShell({super.key, required this.repository, this.initial = DevSection.reports});
+  const DevShell({super.key, required this.repository, this.initial = DevTab.search});
 
   final DevRepository repository;
-  final DevSection initial;
+  final DevTab initial;
 
   @override
   State<DevShell> createState() => _DevShellState();
 }
 
 class _DevShellState extends State<DevShell> {
-  late DevSection _section = widget.initial;
-  ReportCounts? _counts;
+  late DevTab _tab = widget.initial;
+
+  /// Ostatnia zakładka każdej grupy: po powrocie do grupy otwiera się ta sama.
+  final _lastTab = <DevGroup, DevTab>{};
+  DevBadges? _badges;
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _loadCounts();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _loadCounts());
+    _loadBadges();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _loadBadges());
   }
 
   @override
@@ -249,120 +274,351 @@ class _DevShellState extends State<DevShell> {
     super.dispose();
   }
 
-  Future<void> _loadCounts() async {
+  Future<void> _loadBadges() async {
     try {
-      final counts = await widget.repository.counts();
-      if (mounted) setState(() => _counts = counts);
+      final badges = await widget.repository.badges();
+      if (mounted) setState(() => _badges = badges);
     } catch (_) {
-      // Liczby w pasku są dodatkiem: błąd pokaże lista zgłoszeń.
+      // Liczby w pasku są dodatkiem: błąd pokaże sama zakładka.
     }
   }
 
+  int _count(DevTab tab) {
+    final b = _badges;
+    if (b == null) return 0;
+    return switch (tab) {
+      DevTab.requests => b.restaurantsPending + b.proPending,
+      DevTab.reports => b.reportsNew,
+      _ => 0,
+    };
+  }
+
+  void _open(DevTab tab) => setState(() {
+    _lastTab[tab.group] = tab;
+    _tab = tab;
+  });
+
+  void _openGroup(DevGroup group) =>
+      _open(_lastTab[group] ?? DevTab.values.firstWhere((t) => t.group == group));
+
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final counts = _counts;
-    Widget item(DevSection section, AppIconData icon, String label, {int? badge}) {
-      final selected = _section == section;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        child: Material(
-          color: selected ? AppColors.accentTint : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => setState(() => _section = section),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Glyph(selected ? icon.duotone : icon, size: 20, color: selected ? AppColors.accent : AppColors.textMuted),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: text.labelLarge?.copyWith(color: selected ? AppColors.text : AppColors.textMuted),
-                    ),
-                  ),
-                  if (badge != null && badge > 0)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(color: AppColors.accentFill, borderRadius: BorderRadius.circular(10)),
-                      child: Text('$badge', style: text.labelSmall?.copyWith(color: AppColors.onAccent)),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
+    final repo = widget.repository;
+    final content = switch (_tab) {
+      DevTab.search => RestaurantsScreen(repository: repo, onChanged: _loadBadges),
+      DevTab.requests => SiteRequestsScreen(repository: repo, onChanged: _loadBadges),
+      DevTab.reports => ReportsScreen(repository: repo, onChanged: _loadBadges),
+      DevTab.integrations => IntegrationsScreen(repository: repo),
+    };
     return Scaffold(
-      body: Row(
+      backgroundColor: PanelDepth.content,
+      body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 232,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              border: Border(right: BorderSide(color: AppColors.ring)),
-            ),
-            child: Column(
+          _TopBar(
+            group: _tab.group,
+            email: repo.email,
+            dots: {for (final t in DevTab.values) if (_count(t) > 0) t.group},
+            onGroup: _openGroup,
+            onSignOut: repo.signOut,
+          ),
+          Expanded(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
-                  child: Row(
-                    children: [
-                      Glyph(AppIcons.bug.duotone, size: 24, color: AppColors.accent),
-                      const SizedBox(width: 10),
-                      Text('TableDev', style: text.titleLarge),
-                    ],
-                  ),
+                _Rail(
+                  tabs: [for (final t in DevTab.values) if (t.group == _tab.group) t],
+                  selected: _tab,
+                  count: _count,
+                  onTab: _open,
                 ),
-                item(DevSection.reports, AppIcons.bug, 'Zgłoszenia', badge: counts?.open),
-                item(DevSection.integrations, AppIcons.robot, 'Integracje'),
-                const Spacer(),
-                if (counts != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
-                    child: Text(
-                      'Nowe: ${counts.open} · W toku: ${counts.inProgress}\nBłędy aplikacji w 24 h: ${counts.errorsToday}',
-                      style: text.bodySmall?.copyWith(color: AppColors.textMuted, height: 1.5),
+                Expanded(
+                  child: ColoredBox(
+                    color: PanelDepth.content,
+                    child: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : PanelMotion.tab,
+                      transitionBuilder: PanelMotion.tabTransition,
+                      child: KeyedSubtree(key: ValueKey(_tab), child: content),
                     ),
-                  ),
-                Divider(height: 1, color: AppColors.ring),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 12, 10, 14),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.repository.email ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Wyloguj się',
-                        onPressed: widget.repository.signOut,
-                        icon: const Glyph(AppIcons.signOut, size: 18),
-                      ),
-                    ],
                   ),
                 ),
               ],
             ),
           ),
-          Expanded(
-            child: switch (_section) {
-              DevSection.reports => ReportsScreen(repository: widget.repository, onChanged: _loadCounts),
-              DevSection.integrations => IntegrationsScreen(repository: widget.repository),
-            },
-          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Kolor kropki i liczby „coś czeka”, jak kropki nowości w panelu.
+const _newsColor = Color(0xFFFF5A3C);
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.group,
+    required this.email,
+    required this.dots,
+    required this.onGroup,
+    required this.onSignOut,
+  });
+
+  final DevGroup group;
+  final String? email;
+  final Set<DevGroup> dots;
+  final ValueChanged<DevGroup> onGroup;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      height: 60,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: PanelDepth.sidebar,
+        border: Border(bottom: BorderSide(color: AppColors.ring)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) => Stack(
+          alignment: Alignment.center,
+          children: [
+            if (box.maxWidth >= 1100)
+              Text(
+                'TableDev',
+                style: text.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: AppColors.textDisabled,
+                ),
+              ),
+            Row(
+              children: [
+                // Stół ze znaku Table na środku nad ikonami bocznego paska (68 px), jak w panelu.
+                const Padding(padding: EdgeInsets.only(left: 34 - 12 - 15), child: TableMark(width: 30)),
+                const SizedBox(width: 22),
+                for (final g in DevGroup.values)
+                  _GroupTab(group: g, selected: g == group, dot: dots.contains(g), onTap: () => onGroup(g)),
+                const Spacer(),
+                if (email != null)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: Text(
+                      email!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+                    ),
+                  ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Wyloguj się',
+                  onPressed: onSignOut,
+                  icon: const Glyph(AppIcons.signOut, size: 20),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Grupa w górnym pasku: sama ikona, wybrana w kolorze akcentu (duotone) z nazwą, która wysuwa się zza ikony.
+class _GroupTab extends StatefulWidget {
+  const _GroupTab({required this.group, required this.selected, required this.onTap, this.dot = false});
+
+  final DevGroup group;
+  final bool selected;
+  final bool dot;
+  final VoidCallback onTap;
+
+  @override
+  State<_GroupTab> createState() => _GroupTabState();
+}
+
+class _GroupTabState extends State<_GroupTab> {
+  bool _hovered = false;
+
+  static const _duration = Duration(milliseconds: 300);
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final selected = widget.selected;
+    final color = selected
+        ? AppColors.accent
+        : _hovered
+        ? AppColors.text
+        : AppColors.textMuted;
+    final tab = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: PanelPress(
+          scale: 0.92,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Glyph(selected ? widget.group.icon.duotone : widget.group.icon, size: 26, color: color),
+                    if (widget.dot)
+                      Positioned(
+                        top: -1,
+                        right: -2,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: _newsColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: PanelDepth.sidebar, width: 1.5),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                ClipRect(
+                  child: AnimatedAlign(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: selected ? 1 : 0,
+                    duration: _duration,
+                    curve: AppMotion.easeOut,
+                    child: AnimatedOpacity(
+                      opacity: selected ? 1 : 0,
+                      duration: selected ? _duration : const Duration(milliseconds: 120),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          widget.group.label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: text.labelLarge?.copyWith(color: AppColors.accent, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return selected ? tab : Tooltip(message: widget.group.label, child: tab);
+  }
+}
+
+/// Wąski pasek boczny z zakładkami grupy: same ikony, nazwa w podpowiedzi, liczba czekających spraw w rogu.
+class _Rail extends StatelessWidget {
+  const _Rail({required this.tabs, required this.selected, required this.count, required this.onTab});
+
+  final List<DevTab> tabs;
+  final DevTab selected;
+  final int Function(DevTab) count;
+  final ValueChanged<DevTab> onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 68,
+      decoration: BoxDecoration(
+        color: PanelDepth.sidebar,
+        border: Border(right: BorderSide(color: AppColors.ring)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        children: [
+          for (final t in tabs) _RailButton(tab: t, selected: t == selected, count: count(t), onTap: () => onTab(t)),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailButton extends StatefulWidget {
+  const _RailButton({required this.tab, required this.selected, required this.count, required this.onTap});
+
+  final DevTab tab;
+  final bool selected;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  State<_RailButton> createState() => _RailButtonState();
+}
+
+class _RailButtonState extends State<_RailButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    final color = selected
+        ? AppColors.accent
+        : _hovered
+        ? AppColors.text
+        : AppColors.textMuted;
+    final count = widget.count;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Tooltip(
+        message: count > 0 ? '${widget.tab.label} · czeka: $count' : widget.tab.label,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: PanelPress(
+              scale: 0.9,
+              child: SizedBox(
+                width: 46,
+                height: 46,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    Glyph(selected ? widget.tab.icon.duotone : widget.tab.icon, size: 30, color: color),
+                    if (count > 0)
+                      Positioned(
+                        top: 2,
+                        right: 0,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 18),
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: _newsColor,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: PanelDepth.sidebar, width: 1.5),
+                          ),
+                          child: Text(
+                            count > 99 ? '99+' : '$count',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

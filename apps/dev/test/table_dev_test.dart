@@ -7,7 +7,23 @@ import 'package:table_dev/app.dart';
 import 'package:table_dev/integrations_screen.dart';
 import 'package:table_dev/reports_screen.dart';
 
-/// Udawana baza: dwa zgłoszenia, jeden webhook, jeden token.
+Map<String, dynamic> _card(String id, String name, {bool verified = false, String? verification, bool pro = false}) => {
+  'id': id,
+  'name': name,
+  'created_at': '2026-12-09T10:00:00Z',
+  'city': 'Białystok',
+  'address': 'Lipowa 12',
+  'cuisine': 'polska',
+  'plan': pro ? 'pro' : 'free',
+  'listed': verified,
+  'verified': verified,
+  'first_listed_at': verified ? '2026-12-09T12:00:00Z' : null,
+  'nip': '5420000000',
+  'owner_email': 'wlasciciel@lokal.test',
+  'verification': verification,
+};
+
+/// Udawana baza: dwa zgłoszenia błędów, webhook, token, trzy lokale i dwa zgłoszenia ze strony.
 class _FakeRepo extends DevRepository {
   _FakeRepo() : super.offline();
 
@@ -105,6 +121,80 @@ class _FakeRepo extends DevRepository {
     calls.add('token:$name');
     return 'tdv_${'ab' * 24}';
   }
+
+  bool verified = false;
+
+  @override
+  Future<DevBadges> badges() async => (reportsNew: 2, restaurantsPending: verified ? 0 : 1, proPending: 1);
+
+  @override
+  Future<RestaurantsHome> restaurantsHome() async => RestaurantsHome.fromJson({
+    'recent': [
+      {..._card('r1', 'Pierogarnia Na Mostku', verified: true, pro: true), 'at': '2026-12-11T09:00:00Z'},
+    ],
+    'added': [
+      {..._card('r2', 'Gruzińska Chata', verified: true), 'at': '2026-12-10T09:00:00Z'},
+    ],
+    'added_count': 4,
+    'restaurants': 12,
+    'listed': 9,
+    'pro': 3,
+  });
+
+  @override
+  Future<List<DevRestaurant>> searchRestaurants(String query) async {
+    calls.add('search:$query');
+    return [DevRestaurant.fromJson(_card('r3', 'Bistro Nowe', verified: verified))];
+  }
+
+  @override
+  Future<void> rememberRestaurant(String id) async => calls.add('remember:$id');
+
+  @override
+  Future<DevRestaurantDetails> restaurant(String id) async => DevRestaurantDetails.fromJson({
+    // `dev_restaurant`: karta lokalu i szczegóły w jednym obiekcie.
+    ..._card(id, id == 'r3' ? 'Bistro Nowe' : 'Pierogarnia Na Mostku', verified: verified || id != 'r3'),
+    'lat': 53.13,
+    'lng': 23.16,
+    'owner': {'name': 'Jan Kowalski', 'email': 'wlasciciel@lokal.test', 'updated_at': '2026-12-09T10:00:00Z'},
+    'accounts': [
+      {'email': 'wlasciciel@lokal.test', 'role': 'owner', 'since': '2026-12-09T10:00:00Z'},
+    ],
+    'counts': {'staff': 3, 'menu_items': 24, 'orders_30d': 0, 'reservations_30d': 0},
+    'pro_orders': [
+      if (id == 'r1') {'id': 'p1', 'status': 'pending', 'created_at': '2026-12-10T08:00:00Z', 'price_net_grosze': 100000},
+    ],
+  });
+
+  @override
+  Future<List<SiteRequest>> siteRequests() async => [
+    SiteRequest.fromJson({
+      'id': 'r3',
+      'kind': 'restaurant',
+      'status': verified ? 'verified' : 'pending',
+      'created_at': '2026-12-09T10:00:00Z',
+      'restaurant': _card('r3', 'Bistro Nowe', verified: verified),
+    }),
+    SiteRequest.fromJson({
+      'id': 'p1',
+      'kind': 'pro',
+      'status': 'pending',
+      'created_at': '2026-12-10T08:00:00Z',
+      'ordered_by': 'wlasciciel@lokal.test',
+      'invoice_company': 'Pierogi sp. z o.o.',
+      'price_net_grosze': 100000,
+      'restaurant': _card('r1', 'Pierogarnia Na Mostku', verified: true),
+    }),
+  ];
+
+  @override
+  Future<void> verifyRestaurant(String id, {double? lat, double? lng, String? note}) async {
+    calls.add('verify:$id:$lat:$lng:$note');
+    verified = true;
+  }
+
+  @override
+  Future<void> activatePro(String orderId, {String? note}) async => calls.add('pro:$orderId:$note');
 }
 
 Future<void> _boot(WidgetTester tester, Widget child, {Size size = const Size(1400, 1000)}) async {
@@ -119,7 +209,6 @@ Future<void> _boot(WidgetTester tester, Widget child, {Size size = const Size(14
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  AppColors.use(AppPalette.dark);
   await tester.pumpWidget(
     MaterialApp(
       theme: devTheme(),
@@ -140,14 +229,81 @@ void main() {
     expect(whenText(DateTime(2025, 12, 3, 18, 42), now: now), '3 gru 2025, 18:42');
   });
 
-  testWidgets('zgłoszenia: lista nowych, szczegóły ze stosem i dziennikiem, zmiana stanu', (tester) async {
+  testWidgets('start na wyszukiwarce: widżety, wyszukanie i lokal w oknie z prawej', (tester) async {
     final repo = _FakeRepo();
     await _boot(tester, DevShell(repository: repo));
-    expect(repo.calls.first, 'reports:new:null:null');
+    // Widżety pod wyszukiwarką i liczby lokali.
+    expect(find.text('Ostatnio wyszukiwane'), findsOneWidget);
+    expect(find.text('Dodane przez ciebie'), findsOneWidget);
+    expect(find.text('Pierogarnia Na Mostku'), findsOneWidget);
+    expect(find.text('Gruzińska Chata'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    // Liczba czekających zgłoszeń ze strony przy „Zgłoszenia” w pasku bocznym.
+    expect(find.byTooltip('Zgłoszenia · czeka: 2'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'bistro');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('search:bistro'));
+    expect(find.text('Ostatnio wyszukiwane'), findsNothing);
+    await tester.tap(find.text('Bistro Nowe'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('remember:r3'));
+    // Okno lokalu: nazwa, właściciel z konta (bez pól technicznych), decyzje na dole.
+    expect(find.text('Bistro Nowe'), findsNWidgets(2));
+    expect(find.text('Jan Kowalski'), findsOneWidget);
+    expect(find.text('24'), findsOneWidget);
+    expect(find.text('updated_at'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Zweryfikuj'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Odrzuć'), findsOneWidget);
+  });
+
+  testWidgets('zgłoszenia ze strony: weryfikacja lokalu z położeniem i włączenie Pro', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo, initial: DevTab.requests));
+    expect(find.text('Bistro Nowe'), findsOneWidget);
+    expect(find.textContaining('Pierogi sp. z o.o. · '), findsOneWidget);
+
+    await tester.tap(find.text('Bistro Nowe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Zweryfikuj'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Położenie (opcjonalnie)'), 'abc');
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Zweryfikuj')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Wklej dwie liczby'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Położenie (opcjonalnie)'), '53.1325, 23.1688');
+    await tester.enterText(find.widgetWithText(TextField, 'Notatka (opcjonalnie)'), 'NIP sprawdzony');
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Zweryfikuj')));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('verify:r3:53.1325:23.1688:NIP sprawdzony'));
+    // Zweryfikowany znika z „Do sprawdzenia”, a liczba w pasku spada.
+    expect(find.byTooltip('Zgłoszenia · czeka: 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Zamknij'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pierogarnia Na Mostku'));
+    await tester.pumpAndSettle();
+    expect(find.text('Zamówienie Pro ze strony'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Włącz Pro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Włącz Pro')));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('pro:p1:null'));
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('błędy i problemy: filtry z liczbami, szczegóły ze stosem i dziennikiem, zmiana stanu', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo));
+    await tester.tap(find.byTooltip('Aplikacje'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Błędy i problemy · czeka: 2'));
+    await tester.pumpAndSettle();
+    // Baza dostaje tylko wyszukiwanie, filtry działają w panelu.
+    expect(repo.calls, contains('reports:null:null:null'));
     expect(find.text('Nie mogę zgłosić problemu z dostawą.'), findsOneWidget);
     expect(find.text('Bad state: No element'), findsOneWidget);
-    // Liczba nowych przy „Zgłoszenia”.
-    expect(find.text('2'), findsOneWidget);
 
     await tester.tap(find.text('Bad state: No element'));
     await tester.pumpAndSettle();
@@ -155,18 +311,21 @@ void main() {
     expect(find.text('Stos błędu'), findsOneWidget);
     expect(find.textContaining('deliveries_screen.dart:120'), findsOneWidget);
     expect(find.textContaining('[ekran] /dostawy'), findsOneWidget);
-    expect(find.text('REVE Restaurant'), findsOneWidget);
+    expect(find.text('REVE Restaurant'), findsWidgets);
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'W toku').last);
     await tester.pump();
     expect(repo.calls, contains('set:41:in_progress:null'));
-
-    // Filtr rodzaju idzie do bazy.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Błąd aplikacji'));
-    await tester.pumpAndSettle();
-    expect(repo.calls, contains('reports:new:null:error'));
-    // Powiadomienie o zmianie stanu znika po swoim czasie.
     await tester.pump(const Duration(seconds: 10));
+    await tester.tap(find.byTooltip('Zamknij'));
+    await tester.pumpAndSettle();
+
+    // Rodzaj „Błąd aplikacji” chowa zgłoszenie od użytkownika.
+    // Liczba przy filtrze liczy zgłoszenia po pozostałych filtrach (Nowe i W toku).
+    await tester.tap(find.text('Błąd aplikacji (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nie mogę zgłosić problemu z dostawą.'), findsNothing);
+    expect(find.text('Bad state: No element'), findsOneWidget);
   });
 
   testWidgets('integracje: webhook z ostatnimi wysyłkami, próba i nowy token pokazany raz', (tester) async {

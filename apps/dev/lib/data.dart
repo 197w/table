@@ -244,10 +244,357 @@ class DevApiToken {
   );
 }
 
+// ---------------------------------------------------------------
+// Lokale i zgłoszenia ze strony Table (0112)
+// ---------------------------------------------------------------
+
+String? _str(Object? v) => v == null || '$v'.trim().isEmpty ? null : '$v';
+int _int(Object? v) => (v as num?)?.toInt() ?? 0;
+
+/// Lokal w TableDev: wiersz wyszukiwarki, widżetów i zgłoszeń (`private.dev_restaurant_card`).
+class DevRestaurant {
+  const DevRestaurant({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    this.city,
+    this.address,
+    this.cuisine,
+    this.phone,
+    this.plan = 'free',
+    this.listed = false,
+    this.verified = false,
+    this.firstListedAt,
+    this.hasCover = false,
+    this.isExample = false,
+    this.nip,
+    this.ownerEmail,
+    this.verification,
+    this.proPending = false,
+    this.at,
+  });
+
+  final String id;
+  final String name;
+  final DateTime createdAt;
+  final String? city;
+  final String? address;
+  final String? cuisine;
+  final String? phone;
+  final String plan;
+
+  /// Widoczny dla gości w aplikacji Table.
+  final bool listed;
+
+  /// Zweryfikowany przez Table (`first_listed_at`).
+  final bool verified;
+  final DateTime? firstListedAt;
+  final bool hasCover;
+
+  /// Dane testowe (lokale z plików seed).
+  final bool isExample;
+  final String? nip;
+  final String? ownerEmail;
+
+  /// Decyzja zespołu: `verified`, `rejected` albo null (bez decyzji w TableDev).
+  final String? verification;
+
+  /// Zamówienie Pro czeka na fakturę i włączenie.
+  final bool proPending;
+
+  /// Chwila z widżetu: otwarcia z wyszukiwarki albo weryfikacji.
+  final DateTime? at;
+
+  bool get isPro => plan == 'pro';
+  bool get rejected => !verified && verification == 'rejected';
+
+  /// „ul. Lipowa 12, Białystok”.
+  String get place => [?_str(address), ?_str(city)].join(', ');
+
+  /// Stan dla zespołu: „Widoczny”, „Ukryty”, „Do weryfikacji”, „Odrzucony”.
+  String get stateLabel => listed
+      ? 'Widoczny'
+      : verified
+      ? 'Ukryty'
+      : rejected
+      ? 'Odrzucony'
+      : 'Do weryfikacji';
+
+  factory DevRestaurant.fromJson(Map<String, dynamic> j) => DevRestaurant(
+    id: '${j['id']}',
+    name: '${j['name'] ?? ''}',
+    createdAt: _date(j['created_at']) ?? DateTime.now(),
+    city: _str(j['city']),
+    address: _str(j['address']),
+    cuisine: _str(j['cuisine']),
+    phone: _str(j['phone']),
+    plan: '${j['plan'] ?? 'free'}',
+    listed: j['listed'] == true,
+    verified: j['verified'] == true,
+    firstListedAt: _date(j['first_listed_at']),
+    hasCover: j['has_cover'] == true,
+    isExample: j['is_example'] == true,
+    nip: _str(j['nip']),
+    ownerEmail: _str(j['owner_email']),
+    verification: _str(j['verification']),
+    proPending: j['pro_pending'] == true,
+    at: _date(j['at']),
+  );
+}
+
+/// Widżety pod wyszukiwarką (`dev_restaurants_home`).
+class RestaurantsHome {
+  const RestaurantsHome({
+    this.recent = const [],
+    this.added = const [],
+    this.addedCount = 0,
+    this.restaurants = 0,
+    this.listed = 0,
+    this.pro = 0,
+  });
+
+  /// Ostatnio otwarte z wyszukiwarki.
+  final List<DevRestaurant> recent;
+
+  /// Zweryfikowane przez zalogowaną osobę.
+  final List<DevRestaurant> added;
+  final int addedCount;
+
+  /// Liczby lokali bez danych testowych: wszystkie, widoczne, z planem Pro.
+  final int restaurants;
+  final int listed;
+  final int pro;
+
+  factory RestaurantsHome.fromJson(Map<String, dynamic> j) => RestaurantsHome(
+    recent: [for (final r in j['recent'] as List? ?? const []) DevRestaurant.fromJson((r as Map).cast())],
+    added: [for (final r in j['added'] as List? ?? const []) DevRestaurant.fromJson((r as Map).cast())],
+    addedCount: _int(j['added_count']),
+    restaurants: _int(j['restaurants']),
+    listed: _int(j['listed']),
+    pro: _int(j['pro']),
+  );
+}
+
+/// Konto Table przypisane do lokalu (`restaurant_staff`).
+typedef DevAccount = ({String email, String role, DateTime? since});
+
+/// Zamówienie planu Pro (`private.pro_orders`).
+class DevProOrder {
+  const DevProOrder({
+    required this.id,
+    required this.status,
+    required this.createdAt,
+    this.handledAt,
+    this.handledBy,
+    this.company,
+    this.priceNetGrosze = 0,
+    this.note,
+  });
+
+  final String id;
+  final SiteRequestStatus status;
+  final DateTime createdAt;
+  final DateTime? handledAt;
+  final String? handledBy;
+  final String? company;
+  final int priceNetGrosze;
+  final String? note;
+
+  factory DevProOrder.fromJson(Map<String, dynamic> j) => DevProOrder(
+    id: '${j['id']}',
+    status: SiteRequestStatus.from(j['status'] as String?),
+    createdAt: _date(j['created_at']) ?? DateTime.now(),
+    handledAt: _date(j['handled_at']),
+    handledBy: _str(j['handled_by']),
+    company: _str(j['company']),
+    priceNetGrosze: _int(j['price_net_grosze']),
+    note: _str(j['note']),
+  );
+}
+
+/// Cały lokal dla zespołu (`dev_restaurant`).
+class DevRestaurantDetails {
+  const DevRestaurantDetails({
+    required this.restaurant,
+    this.description,
+    this.lat,
+    this.lng,
+    this.deliveryEnabled = false,
+    this.pickupEnabled = false,
+    this.removedExtensions = const [],
+    this.owner = const {},
+    this.accounts = const [],
+    this.staff = 0,
+    this.menuItems = 0,
+    this.orders30d = 0,
+    this.reservations30d = 0,
+    this.lastOrderAt,
+    this.verifiedBy,
+    this.verifiedAt,
+    this.verificationNote,
+    this.proOrders = const [],
+  });
+
+  final DevRestaurant restaurant;
+  final String? description;
+  final double? lat;
+  final double? lng;
+  final bool deliveryEnabled;
+  final bool pickupEnabled;
+  final List<String> removedExtensions;
+
+  /// Dane właściciela (`restaurant_owner_details`): name, phone, email, company, nip, company_address.
+  final Map<String, String> owner;
+  final List<DevAccount> accounts;
+  final int staff;
+  final int menuItems;
+  final int orders30d;
+  final int reservations30d;
+  final DateTime? lastOrderAt;
+  final String? verifiedBy;
+  final DateTime? verifiedAt;
+  final String? verificationNote;
+  final List<DevProOrder> proOrders;
+
+  factory DevRestaurantDetails.fromJson(Map<String, dynamic> j) {
+    final counts = (j['counts'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final ver = (j['verification_info'] as Map?)?.cast<String, dynamic>();
+    return DevRestaurantDetails(
+      restaurant: DevRestaurant.fromJson(j),
+      description: _str(j['description']),
+      lat: (j['lat'] as num?)?.toDouble(),
+      lng: (j['lng'] as num?)?.toDouble(),
+      deliveryEnabled: j['delivery_enabled'] == true,
+      pickupEnabled: j['pickup_enabled'] == true,
+      removedExtensions: [for (final e in j['removed_extensions'] as List? ?? const []) '$e'],
+      owner: {
+        for (final e in ((j['owner'] as Map?) ?? const {}).entries)
+          '${e.key}': ?_str(e.value),
+      },
+      accounts: [
+        for (final a in j['accounts'] as List? ?? const [])
+          (
+            email: '${(a as Map)['email'] ?? ''}',
+            role: '${a['role'] ?? ''}',
+            since: _date(a['since']),
+          ),
+      ],
+      staff: _int(counts['staff']),
+      menuItems: _int(counts['menu_items']),
+      orders30d: _int(counts['orders_30d']),
+      reservations30d: _int(counts['reservations_30d']),
+      lastOrderAt: _date(counts['last_order_at']),
+      verifiedBy: _str(ver?['by']),
+      verifiedAt: _date(ver?['at']),
+      verificationNote: _str(ver?['note']),
+      proOrders: [for (final o in j['pro_orders'] as List? ?? const []) DevProOrder.fromJson((o as Map).cast())],
+    );
+  }
+}
+
+/// Rodzaj zgłoszenia ze strony Table.
+enum SiteRequestKind {
+  restaurant('restaurant', 'Nowy lokal'),
+  pro('pro', 'Plan Pro');
+
+  const SiteRequestKind(this.key, this.label);
+
+  final String key;
+  final String label;
+
+  static SiteRequestKind from(String? key) => key == 'pro' ? pro : restaurant;
+}
+
+/// Stan zgłoszenia ze strony: lokal (do sprawdzenia, zweryfikowany, odrzucony) albo zamówienie Pro (czeka,
+/// włączone, odrzucone, wycofane przez właściciela).
+enum SiteRequestStatus {
+  pending('pending', 'Do sprawdzenia'),
+  verified('verified', 'Zweryfikowany'),
+  active('active', 'Pro włączony'),
+  rejected('rejected', 'Odrzucone'),
+  cancelled('cancelled', 'Wycofane');
+
+  const SiteRequestStatus(this.key, this.label);
+
+  final String key;
+  final String label;
+
+  bool get done => this != pending;
+
+  static SiteRequestStatus from(String? key) => values.firstWhere((s) => s.key == key, orElse: () => pending);
+}
+
+/// Zgłoszenie ze strony Table (`dev_site_requests`): lokal do weryfikacji albo zamówienie planu Pro.
+class SiteRequest {
+  const SiteRequest({
+    required this.id,
+    required this.kind,
+    required this.status,
+    required this.createdAt,
+    required this.restaurant,
+    this.handledAt,
+    this.handledBy,
+    this.note,
+    this.orderedBy,
+    this.invoiceCompany,
+    this.invoiceAddress,
+    this.invoiceNip,
+    this.invoiceEmail,
+    this.priceNetGrosze = 0,
+  });
+
+  /// Id lokalu (nowy lokal) albo zamówienia Pro.
+  final String id;
+  final SiteRequestKind kind;
+  final SiteRequestStatus status;
+  final DateTime createdAt;
+  final DevRestaurant restaurant;
+  final DateTime? handledAt;
+  final String? handledBy;
+  final String? note;
+  final String? orderedBy;
+  final String? invoiceCompany;
+  final String? invoiceAddress;
+  final String? invoiceNip;
+  final String? invoiceEmail;
+  final int priceNetGrosze;
+
+  /// Konto, które wysłało zgłoszenie: zamawiający Pro albo właściciel lokalu.
+  String? get sender => kind == SiteRequestKind.pro ? orderedBy ?? restaurant.ownerEmail : restaurant.ownerEmail;
+
+  factory SiteRequest.fromJson(Map<String, dynamic> j) => SiteRequest(
+    id: '${j['id']}',
+    kind: SiteRequestKind.from(j['kind'] as String?),
+    status: SiteRequestStatus.from(j['status'] as String?),
+    createdAt: _date(j['created_at']) ?? DateTime.now(),
+    restaurant: DevRestaurant.fromJson(((j['restaurant'] as Map?) ?? const {}).cast()),
+    handledAt: _date(j['handled_at']),
+    handledBy: _str(j['handled_by']),
+    note: _str(j['note']),
+    orderedBy: _str(j['ordered_by']),
+    invoiceCompany: _str(j['invoice_company']),
+    invoiceAddress: _str(j['invoice_address']),
+    invoiceNip: _str(j['invoice_nip']),
+    invoiceEmail: _str(j['invoice_email']),
+    priceNetGrosze: _int(j['price_net_grosze']),
+  );
+}
+
+/// Liczby do kropek w pasku: nowe zgłoszenia błędów, lokale do weryfikacji i zamówienia Pro do włączenia.
+typedef DevBadges = ({int reportsNew, int restaurantsPending, int proPending});
+
+/// Współrzędne wklejone z mapy: „53.1325, 23.1688” albo „53,1325 23,1688”. Null: nie da się odczytać.
+({double lat, double lng})? parseCoordinates(String raw) {
+  final numbers = RegExp(r'-?\d+(?:[.,]\d+)?').allMatches(raw).map((m) => double.tryParse(m[0]!.replaceAll(',', '.'))).toList();
+  if (numbers.length != 2 || numbers.contains(null)) return null;
+  return (lat: numbers[0]!, lng: numbers[1]!);
+}
+
 /// Filtry listy zgłoszeń. Null: wszystkie.
 typedef ReportFilter = ({ReportStatus? status, String? app, ReportKind? kind, String search});
 
-/// Dostęp do zgłoszeń przez funkcje `dev_*` (0111). Każda sprawdza w bazie, czy konto jest w `private.table_devs`.
+/// Dostęp przez funkcje `dev_*` (zgłoszenia błędów i boty 0111, lokale i zgłoszenia ze strony 0112). Każda sprawdza
+/// w bazie, czy konto jest w `private.table_devs`.
 class DevRepository {
   DevRepository(SupabaseClient db) : _client = db;
 
@@ -356,6 +703,53 @@ class DevRepository {
   Future<String> createApiToken(String name) async => '${await _db.rpc<dynamic>('dev_create_api_token', params: {'p_name': name})}';
 
   Future<void> revokeApiToken(String id) => _db.rpc<void>('dev_revoke_api_token', params: {'p_id': id});
+
+  // Lokale i zgłoszenia ze strony (0112)
+
+  Future<List<DevRestaurant>> searchRestaurants(String query) async {
+    final rows = await _db.rpc<dynamic>('dev_search_restaurants', params: {'p_query': query.trim()});
+    return [for (final r in rows as List? ?? const []) DevRestaurant.fromJson((r as Map).cast())];
+  }
+
+  Future<RestaurantsHome> restaurantsHome() async =>
+      RestaurantsHome.fromJson(((await _db.rpc<dynamic>('dev_restaurants_home')) as Map).cast());
+
+  /// Lokal otwarty z wyszukiwarki: na początek „Ostatnio wyszukiwane”.
+  Future<void> rememberRestaurant(String id) => _db.rpc<void>('dev_remember_restaurant', params: {'p_restaurant_id': id});
+
+  Future<DevRestaurantDetails> restaurant(String id) async => DevRestaurantDetails.fromJson(
+    ((await _db.rpc<dynamic>('dev_restaurant', params: {'p_restaurant_id': id})) as Map).cast(),
+  );
+
+  Future<List<SiteRequest>> siteRequests() async {
+    final rows = await _db.rpc<dynamic>('dev_site_requests');
+    return [for (final r in rows as List? ?? const []) SiteRequest.fromJson((r as Map).cast())];
+  }
+
+  Future<DevBadges> badges() async {
+    final j = ((await _db.rpc<dynamic>('dev_badges')) as Map).cast<String, dynamic>();
+    return (
+      reportsNew: _int(j['reports_new']),
+      restaurantsPending: _int(j['restaurants_pending']),
+      proPending: _int(j['pro_pending']),
+    );
+  }
+
+  /// Weryfikacja lokalu ze strony. Bez współrzędnych zostaje położenie przybliżone z rejestracji.
+  Future<void> verifyRestaurant(String id, {double? lat, double? lng, String? note}) => _db.rpc<void>(
+    'dev_verify_restaurant',
+    params: {'p_restaurant_id': id, 'p_lat': lat, 'p_lng': lng, 'p_note': note},
+  );
+
+  Future<void> rejectRestaurant(String id, {String? note}) =>
+      _db.rpc<void>('dev_reject_restaurant', params: {'p_restaurant_id': id, 'p_note': note});
+
+  /// Zamówienie Pro po wpłacie: lokal dostaje plan Pro.
+  Future<void> activatePro(String orderId, {String? note}) =>
+      _db.rpc<void>('dev_activate_pro', params: {'p_order_id': orderId, 'p_note': note});
+
+  Future<void> rejectPro(String orderId, {String? note}) =>
+      _db.rpc<void>('dev_reject_pro', params: {'p_order_id': orderId, 'p_note': note});
 
   /// Adres API dla botów (funkcja Edge `tabledev-api`).
   static String apiUrl(String supabaseUrl) => '${supabaseUrl.replaceAll(RegExp(r'/+$'), '')}/functions/v1/tabledev-api';

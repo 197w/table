@@ -7,14 +7,14 @@ import 'package:table_core/table_core.dart';
 
 import 'app.dart';
 
-/// TableDev: narzędzie zespołu Table (Windows i macOS). Zgłoszenia błędów i problemów ze wszystkich aplikacji
+/// TableDev: narzędzie zespołu Table (Windows i macOS), w wyglądzie panelu restauracji. Lokale (wyszukiwarka,
+/// weryfikacja lokali i zamówienia Pro ze strony Table, 0112), zgłoszenia błędów i problemów ze wszystkich aplikacji
 /// (panel, Table for employees, Table), ich stan i notatki, webhooki i tokeny API dla botów (np. OpenBot).
 /// Otwiera je tylko konto dopisane do `private.table_devs` (0111).
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pl_PL');
   Intl.defaultLocale = 'pl_PL';
-  AppColors.use(AppPalette.dark);
 
   if (!Env.isConfigured) {
     runApp(const _MissingConfigApp());
@@ -51,7 +51,7 @@ class _MissingConfigApp extends StatelessWidget {
                 const SizedBox(height: 12),
                 SelectableText(
                   'flutter run -d windows --dart-define-from-file=../../env.json',
-                  style: TextStyle(color: AppPalette.dark.accent),
+                  style: TextStyle(color: AppColors.accent),
                 ),
               ],
             ),
