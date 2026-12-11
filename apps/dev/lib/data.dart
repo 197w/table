@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:table_core/table_core.dart' show AppFailure;
 
 /// Aplikacje Table, z których przychodzą zgłoszenia (`bug_reports.app`).
 enum ReportApp {
@@ -750,6 +751,39 @@ class DevRepository {
 
   Future<void> rejectPro(String orderId, {String? note}) =>
       _db.rpc<void>('dev_reject_pro', params: {'p_order_id': orderId, 'p_note': note});
+
+  /// Dane właściciela lokalu (0115, `dev_set_owner_details`). Puste pole czyści wartość. Baza sprawdza NIP (10 cyfr),
+  /// e-mail i telefon (co najmniej 9 cyfr) i odpowiada po polsku.
+  Future<void> setOwnerDetails(String restaurantId, Map<String, String> owner) => _guard(
+    () => _db.rpc<void>(
+      'dev_set_owner_details',
+      params: {
+        'p_restaurant_id': restaurantId,
+        'p_owner_name': owner['name'],
+        'p_owner_phone': owner['phone'],
+        'p_owner_email': owner['email'],
+        'p_company_name': owner['company'],
+        'p_nip': owner['nip'],
+        'p_company_address': owner['company_address'],
+      },
+    ),
+  );
+
+  /// Statystyki lokalu jak w panelu (0115): `dev_stats`, `dev_occasion_stats`, `dev_sales_stats`,
+  /// `dev_inventory_usage`, `dev_team_stats`, `dev_team_summary` i `dev_business_day` przyjmują te same parametry co
+  /// funkcje `panel_*` i zwracają ich wynik (listy jako tablice JSON).
+  Future<dynamic> statsRpc(String function, Map<String, dynamic> params) =>
+      _guard(() => _db.rpc<dynamic>(function, params: params));
+
+  /// Komunikaty z funkcji w bazie są po polsku: pokazujemy je zamiast ogólnego błędu.
+  static Future<T> _guard<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on PostgrestException catch (e) {
+      if (e.code == 'P0001' && e.message.isNotEmpty) throw AppFailure(e.message);
+      rethrow;
+    }
+  }
 
   /// Adres API dla botów (funkcja Edge `tabledev-api`).
   static String apiUrl(String supabaseUrl) => '${supabaseUrl.replaceAll(RegExp(r'/+$'), '')}/functions/v1/tabledev-api';

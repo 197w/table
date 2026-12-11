@@ -6,6 +6,7 @@ import 'package:table_core/table_core.dart';
 import 'package:table_dev/app.dart';
 import 'package:table_dev/integrations_screen.dart';
 import 'package:table_dev/reports_screen.dart';
+import 'package:table_panel/shared/side_panel.dart' show SheetField;
 
 Map<String, dynamic> _card(String id, String name, {bool verified = false, String? verification, bool pro = false}) => {
   'id': id,
@@ -156,7 +157,7 @@ class _FakeRepo extends DevRepository {
     ..._card(id, id == 'r3' ? 'Bistro Nowe' : 'Pierogarnia Na Mostku', verified: verified || id != 'r3'),
     'lat': 53.13,
     'lng': 23.16,
-    'owner': {'name': 'Jan Kowalski', 'email': 'wlasciciel@lokal.test', 'updated_at': '2026-12-09T10:00:00Z'},
+    'owner': {...owner, 'updated_at': '2026-12-09T10:00:00Z'},
     'accounts': [
       {'email': 'wlasciciel@lokal.test', 'role': 'owner', 'since': '2026-12-09T10:00:00Z'},
     ],
@@ -195,6 +196,47 @@ class _FakeRepo extends DevRepository {
 
   @override
   Future<void> activatePro(String orderId, {String? note}) async => calls.add('pro:$orderId:$note');
+
+  Map<String, String> owner = {'name': 'Jan Kowalski', 'email': 'wlasciciel@lokal.test'};
+
+  @override
+  Future<void> setOwnerDetails(String restaurantId, Map<String, String> owner) async {
+    calls.add('owner:$restaurantId:${owner['name']}:${owner['phone']}:${owner['nip']}:${owner['company']}');
+    this.owner = {for (final e in owner.entries) if (e.value.isNotEmpty) e.key: e.value};
+  }
+
+  /// Statystyki lokalu jak z funkcji `dev_*` (0115).
+  @override
+  Future<dynamic> statsRpc(String function, Map<String, dynamic> params) async {
+    calls.add('$function:${params['p_restaurant_id']}');
+    return switch (function) {
+      'dev_sales_stats' => {
+        'revenue': 154000,
+        'orders': 12,
+        'items': 30,
+        'prev_revenue': 120000,
+        'prev_orders': 10,
+        'daily': [
+          {'day': '2026-12-10', 'revenue': 154000, 'orders': 12},
+        ],
+        'top_items': [
+          {'name': 'Pierogi ruskie', 'quantity': 9, 'revenue': 31500},
+        ],
+      },
+      'dev_stats' => [
+        {'day': '2026-12-10', 'views': 37, 'call_clicks': 2, 'reservations': 4, 'covers': 11, 'likes': 1, 'likes_total': 8},
+      ],
+      'dev_occasion_stats' => [],
+      'dev_inventory_usage' => {'items': []},
+      'dev_team_stats' => [
+        {'member_id': 'm1', 'name': 'Kasia Nowak', 'position_name': 'Kelner', 'active': true, 'seconds': 27000, 'shifts': 3,
+          'rate': 3000, 'earnings': 22500},
+      ],
+      'dev_team_summary' => {'revenue': 154000, 'tables': 12, 'guests': 30},
+      'dev_business_day' => {'day': '2026-12-11', 'open_day': '2026-12-11', 'starts': '2026-12-11T05:00:00Z'},
+      _ => throw StateError(function),
+    };
+  }
 }
 
 Future<void> _boot(WidgetTester tester, Widget child, {Size size = const Size(1400, 1000)}) async {
@@ -229,7 +271,7 @@ void main() {
     expect(whenText(DateTime(2025, 12, 3, 18, 42), now: now), '3 gru 2025, 18:42');
   });
 
-  testWidgets('start na wyszukiwarce: widżety, wyszukanie i lokal w oknie z prawej', (tester) async {
+  testWidgets('start na wyszukiwarce: widżety, wyszukanie i lokal na całym ekranie', (tester) async {
     final repo = _FakeRepo();
     await _boot(tester, DevShell(repository: repo));
     // Widżety pod wyszukiwarką i liczby lokali.
@@ -249,13 +291,70 @@ void main() {
     await tester.tap(find.text('Bistro Nowe'));
     await tester.pumpAndSettle();
     expect(repo.calls, contains('remember:r3'));
-    // Okno lokalu: nazwa, właściciel z konta (bez pól technicznych), decyzje na dole.
-    expect(find.text('Bistro Nowe'), findsNWidgets(2));
+    // Lokal na całym ekranie zamiast listy: nazwa, właściciel (bez pól technicznych), decyzje u góry.
+    expect(find.text('Bistro Nowe'), findsOneWidget);
+    expect(find.text('Wyszukiwarka'), findsOneWidget);
     expect(find.text('Jan Kowalski'), findsOneWidget);
     expect(find.text('24'), findsOneWidget);
     expect(find.text('updated_at'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Zweryfikuj'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Odrzuć'), findsOneWidget);
+
+    // „‹ Wyszukiwarka” wraca do wyników z wpisanym tekstem.
+    await tester.tap(find.text('Wyszukiwarka'));
+    await tester.pumpAndSettle();
+    expect(find.text('Jan Kowalski'), findsNothing);
+    expect(find.text('Bistro Nowe'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'bistro'), findsOneWidget);
+  });
+
+  testWidgets('lokal: dane właściciela do zmiany i statystyki jak w panelu', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo));
+    await tester.tap(find.text('Pierogarnia Na Mostku'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dane właściciela'), findsOneWidget);
+
+    // Formularz: zły NIP zatrzymuje zapis przy polu, dobry idzie do bazy.
+    await tester.tap(find.widgetWithText(TextButton, 'Edytuj'));
+    await tester.pumpAndSettle();
+    Finder field(String label) =>
+        find.descendant(of: find.widgetWithText(SheetField, label), matching: find.byType(TextField));
+    expect(tester.widget<TextField>(field('Imię i nazwisko')).controller!.text, 'Jan Kowalski');
+    await tester.enterText(field('NIP'), '123');
+    await tester.enterText(field('Telefon'), '+48 600 100 200');
+    await tester.enterText(field('Firma'), 'Pierogi sp. z o.o.');
+    await tester.tap(find.widgetWithText(FilledButton, 'Zapisz'));
+    await tester.pumpAndSettle();
+    expect(find.text('NIP ma 10 cyfr.'), findsOneWidget);
+    expect(repo.calls.where((c) => c.startsWith('owner:')), isEmpty);
+    await tester.enterText(field('NIP'), '542-000-00-00');
+    await tester.tap(find.widgetWithText(FilledButton, 'Zapisz'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('owner:r1:Jan Kowalski:+48 600 100 200:542-000-00-00:Pierogi sp. z o.o.'));
+    expect(find.text('Pierogi sp. z o.o.'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Zapisz'), findsNothing);
+
+    // Statystyki: Sprzedaż i Goście z ekranu Statystyk panelu, dane z `dev_*`.
+    await tester.tap(find.text('Statystyki'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('dev_sales_stats:r1'));
+    expect(find.text('Obrót'), findsOneWidget);
+    expect(find.text('Rachunki'), findsOneWidget);
+    await tester.tap(find.byTooltip('Goście'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('dev_stats:r1'));
+    // Kafel i przełącznik wykresu.
+    expect(find.text('Wyświetlenia profilu'), findsNWidgets(2));
+    expect(find.text('37'), findsOneWidget);
+
+    // Statystyki zespołu z wynagrodzeniami.
+    await tester.tap(find.text('Statystyki zespołu'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, containsAll(['dev_team_stats:r1', 'dev_team_summary:r1']));
+    expect(find.text('Kasia Nowak'), findsOneWidget);
+    expect(find.text('Wynagrodzenia brutto'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('zgłoszenia ze strony: weryfikacja lokalu z położeniem i włączenie Pro', (tester) async {
@@ -279,7 +378,7 @@ void main() {
     expect(repo.calls, contains('verify:r3:53.1325:23.1688:NIP sprawdzony'));
     // Zweryfikowany znika z „Do sprawdzenia”, a liczba w pasku spada.
     expect(find.byTooltip('Zgłoszenia · czeka: 1'), findsOneWidget);
-    await tester.tap(find.byTooltip('Zamknij'));
+    await tester.tap(find.text('Zgłoszenia').last);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Pierogarnia Na Mostku'));

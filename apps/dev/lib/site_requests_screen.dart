@@ -7,14 +7,14 @@ import 'package:table_panel/shared/side_panel.dart';
 
 import 'data.dart';
 import 'reports_screen.dart' show whenText;
-import 'restaurants_screen.dart';
+import 'restaurant_page.dart';
 import 'ui.dart';
 
 /// Lokale → Zgłoszenia (11.12.2026, prośba użytkownika: „pod zakładką będą »Zgłoszenia«, które są wysyłane ze strony
 /// internetowej”): lokale zgłoszone do weryfikacji na stronie Table (`panel_create_restaurant`) i zamówienia planu Pro
 /// (`site_order_pro`), z `dev_site_requests`. Układ jak listy panelu: po lewej panel z wyszukiwaniem i filtrami Rodzaj
-/// i Stan (na start „Do sprawdzenia”), po prawej kafle i tabela, kliknięte zgłoszenie otwiera lokal przy prawej
-/// krawędzi z decyzjami ([RestaurantSheet]).
+/// i Stan (na start „Do sprawdzenia”), po prawej kafle i tabela, kliknięte zgłoszenie otwiera lokal na całym ekranie
+/// z decyzjami ([RestaurantPage], „‹ Zgłoszenia” wraca z tymi samymi filtrami).
 class SiteRequestsScreen extends StatefulWidget {
   const SiteRequestsScreen({super.key, required this.repository, this.onChanged});
 
@@ -204,8 +204,7 @@ class _SiteRequestsScreenState extends State<SiteRequestsScreen> {
             rows: [
               for (final r in shown)
                 DevRow(
-                  selected: _open?.id == r.id && _open?.kind == r.kind,
-                  onTap: () => setState(() => _open = _open?.id == r.id && _open?.kind == r.kind ? null : r),
+                  onTap: () => setState(() => _open = r),
                   children: [
                     devCell(context, r.restaurant.name, sub: r.restaurant.place, flex: 4, style: text.titleSmall),
                     Expanded(
@@ -262,23 +261,29 @@ class _SiteRequestsScreenState extends State<SiteRequestsScreen> {
     }
 
     final open = _open;
-    return SidePanelLayout(
-      open: _panelOpen,
-      onToggle: () => setState(() => _panelOpen = !_panelOpen),
-      panel: panel,
-      content: content,
-      endSheet: open == null
-          ? null
-          : RestaurantSheet(
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : PanelMotion.tab,
+      transitionBuilder: PanelMotion.tabTransition,
+      child: open != null
+          ? RestaurantPage(
               key: ValueKey('${open.kind.key}-${open.id}'),
               repository: widget.repository,
               id: open.restaurant.id,
               request: open,
+              initial: open.restaurant,
+              backLabel: 'Zgłoszenia',
               onClose: () => setState(() => _open = null),
               onChanged: () {
                 _load(quiet: true);
                 widget.onChanged?.call();
               },
+            )
+          : SidePanelLayout(
+              key: const ValueKey('list'),
+              open: _panelOpen,
+              onToggle: () => setState(() => _panelOpen = !_panelOpen),
+              panel: panel,
+              content: content,
             ),
     );
   }

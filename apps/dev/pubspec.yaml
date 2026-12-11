@@ -18,6 +18,8 @@ dependencies:
     path: ../panel
   material_ui: ^1.2.0
   supabase_flutter: ^2.17.2
+  # Statystyki lokalu na ekranach panelu (Statystyki, Statystyki zespołu) z danymi z funkcji `dev_*`.
+  flutter_riverpod: ^3.4.3
   intl: any
   package_info_plus: ^10.2.1
 

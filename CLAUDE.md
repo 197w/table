@@ -84,9 +84,10 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter 
   północ: koniec wcześniej niż początek to następny dzień („02:00+1”, „Do 02:00 następnego dnia”), odrzucane są tylko
   równe godziny.
 - `apps/dev`: TableDev, narzędzie zespołu Table na komputery (Windows i macOS, identyfikator macOS `pl.table.dev`,
-  od 10.12.2026), w wyglądzie panelu (zależność `table_panel`): lokale (wyszukiwarka, weryfikacja lokali i zamówienia
-  Pro ze strony Table), zgłoszenia błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API dla botów. Opis
-  niżej w „TableDev i zgłoszenia błędów”.
+  od 10.12.2026), w wyglądzie panelu (zależność `table_panel`): lokale (wyszukiwarka, strona lokalu z danymi
+  właściciela do zmiany i statystykami jak w panelu, weryfikacja lokali i zamówienia Pro ze strony Table), zgłoszenia
+  błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API dla botów. Opis niżej w „TableDev i zgłoszenia
+  błędów”.
 - `packages/table_core`: wspólny motyw, czcionka Geist, ikony Phosphor, formatery, widżety i konfiguracja.
 - `packages/table_glass`: wtyczka Flutter tylko na iOS (Swift, `TableGlassPlugin`, CocoaPods i Swift Package jak
   `table_car`): natywne przyciski Liquid Glass (`UIButton.Configuration.glass()`, iOS 26) w UIWindow nad widokiem
@@ -163,7 +164,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0114, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0115, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1011,8 +1012,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Rezerwacje i plan sali tylko w planie Pro. Plan Free widzi opinie, menu, lokal i statystyki wyświetleń.
 - Dane właściciela („Ustawienia lokalu” → „Lokal” → „Dane właściciela”, 0043): tabela `restaurant_owner_details` (imię i nazwisko,
   telefon, e-mail, nazwa firmy, NIP, adres firmy), RLS: czyta tylko kierownik i właściciel (`has_staff_role manager`).
-  W panelu tylko do odczytu; zmiana tylko w TableDev (`apps/dev`, od 10.12.2026; edycji danych właściciela jeszcze
-  w nim nie ma):
+  W panelu tylko do odczytu; zmienia je zespół Table w TableDev (strona lokalu → „Dane właściciela” → „Edytuj”,
+  `dev_set_owner_details`, 0115, od 11.12.2026; te same sprawdzenia NIP, e-maila i telefonu).
   `panel_set_owner_details` ma tylko rola serwisowa (0044). Nie ma ich w aplikacji Table ani w Table for employees. NIP z rejestracji lokalu
   trafia tutaj (`restaurants.nip` jest puste, bo kolumny `restaurants` są publiczne dla gości).
 - Limit osób w jednej rezerwacji z aplikacji ustawia lokal (`restaurants.max_party_size`, 1–30, domyślnie 12).
@@ -1555,19 +1556,39 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   adres, firma, e-mail właściciela, NIP, telefon, bez polskich znaków) i pokazuje tabelę wyników; bez tekstu kafle
   (lokale, widoczne w aplikacji, Pro) i dwa widżety z `dev_restaurants_home`: „Ostatnio wyszukiwane” (lokale
   otwarte z wyszukiwarki przez zalogowaną osobę, `dev_remember_restaurant`, `private.table_dev_recent`) i „Dodane
-  przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`). Kliknięty lokal otwiera okno
-  przy prawej krawędzi (`RestaurantSheet`, `dev_restaurant`): stan i plan, dane lokalu z położeniem i bannerem,
-  właściciel i konta, aktywność z 30 dni, zamówienia Pro; na dole „Zweryfikuj” (z położeniem wklejonym z mapy,
+  przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`). Kliknięty lokal otwiera stronę
+  lokalu (`dev_restaurant`; od 11.12.2026 na całym ekranie, niżej, wcześniej okno przy prawej krawędzi): stan i plan,
+  dane lokalu z położeniem i bannerem, właściciel i konta, aktywność z 30 dni, zamówienia Pro; „Zweryfikuj” (z położeniem wklejonym z mapy,
   `parseCoordinates`, i notatką; `dev_verify_restaurant` ustawia weryfikację, widoczność włącza potem sam lokal
   z bannerem) i „Odrzuć” (`dev_reject_restaurant`), przy czekającym zamówieniu „Włącz Pro” (`dev_activate_pro`,
   po wpłacie za fakturę) i „Odrzuć zamówienie” (`dev_reject_pro`); każda decyzja przez okno `DecisionDialog`.
   Zgłoszenia ze strony (`site_requests_screen.dart`, `dev_site_requests`): nowe lokale z `panel_create_restaurant`
   i zamówienia Pro z `site_order_pro`, w układzie list panelu (`SidePanelLayout`: wyszukiwanie, filtry Rodzaj i Stan
-  z liczbami, na start „Do sprawdzenia”; kafle i tabela; zgłoszenie otwiera to samo okno lokalu z danymi do
-  faktury). Błędy i problemy też w tym układzie (filtry Stan, Aplikacja, Rodzaj z liczbami liczy TableDev
+  z liczbami, na start „Do sprawdzenia”; kafle i tabela; zgłoszenie otwiera tę samą stronę lokalu z danymi
+  do faktury). Błędy i problemy też w tym układzie (filtry Stan, Aplikacja, Rodzaj z liczbami liczy TableDev
   z ostatnich 300 zgłoszeń, baza dostaje tylko wyszukiwanie; na start Nowe i W toku; szczegóły w oknie z prawej).
   Wspólne elementy: `apps/dev/lib/ui.dart` (`DevTable`, `DevRow`, `devCell`, `StateBadge`, `FactGroup`,
-  `EndSheetStack`, `foldText`). Baza: migracja 0112.
+  `foldText`). Baza: migracja 0112.
+- Lokal na całym ekranie, dane właściciela i statystyki (11.12.2026, prośby użytkownika: „informacje o
+  restauracjach niech pojawiają się na całym ekranie, a nie po prawej stronie”, „w TableDev daj możliwość
+  wpisywania »Dane właściciela«”, „dodaj możliwość podpatrzenia wszystkich statystyk restauracji w danej
+  restauracji”; migracja 0115). Lokal z Wyszukiwarki i ze Zgłoszeń otwiera się zamiast listy
+  (`restaurant_page.dart`, `RestaurantPage`): „‹ Wyszukiwarka” albo „‹ Zgłoszenia” wraca do listy z wpisanym
+  tekstem i filtrami; u góry nazwa, stan, decyzje, „Kopiuj id lokalu” i „Odśwież”, pod nimi zakładki Informacje,
+  Statystyki i Statystyki zespołu. Informacje: po lewej lokal i aktywność, po prawej „Dane właściciela”
+  (`OwnerDetailsGroup`: „Edytuj” albo „Uzupełnij”, sześć pól, te same sprawdzenia przy polu co w bazie, puste pole
+  czyści wartość; zapis `dev_set_owner_details`, polski komunikat z bazy przez `AppFailure`), konta i zamówienia
+  Pro. Statystyki to ekrany panelu (`StatsScreen`: Sprzedaż, Goście, Inwentaryzacja; `TeamStatsScreen`)
+  w `ProviderScope` z nadpisaniami (`restaurant_stats.dart`, `devStatsOverrides`, `panelRestaurantOf`: lokal jak
+  w planie Pro i z wynagrodzeniami): `DevStatsRepository` implementuje z `PanelRepository` tylko statystyki
+  i woła `dev_stats`, `dev_occasion_stats`, `dev_sales_stats`, `dev_inventory_usage`, `dev_team_stats`,
+  `dev_team_summary` i `dev_business_day` (`DevRepository.statsRpc`). W bazie każda z nich sprawdza zespół
+  i lokal (`private.dev_view_start`), ustawia na czas transakcji znacznik `tabledev.view_restaurant`, woła funkcję
+  `panel_*` i zdejmuje znacznik; `private.has_permission` i `private.require_staff` na poziomie obsługi
+  przepuszczają wtedy osobę z `private.table_devs` (`private.dev_viewing`), tylko dla tego lokalu i nigdy na
+  poziomie kierownika. Sprawdzone testem z wycofaniem: bez znacznika i dla innego lokalu odmowa, konto spoza
+  zespołu odmowa także ze znacznikiem. Test: `apps/dev/test/table_dev_test.dart` („lokal: dane właściciela do
+  zmiany i statystyki jak w panelu”).
 
 ## Zasady projektu
 

@@ -5,10 +5,7 @@ import 'package:table_panel/shared/side_panel.dart';
 import 'data.dart';
 
 // Wspólne elementy TableDev w wyglądzie panelu restauracji (11.12.2026, prośba użytkownika: „zmień UI na to, co jest
-// w Table”): tabele w kartach, odznaki stanu, okno przy prawej krawędzi.
-
-/// Szerokość okna lokalu i zgłoszenia przy prawej krawędzi.
-const devSheetWidth = 560.0;
+// w Table”): tabele w kartach, odznaki stanu, okno zgłoszenia przy prawej krawędzi, fakty o lokalu.
 
 /// Tekst do wyszukiwania bez wielkości liter i polskich znaków („Łódź” → „lodz”).
 String foldText(String s) {
@@ -178,39 +175,6 @@ class DevEndSheet extends StatelessWidget {
   }
 }
 
-/// Treść z oknem przy prawej krawędzi, które wysuwa się nad nią (jak `SidePanelLayout.endSheet`, bez panelu
-/// po lewej).
-class EndSheetStack extends StatelessWidget {
-  const EndSheetStack({super.key, required this.content, this.sheet});
-
-  final Widget content;
-  final Widget? sheet;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Positioned.fill(child: content),
-        Positioned(
-          top: 0,
-          bottom: 0,
-          right: 0,
-          child: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
-            transitionBuilder: (child, animation) => SlideTransition(
-              position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(
-                CurvedAnimation(parent: animation, curve: AppMotion.easeOut),
-              ),
-              child: child,
-            ),
-            child: sheet ?? const SizedBox.shrink(key: ValueKey('bez okna')),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// Wiersz faktu w oknie: napis po lewej, wartość do zaznaczenia po prawej.
 class FactRow extends StatelessWidget {
   const FactRow(this.label, this.value, {super.key});
@@ -250,11 +214,15 @@ class FactGroup extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(title, style: text.titleSmall)),
-              ?trailing,
-            ],
+          // Stała wysokość: tytuły obok siebie stoją równo, także z przyciskiem po prawej.
+          SizedBox(
+            height: 32,
+            child: Row(
+              children: [
+                Expanded(child: Text(title, style: text.titleSmall)),
+                ?trailing,
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           Container(
