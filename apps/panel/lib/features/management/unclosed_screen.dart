@@ -174,7 +174,7 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
                       Expanded(
                         child: StatTile(
                           label: 'Do rozliczenia',
-                          value: Fmt.price(orders.fold(0, (s, o) => s + o.order.billGrosze)),
+                          value: Fmt.price(orders.fold(0, (s, o) => s + o.order.netBillGrosze)),
                           hint: 'suma pozycji z dostawą',
                           icon: AppIcons.receipt,
                           color: TileColors.amber,
@@ -425,7 +425,7 @@ class _OrderTile extends ConsumerWidget {
           SizedBox(
             width: _amountWidth,
             child: Text(
-              Fmt.price(o.billGrosze),
+              Fmt.price(o.netBillGrosze),
               textAlign: TextAlign.right,
               style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600, fontFeatures: _tabular),
             ),
@@ -591,7 +591,7 @@ class _FinishDialogState extends State<_FinishDialog> {
             ),
             const SizedBox(height: 14),
             if (e.payOnDelivery) ...[
-              Text('Do zapłaty ${Fmt.price(e.order.billGrosze)}. Jak gość zapłacił?', style: text.titleSmall),
+              Text('Do zapłaty ${Fmt.price(e.order.netBillGrosze)}. Jak gość zapłacił?', style: text.titleSmall),
               const SizedBox(height: 10),
               SegmentedTabs<PaymentMethod>(
                 options: const [

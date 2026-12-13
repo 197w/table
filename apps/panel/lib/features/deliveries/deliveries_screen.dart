@@ -599,6 +599,12 @@ class _OrderCardState extends State<_OrderCard> {
                   style: text.bodyMedium,
                 ),
               ),
+            // Kwota na dole karty jest już po rabacie z kodu gościa (0116).
+            if (o.discountGrosze > 0)
+              Text(
+                'Rabat ${[?o.discountLabel, Fmt.price(-o.discountGrosze)].join(' · ')}',
+                style: muted?.copyWith(fontFeatures: _tabular),
+              ),
             const SizedBox(height: 8),
             Row(
               children: [

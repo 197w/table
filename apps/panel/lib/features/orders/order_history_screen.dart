@@ -319,7 +319,7 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paid = orders.where((o) => o.isPaid).toList();
-    final revenue = paid.fold<int>(0, (s, o) => s + o.billGrosze - o.discountGrosze);
+    final revenue = paid.fold<int>(0, (s, o) => s + o.netBillGrosze);
     final gift = paid.fold<int>(0, (s, o) => s + (o.giftCardGrosze ?? 0));
     final tips = paid.fold<int>(0, (s, o) => s + o.tipGrosze);
     final cancelled = orders.where((o) => o.isCancelled).length;
@@ -400,7 +400,11 @@ class _OrderRow extends StatelessWidget {
     // Anulowany rachunek pokazuje, co na nim było, przekreślone.
     final items = muted ? order.items : order.active;
     final count = items.fold<int>(0, (s, i) => s + i.quantity);
-    final value = items.fold<int>(0, (s, i) => s + i.totalGrosze) + order.deliveryFeeGrosze;
+    // Zapłacony po rabacie, tak jak „Obrót” nad listą.
+    final value =
+        items.fold<int>(0, (s, i) => s + i.totalGrosze) +
+        order.deliveryFeeGrosze -
+        (muted ? 0 : order.discountGrosze);
     final customer = order.customerCompany ?? order.customerName;
 
     return Material(
@@ -633,7 +637,7 @@ class _OrderDetail extends StatelessWidget {
                     if (order.paymentMethod != null && order.paymentMethod != PaymentMethod.giftCard)
                       _PayRow(
                         label: order.paymentMethod!.label,
-                        amount: order.billGrosze - order.discountGrosze - (gift ?? 0),
+                        amount: order.netBillGrosze - (gift ?? 0),
                       ),
                   ],
                 ],

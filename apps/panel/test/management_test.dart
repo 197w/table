@@ -73,11 +73,10 @@ void main() {
         'updated_by_name': 'Wiktor Godlewski',
       },
     });
-    expect(s.expectedCashGrosze, 63750);
     expect(s.petty.first.out, isTrue);
     expect(s.petty.last.out, isFalse);
     expect(s.report!.terminalsGrosze, 80000);
-    expect(s.report!.cashCountedGrosze, s.expectedCashGrosze);
+    expect(s.report!.cashCountedGrosze, 63750);
     expect(DaySummary.fromJson({'petty': []}).report, isNull);
   });
 

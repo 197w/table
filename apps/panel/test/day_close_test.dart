@@ -46,27 +46,37 @@ void main() {
     expect(order.fromEarlierDay(DateTime(2026, 11, 8, 1, 30)), isTrue);
   });
 
-  test('gotówka do koperty: raport minus online, terminale bez napiwków, inne i kaucja', () {
+  test('gotówka do koperty: wzory z arkusza użytkownika', () {
     final s = _summary(other: 3000);
     expect(envelopeCash(s, fiscalGrosze: null), isNull);
-    // Bez wpisanych terminali: karty z panelu (50 000 + napiwki 2000) minus napiwki = 50 000.
+    // Bez wpisanych kwot: karty (50 000 + napiwki 2000) i płatności online z panelu.
     final fromPanel = envelopeCash(s, fiscalGrosze: 100000)!;
-    expect(fromPanel.terminals, 50000);
-    expect(fromPanel.total, 100000 - 10000 - 50000 - 3000 - 1500);
-    // Wpisane terminale (z napiwkami kartą): odejmujemy je bez napiwków.
-    final fromTerminals = envelopeCash(s, fiscalGrosze: 100000, terminalsGrosze: 53000)!;
-    expect(fromTerminals.terminals, 51000);
-    expect(fromTerminals.total, 100000 - 10000 - 51000 - 3000 - 1500);
+    expect(fromPanel.terminals, 52000);
+    expect(fromPanel.cash, 100000 - 52000 - 10000 - 3000);
+    expect(fromPanel.total, fromPanel.cash - 1500);
+    // Wpisane: płatności gotówką = brutto − terminale − online − przelewy.
+    final entered = envelopeCash(
+      s,
+      fiscalGrosze: 100000,
+      terminalsGrosze: 53000,
+      onlineGrosze: 9000,
+      correctionGrosze: 2500,
+    )!;
+    expect(entered.terminals, 53000);
+    expect(entered.onlineEntered, isTrue);
+    expect(entered.cash, 100000 - 53000 - 9000 - 3000);
+    // Do koperty = płatności gotówką − korekta − zasilenie petty cash − kaucja.
+    expect(entered.total, entered.cash - 2500 - 0 - 1500);
   });
 
-  test('średni rachunek: netto z raportu przez zamówienia netto, bez raportu netto z panelu', () {
+  test('średni rachunek: netto fiskalne przez zamówienia netto, bez raportu netto z panelu', () {
     final s = _summary();
     expect(averageBill(s, fiscalNetGrosze: 80000), (grosze: 2000, fromReport: true));
     expect(averageBill(s), (grosze: 2315, fromReport: false));
     expect(averageBill(_summary(ordersNet: 0)), isNull);
   });
 
-  test('podsumowanie dnia czyta zamówienia netto, kaucję i netto z raportu', () {
+  test('podsumowanie dnia czyta zamówienia netto, kaucję, rabaty, podatek i korektę', () {
     final s = DaySummary.fromJson({
       'revenue': 1000,
       'orders': 3,
@@ -75,14 +85,19 @@ void main() {
       'kaucja_grosze': 150,
       'kaucja_count': 3,
       'day_close': '02:00',
-      'report': {'fiscal_grosze': 1000, 'fiscal_net_grosze': 900, 'terminals': []},
+      'discounts': 250,
+      'discounts_count': 2,
+      'report': {'fiscal_grosze': 1000, 'fiscal_net_grosze': 74, 'sales_correction_grosze': 30, 'terminals': []},
     });
     expect(s.ordersNet, 2);
     expect(s.revenueNetGrosze, 926);
     expect(s.kaucjaGrosze, 150);
     expect(s.kaucjaCount, 3);
     expect(s.dayClose, '02:00');
-    expect(s.report?.fiscalNetGrosze, 900);
+    expect(s.report?.fiscalTaxGrosze, 74);
+    expect(s.report?.salesCorrectionGrosze, 30);
+    expect(s.discountsGrosze, 250);
+    expect(s.discountsCount, 2);
     expect(InventoryItem.fromJson({'id': 'i', 'name': 'Cola 0,5 l', 'unit': 'szt', 'capacity': 1, 'deposit_grosze': 50}).depositGrosze, 50);
     expect(PanelRestaurant.fromJson({'id': 'r', 'name': 'REVE', 'day_close': '02:00'}).dayClose, const Duration(hours: 2));
   });
@@ -168,7 +183,7 @@ void main() {
     expect(cashCountsTotal(const {}), 0);
   });
 
-  test('koperta z petty cash i płatnościami online z raportu, powinno być w kasie z gotówką na następny dzień', () {
+  test('zasilenie petty cash zmniejsza kopertę, wydatki z petty cash nie; powinno być z gotówką na następny dzień', () {
     const s = DaySummary(
       revenueGrosze: 100000,
       orders: 42,
@@ -182,29 +197,26 @@ void main() {
       pettyOutGrosze: 4500,
       pettyInGrosze: 20000,
       petty: [],
-      tipsCardGrosze: 2000,
       kaucjaGrosze: 1500,
       cashFloatGrosze: 50000,
     );
-    // Bez wpisanych płatności online: z panelu.
-    final panel = envelopeCash(s, fiscalGrosze: 100000)!;
-    expect(panel.onlineEntered, isFalse);
-    expect(panel.online, 10000);
-    expect(panel.pettyOut, 4500);
-    expect(panel.pettyIn, 20000);
-    expect(panel.total, 100000 - 10000 - 50000 - 1500 - 4500 + 20000);
-    // Wpisane z raportu operatora zastępują kwotę z panelu.
-    final entered = envelopeCash(s, fiscalGrosze: 100000, onlineGrosze: 9000)!;
-    expect(entered.onlineEntered, isTrue);
-    expect(entered.total, panel.total + 1000);
+    final envelope = envelopeCash(s, fiscalGrosze: 100000)!;
+    expect(envelope.onlineEntered, isFalse);
+    expect(envelope.cash, 40000);
+    expect(envelope.total, 40000 - 20000 - 1500);
     // Powinno być = Do koperty + gotówka na następny dzień; bez raportu nie ma.
-    expect(cashShouldBe(s, panel), panel.total + 50000);
+    expect(cashShouldBe(s, envelope), envelope.total + 50000);
     expect(cashShouldBe(s, null), isNull);
   });
 
-  test('netto (fiskalny) = raport dobowy minus netto z raportu', () {
-    expect(fiscalNetDifference(428000, 361500), 66500);
-    expect(fiscalNetDifference(null, 361500), isNull);
-    expect(fiscalNetDifference(428000, null), isNull);
+  test('netto (fiskalny) = raport dobowy minus podatek, wpisane netto zamiast podatku jest za duże', () {
+    expect(fiscalNet(400000, 30000), 370000);
+    expect(fiscalNet(null, 30000), isNull);
+    expect(fiscalNet(400000, null), isNull);
+    expect(fiscalTaxTooHigh(400000, 30000), isFalse);
+    // Cała sprzedaż na 23%: 18,7% kwoty brutto.
+    expect(fiscalTaxTooHigh(12300, 2300), isFalse);
+    expect(fiscalTaxTooHigh(400000, 370000), isTrue);
+    expect(fiscalTaxTooHigh(null, 370000), isFalse);
   });
 }

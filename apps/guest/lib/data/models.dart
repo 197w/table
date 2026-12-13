@@ -913,7 +913,8 @@ List<String> halfHours(String opens, String closes) {
   ];
 }
 
-/// Kod rabatowy lokalu sprawdzony przed rezerwacją: rabat odejmie się od rachunku stolika.
+/// Kod rabatowy sprawdzony przed rezerwacją (rabat odejmie się od rachunku stolika) albo w koszyku (rabat od dań,
+/// bez opłaty za dostawę).
 class GuestDiscount {
   const GuestDiscount({required this.code, required this.percent, required this.value, this.minTotal});
 
@@ -936,6 +937,24 @@ class GuestDiscount {
   String get label {
     final base = '${percent ? '−$value%' : '−${_money(value)}'} od rachunku';
     return minTotal == null ? base : '$base od ${_money(minTotal!)}';
+  }
+
+  /// Ile brakuje daniom za [total] groszy do minimalnej kwoty kodu. Zero: kod działa.
+  int missingFor(int total) => minTotal == null || total >= minTotal! ? 0 : minTotal! - total;
+
+  /// Rabat od dań za [total] groszy, liczony tak jak w bazie (`private.bill_discount`).
+  int amountFor(int total) {
+    if (total <= 0 || missingFor(total) > 0) return 0;
+    final amount = percent ? (total * value + 50) ~/ 100 : value;
+    return amount > total ? total : amount;
+  }
+
+  /// Wynik w koszyku: „−10% od ceny dań” albo ile brakuje do minimalnej kwoty.
+  String cartLabel(int total) {
+    final missing = missingFor(total);
+    return missing > 0
+        ? 'Kod działa od ${_money(minTotal!)} za dania. Brakuje ${_money(missing)}.'
+        : '${percent ? '−$value%' : '−${_money(value)}'} od ceny dań';
   }
 
   factory GuestDiscount.fromJson(Map<String, dynamic> json) => GuestDiscount(
@@ -1515,6 +1534,8 @@ class GuestOrder {
     this.rejectReason,
     this.scheduledFor,
     this.deliveredAt,
+    this.discountGrosze = 0,
+    this.discountLabel,
   });
 
   final String id;
@@ -1541,7 +1562,12 @@ class GuestOrder {
   /// Dostarczone albo odebrane.
   final DateTime? deliveredAt;
 
-  int get totalGrosze => feeGrosze + items.fold(0, (sum, i) => sum + i.totalGrosze);
+  /// Rabat z kodu (0116), np. „LATO10 (−10%)”.
+  final int discountGrosze;
+  final String? discountLabel;
+
+  /// Do zapłaty: dania, dostawa i rabat.
+  int get totalGrosze => feeGrosze - discountGrosze + items.fold(0, (sum, i) => sum + i.totalGrosze);
 
   bool get canCancel => stage == OrderStage.awaitingPayment || stage == OrderStage.placed;
 
@@ -1578,6 +1604,8 @@ class GuestOrder {
       rejectReason: json['reject_reason'] as String?,
       scheduledFor: json['scheduled_for'] == null ? null : DateTime.parse(json['scheduled_for'] as String).toLocal(),
       deliveredAt: json['delivered_at'] == null ? null : DateTime.parse(json['delivered_at'] as String).toLocal(),
+      discountGrosze: _toInt(json['discount_grosze']),
+      discountLabel: json['discount_label'] as String?,
     );
   }
 }

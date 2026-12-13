@@ -12,6 +12,7 @@ import '../../data/geocoding.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/day_slot_picker.dart';
+import '../../shared/discount_code.dart';
 import '../../shared/discounted_price.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
@@ -420,6 +421,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   /// Uwagi do adresu (kod do klatki, piętro, opis budynku), tylko przy dostawie.
   final _addressNote = TextEditingController();
+
+  /// Kod rabatowy lokalu albo osobisty z Konto → Kody (0116): rabat od dań, bez opłaty za dostawę.
+  late final _code = DiscountCodeController(
+    (code) => ref
+        .read(repositoryProvider)
+        .checkDiscount(widget.restaurantId, code, startsAt: _scheduled ? _when : null, takeaway: true),
+  );
   bool _busy = false;
   bool _prefilled = false;
 
@@ -449,6 +457,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     _city.dispose();
     _note.dispose();
     _addressNote.dispose();
+    _code.dispose();
     _slots.dispose();
     super.dispose();
   }
@@ -572,7 +581,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       showMessage(context, quoteProblem, tone: ToastTone.warning);
       return;
     }
-    final fee = kind == OrderKind.delivery ? _deliveryFee(r) ?? 0 : 0;
     if (r.cartLimitProblem(cart) case final problem?) {
       showMessage(context, problem, tone: ToastTone.warning);
       return;
@@ -584,7 +592,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     setState(() => _busy = true);
     final repo = ref.read(repositoryProvider);
     try {
-      final id = await repo.placeOrder(
+      // Kod, który nie działa, zatrzymuje zamówienie z wyjaśnieniem, zamiast zamówić po cichu bez rabatu.
+      final codeOk = await _code.ready();
+      if (!mounted) return;
+      final codeProblem = !codeOk
+          ? _code.error ?? 'Nie udało się sprawdzić kodu rabatowego.'
+          : (_code.discount?.missingFor(subtotal) ?? 0) > 0
+          ? '${_code.discount!.cartLabel(subtotal)} Dodaj dania albo usuń kod.'
+          : null;
+      if (codeProblem != null) {
+        showMessage(context, codeProblem, tone: ToastTone.warning);
+        return;
+      }
+      final placed = await repo.placeOrder(
         restaurantId: r.id,
         kind: kind,
         lines: cart,
@@ -596,14 +616,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         addressNote: kind == OrderKind.delivery ? _addressNote.text : null,
         scheduledFor: _scheduled ? _when : null,
         addressPoint: kind == OrderKind.delivery && r.feeByDistance ? _point : null,
+        discountCode: _code.code,
       );
+      final id = placed.id;
       if (_payment == PaymentChoice.card) {
         if (!mounted) return;
         final paid = await showTableSheet<bool>(
           context: context,
           isDismissible: false,
           enableDrag: false,
-          builder: (_) => _CardPaymentSheet(orderId: id, totalGrosze: subtotal + fee),
+          builder: (_) => _CardPaymentSheet(orderId: id, totalGrosze: placed.totalGrosze),
         );
         if (paid != true) {
           // Bez płatności zamówienie nie trafia do lokalu. Odwołujemy je, żeby nie wisiało.
@@ -643,7 +665,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           ButtonSegment(value: true, label: Text('Na godzinę')),
         ],
         selected: {_scheduled},
-        onSelectionChanged: (s) => setState(() => _scheduled = s.first),
+        onSelectionChanged: (s) {
+          setState(() => _scheduled = s.first);
+          // Kod może działać tylko w wybranych dniach.
+          _code.recheck();
+        },
       ),
       if (_scheduled) ...[
         const SizedBox(height: 12),
@@ -685,10 +711,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 child: SlotButton(
                   label: Fmt.time(slots[i]),
                   selected: slots[i] == _when,
-                  onTap: () => setState(() {
-                    _day = day;
-                    _when = slots[i];
-                  }),
+                  onTap: () {
+                    setState(() {
+                      _day = day;
+                      _when = slots[i];
+                    });
+                    _code.recheck();
+                  },
                 ),
               ),
             ),
@@ -909,10 +938,28 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 ),
               ],
               const SizedBox(height: 20),
-              _SumRow(label: 'Dania', value: subtotal),
-              if (kind == OrderKind.delivery) _SumRow(label: 'Dostawa', value: knownFee, missing: 'po sprawdzeniu adresu'),
-              const SizedBox(height: 4),
-              _SumRow(label: 'Razem', value: subtotal + fee, strong: true),
+              DiscountCodeField(
+                controller: _code,
+                resultText: (d) => d.cartLabel(subtotal),
+                resultOk: (d) => d.missingFor(subtotal) == 0,
+              ),
+              const SizedBox(height: 20),
+              ListenableBuilder(
+                listenable: _code,
+                builder: (context, _) {
+                  final discount = _code.discount?.amountFor(subtotal) ?? 0;
+                  return Column(
+                    children: [
+                      _SumRow(label: 'Dania', value: subtotal),
+                      if (discount > 0) _SumRow(label: 'Rabat ${_code.discount!.code}', value: -discount),
+                      if (kind == OrderKind.delivery)
+                        _SumRow(label: 'Dostawa', value: knownFee, missing: 'po sprawdzeniu adresu'),
+                      const SizedBox(height: 4),
+                      _SumRow(label: 'Razem', value: subtotal + fee - discount, strong: true),
+                    ],
+                  );
+                },
+              ),
               if (belowMin)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -929,10 +976,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _busy || belowMin || quoteProblem != null ? null : () => _submit(r, cart),
-                child: Text(
-                  _payment == PaymentChoice.card
-                      ? 'Zamawiam i płacę ${Fmt.price(subtotal + fee)}'
-                      : 'Zamawiam · ${Fmt.price(subtotal + fee)}',
+                child: ListenableBuilder(
+                  listenable: _code,
+                  builder: (_, _) {
+                    final total = Fmt.price(subtotal + fee - (_code.discount?.amountFor(subtotal) ?? 0));
+                    return Text(_payment == PaymentChoice.card ? 'Zamawiam i płacę $total' : 'Zamawiam · $total');
+                  },
                 ),
               ),
             ],
@@ -1291,6 +1340,23 @@ class OrderDetailScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
+                        if (o.discountGrosze > 0) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Rabat${o.discountLabel == null ? '' : ' ${o.discountLabel}'}',
+                                  style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+                                ),
+                              ),
+                              Text(
+                                Fmt.price(-o.discountGrosze),
+                                style: text.bodyMedium?.copyWith(color: AppColors.accent, fontFeatures: _tabular),
+                              ),
+                            ],
+                          ),
+                        ],
                         if (o.feeGrosze > 0) ...[
                           const SizedBox(height: 4),
                           Row(

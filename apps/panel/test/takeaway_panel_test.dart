@@ -140,6 +140,30 @@ void main() {
     expect(orders.where(HistoryKind.pickup.matches).single.kind, OrderKind.pickup);
     expect(orders.where(HistoryKind.all.matches), hasLength(3));
   });
+
+  test('kod rabatowy gościa: kwoty na wynos po rabacie (0116)', () {
+    final json = {
+      'id': 'd1',
+      'opened_at': '2026-12-13T10:00:00Z',
+      'kind': 'delivery',
+      'number': 12,
+      'fulfillment': 'accepted',
+      'delivery_fee_grosze': 800,
+      'discount_grosze': 300,
+      'discount_label': 'LATO10 (−10%)',
+      'payment_choice': 'cash',
+      'order_items': [_item('i', 'sent')],
+    };
+    final takeaway = TakeawayOrder.fromJson(json);
+    expect(takeaway.totalGrosze, 3000 + 800 - 300);
+    expect(takeaway.discountLabel, 'LATO10 (−10%)');
+    final order = PanelOrder.fromJson(json);
+    expect(order.billGrosze, 3800);
+    expect(order.netBillGrosze, 3500);
+    // Bez kodu nic się nie zmienia.
+    expect(TakeawayOrder.fromJson({...json, 'discount_grosze': 0}).totalGrosze, 3800);
+  });
+
   group('zamówienia na godzinę', () {
     test('godzina idzie do bazy w UTC, a „jak najszybciej” jako null', () {
       final at = DateTime(2026, 10, 8, 18, 30);

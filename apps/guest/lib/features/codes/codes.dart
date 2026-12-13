@@ -134,7 +134,7 @@ class _CodeCardState extends ConsumerState<_CodeCard> {
       context: context,
       title: 'Aktywować kod?',
       message: 'Kod będzie ważny 15 minut. Aktywuj go przy stoliku w ${widget.code.restaurantName}, '
-          'zanim poprosisz o rachunek, i pokaż kelnerowi.',
+          'zanim poprosisz o rachunek, i pokaż kelnerowi, albo wpisz w koszyku, gdy zamawiasz na wynos.',
       icon: AppIcons.sealPercent,
       action: 'Aktywuj kod',
       actionHint: 'Ważny 15 minut od teraz',
@@ -235,7 +235,7 @@ class _CodeCardState extends ConsumerState<_CodeCard> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Ważny jeszcze ${left.inMinutes}:${two(left.inSeconds % 60)} · pokaż kelnerowi przy rachunku',
+                      'Ważny jeszcze ${left.inMinutes}:${two(left.inSeconds % 60)} · pokaż kelnerowi przy rachunku albo wpisz w koszyku',
                       textAlign: TextAlign.center,
                       style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
                     ),

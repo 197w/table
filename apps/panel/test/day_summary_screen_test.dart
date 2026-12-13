@@ -29,6 +29,7 @@ DaySummary _summary({DayReport? report}) => DaySummary(
   tipsCashGrosze: 6000,
   tipsCardGrosze: 9000,
   discountsGrosze: 12000,
+  discountsCount: 4,
   ordersNet: 54,
   revenueNetGrosze: 352000,
   kaucjaGrosze: 3600,
@@ -43,7 +44,7 @@ DaySummary _summary({DayReport? report}) => DaySummary(
 
 /// Zapisuje wywołania zapisu i zakończenia dnia.
 class _Repo implements PanelRepository {
-  final saves = <({int? fiscal, int? cash, int? online, Map<int, int> counts})>[];
+  final saves = <({int? fiscal, int? cash, int? online, int? correction, Map<int, int> counts})>[];
   final closed = <DateTime>[];
 
   @override
@@ -51,16 +52,23 @@ class _Repo implements PanelRepository {
     String restaurantId,
     DateTime day, {
     int? fiscalGrosze,
-    int? fiscalNetGrosze,
+    int? fiscalTaxGrosze,
     List<TerminalReport> terminals = const [],
     int? cashCountedGrosze,
     String? note,
     String? memberId,
     List<TerminalReport> platforms = const [],
     int? onlineGrosze,
+    int? salesCorrectionGrosze,
     Map<int, int> cashCounts = const {},
   }) async {
-    saves.add((fiscal: fiscalGrosze, cash: cashCountedGrosze, online: onlineGrosze, counts: cashCounts));
+    saves.add((
+      fiscal: fiscalGrosze,
+      cash: cashCountedGrosze,
+      online: onlineGrosze,
+      correction: salesCorrectionGrosze,
+      counts: cashCounts,
+    ));
   }
 
   @override
@@ -138,9 +146,10 @@ void main() {
       tester,
       report: DayReport(
         fiscalGrosze: 428000,
-        fiscalNetGrosze: 361500,
+        fiscalTaxGrosze: 31700,
+        salesCorrectionGrosze: 2500,
         terminals: const [TerminalReport('Terminal sala', 150000), TerminalReport('Terminal bar', 77000)],
-        cashCountedGrosze: 170000,
+        cashCountedGrosze: 123000,
         updatedAt: DateTime(2026, 11, 20, 23, 40),
         updatedBy: 'Kasia',
       ),
@@ -154,17 +163,26 @@ void main() {
     expect(find.text('Zapisz podsumowanie'), findsNothing);
     expect(find.text('Zapisano automatycznie 23:40 · Kasia'), findsOneWidget);
 
-    // Netto (fiskalny) = raport dobowy − netto z raportu.
+    // Netto (fiskalny) = raport dobowy − podatek; z niego średni rachunek (54 zamówienia netto).
     expect(find.text('Netto (fiskalny)'), findsOneWidget);
-    expect(find.text(Fmt.price(428000 - 361500)), findsOneWidget);
+    expect(find.text(Fmt.price(428000 - 31700)), findsOneWidget);
+    expect(find.text(Fmt.price((396300 / 54).round())), findsOneWidget);
+    // Rabaty: łączna kwota i liczba zamówień.
+    expect(find.textContaining('Łączna kwota użytych rabatów', findRichText: true), findsOneWidget);
+    expect(find.text(Fmt.price(12000)), findsOneWidget);
     // Płatności online: na wynos opłacone online z liczbą zamówień, pole do wpisania.
     expect(find.text('Na wynos opłacone online'), findsOneWidget);
     expect(find.text('7 zamówień'), findsOneWidget);
     expect(find.text('Wpisz online'), findsOneWidget);
 
-    // Do koperty: 4280 − online 740 − terminale bez napiwków 2180 − inne 240 − kaucja 36 − wydatki 45 + wpłaty 200
-    // = 1239 zł; powinno być w kasie 1239 + 500 na następny dzień = 1739 zł; policzona 1700 zł.
-    const envelope = 428000 - 74000 - 218000 - 24000 - 3600 - 4500 + 20000;
+    // Płatności gotówką: 4280 − terminale 2270 − online 740 − przelewy 240 = 1030 zł. Do koperty: 1030 − korekta 25
+    // − zasilenie petty cash 200 − kaucja 36 = 769 zł (wydatki z petty cash się nie liczą); powinno być w kasie
+    // 769 + 500 na następny dzień = 1269 zł; policzona 1230 zł.
+    const cash = 428000 - 227000 - 74000 - 24000;
+    const envelope = cash - 2500 - 20000 - 3600;
+    expect(envelope, 76900);
+    expect(find.text('Płatności gotówką'), findsOneWidget);
+    expect(find.text(Fmt.price(cash)), findsOneWidget);
     expect(find.text(Fmt.price(envelope)), findsWidgets);
     expect(find.text(Fmt.price(envelope + 50000)), findsWidgets);
     // Kasa fiskalna i terminale zgadzają się, gotówka w kasie o 39 zł mniej: różnica też w górnym kafelku.
@@ -180,17 +198,17 @@ void main() {
     expect(find.text('Banknoty'), findsOneWidget);
     expect(find.text('500 zł'), findsOneWidget);
     expect(find.text('1 gr'), findsOneWidget);
-    for (final (value, count) in [(20000, '8'), (5000, '2'), (1000, '3'), (200, '4')]) {
+    for (final (value, count) in [(20000, '5'), (5000, '5'), (1000, '1'), (200, '4')]) {
       await tester.enterText(find.byKey(ValueKey('nominal-$value')), count);
     }
     await tester.tap(
       find.descendant(of: find.byType(CashCountDialog), matching: find.byTooltip('Więcej')).at(cashDenominations.indexOf(100)),
     );
     await tester.pump();
-    expect(find.text('Wpisz ${Fmt.price(173900)}'), findsOneWidget);
-    await tester.tap(find.text('Wpisz ${Fmt.price(173900)}'));
+    expect(find.text('Wpisz ${Fmt.price(126900)}'), findsOneWidget);
+    await tester.tap(find.text('Wpisz ${Fmt.price(126900)}'));
     await tester.pumpAndSettle();
-    expect(_field('1739'), findsOneWidget);
+    expect(_field('1269'), findsOneWidget);
     expect(find.text('Z nominałów.'), findsOneWidget);
     expect(find.text('Zgadza się'), findsNWidgets(3));
     expect(find.text('Zapisywanie…'), findsOneWidget);
@@ -199,8 +217,9 @@ void main() {
     await tester.pump(daySaveDelay);
     await tester.pump();
     expect(repo.saves, hasLength(1));
-    expect(repo.saves.single.cash, 173900);
-    expect(repo.saves.single.counts, {20000: 8, 5000: 2, 1000: 3, 200: 4, 100: 1});
+    expect(repo.saves.single.cash, 126900);
+    expect(repo.saves.single.correction, 2500);
+    expect(repo.saves.single.counts, {20000: 5, 5000: 5, 1000: 1, 200: 4, 100: 1});
     expect(find.textContaining('Zapisano automatycznie'), findsOneWidget);
 
     // Zmiana kwoty: znowu „Zapisywanie…”, a po chwili zapis.
@@ -227,6 +246,52 @@ void main() {
     expect(find.textContaining('nie da się już zmienić'), findsOneWidget);
     expect(_closeButton(), findsNothing);
     expect(tester.widget<TextField>(_field('4300')).enabled, isFalse);
+  });
+
+  testWidgets('platformy dostaw: razem i różnica z płatnościami online, korekta zmienia kopertę', (tester) async {
+    final repo = await _pump(
+      tester,
+      report: const DayReport(
+        fiscalGrosze: 428000,
+        onlineGrosze: 74000,
+        platforms: [TerminalReport('Glovo', 40000), TerminalReport('Wolt', 30000)],
+      ),
+    );
+    expect(find.text('Razem'), findsOneWidget);
+    expect(find.text(Fmt.price(70000)), findsOneWidget);
+    expect(find.text('+${Fmt.price(4000)}'), findsOneWidget);
+    expect(find.text('Różnica +${Fmt.price(4000)}'), findsOneWidget);
+
+    // Platformy równe płatnościom online: „Zgadza się” (tak samo płatności online z panelem i kasa fiskalna).
+    await tester.enterText(_field('300'), '340');
+    await tester.pump();
+    expect(find.text('Zgadza się'), findsNWidgets(3));
+
+    // Korekta sprzedaży od razu zmniejsza „Do koperty”.
+    const before = 428000 - 227000 - 74000 - 24000 - 20000 - 3600;
+    expect(find.text(Fmt.price(before)), findsWidgets);
+    final correction = find.descendant(
+      of: find.ancestor(of: find.text('− Korekta sprzedaży'), matching: find.byType(Row)).first,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(correction, '25,50');
+    await tester.pump();
+    expect(find.text(Fmt.price(before - 2550)), findsWidgets);
+    await tester.pump(daySaveDelay);
+    await tester.pump();
+    expect(repo.saves.last.correction, 2550);
+
+    // Netto wpisane zamiast podatku: ostrzeżenie pod polem.
+    expect(find.text('Wpisz podatek fiskalny z raportu dobowego.'), findsOneWidget);
+    final tax = find.descendant(
+      of: find.ancestor(of: find.text('Netto z raportu'), matching: find.byType(Row)).first,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(tax, '3963');
+    await tester.pump();
+    expect(find.textContaining('Za dużo jak na podatek'), findsOneWidget);
+    await tester.pump(daySaveDelay);
+    await tester.pump();
   });
 
   testWidgets('pierwsze potwierdzenie „Anuluj” nie kończy dnia', (tester) async {

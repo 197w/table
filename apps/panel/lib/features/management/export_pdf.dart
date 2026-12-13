@@ -148,6 +148,8 @@ Future<Uint8List> exportPdfDocument({
           ),
         if (notes.isNotEmpty) pw.SizedBox(height: 6),
         for (final (i, table) in tables.indexed) ...[
+          // Tytuł nie zostaje sam na dole strony: razem z nim mieści się nagłówek i początek tabeli.
+          if (i > 0) pw.NewPage(freeSpace: 90),
           if (tables.length > 1)
             pw.Padding(
               padding: pw.EdgeInsets.only(top: i == 0 ? 0 : 16, bottom: 6),

@@ -4,6 +4,9 @@
 /// to zwykłe przyciski UIKit leżące nad ekranem Fluttera. Dlatego mogą stać w oknach od dołu, w których
 /// natywny widok platformy blokował na iPhonie całe okno (9.11.2026). Strona Dart podaje położenie w punktach
 /// (logiczne piksele Fluttera) po każdej klatce, w której miejsce przycisku się ruszyło.
+///
+/// Druga rzecz: systemowy wybór godziny Apple ([TableGlass.pickTime], `UIDatePicker` z kółkami) w systemowym oknie
+/// od dołu. To osobny kontroler UIKit pokazany nad Flutterem, też bez widoku platformy.
 library;
 
 import 'package:flutter/services.dart';
@@ -73,6 +76,36 @@ abstract final class TableGlass {
   static void remove(int id) {
     _handlers.remove(id);
     _invoke('remove', {'id': id});
+  }
+
+  /// Systemowy wybór godziny Apple. Godziny w minutach od północy: [initial], granice [min]–[max] (1440 to 24:00,
+  /// na kółkach 00:00) i krok [step]. `available` false: nie da się go pokazać (iOS starszy niż 16, brak wtyczki),
+  /// wtedy aplikacja pokazuje swoje kółka. `minutes` null: anulowano.
+  static Future<({bool available, int? minutes})> pickTime({
+    required int initial,
+    required int min,
+    required int max,
+    required int step,
+    required bool dark,
+    required Color color,
+    String? title,
+  }) async {
+    try {
+      final minutes = await _channel.invokeMethod<int>('pickTime', {
+        'initial': initial,
+        'min': min,
+        'max': max,
+        'step': step,
+        'title': title,
+        'dark': dark,
+        'color': color.toARGB32(),
+      });
+      return (available: true, minutes: minutes);
+    } on PlatformException {
+      return (available: false, minutes: null);
+    } on MissingPluginException {
+      return (available: false, minutes: null);
+    }
   }
 
   static Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {

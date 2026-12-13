@@ -164,7 +164,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0115, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0117, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -267,7 +267,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   „Aktywuj” (`guest_activate_code`), wtedy dostaje nowy tekst `T-XXXXXX` ważny 15 minut do pokazania kelnerowi
   (odliczanie na karcie; ponowna aktywacja w tym czasie daje ten sam kod). Kelner wpisuje go przy rachunku
   (`panel_order_set_discount` sprawdza najpierw `guest_codes`, `orders.guest_code_id`), zamknięcie oznacza go jako
-  użyty (`orders_guest_code_used`). Lista: `guest_my_codes`. Panel: Kody rabatowe → „Kody dla gości z aplikacji”
+  użyty (`orders_guest_code_used`). Od 0116 gość może go też wpisać w koszyku. Lista: `guest_my_codes`. Panel: Kody rabatowe → „Kody dla gości z aplikacji”
   (`guest_code_rules.dart`, `panel_guest_code_rules`, `panel_save_guest_code_rule`).
   Konto → „Adresy dostawy” (0065, drugi adres i domyślny od 0083, 10.11.2026; `features/settings/address_screen.dart`:
   lista `AddressScreen` na `/ustawienia/adres` i edycja `AddressEditScreen` na `/ustawienia/adres/1` albo `/2`): najwyżej
@@ -526,6 +526,17 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   „Wpisz X zł” wpisuje sumę do „Policzona gotówka”), nominały zapisują się w `day_reports.cash_counts` (grosze
   nominału → sztuki, `panel_save_day_report(p_extra)` z `online_grosze` i `cash_counts`). Testy:
   `test/day_summary_screen_test.dart`, `test/day_close_test.dart`.
+  Wzory rozliczenia od 14.12.2026 (0117, prośba użytkownika z listą komórek z jego arkusza: „tak powinna działać
+  Podsumowanie dnia (nie zastępuj aktualnych nazw)”; zastępują formuły z 0079 i 0114 opisane wyżej; `envelopeCash`,
+  `fiscalNet`): netto (fiskalny) = raport dobowy − podatek; płatności gotówką = raport dobowy − terminale − płatności
+  online − przelewy i inne; do koperty = płatności gotówką − korekta sprzedaży − zasilenie petty cash − kaucja;
+  razem = suma platform dostaw; różnica = płatności online − razem. Terminale liczą się w całości (z napiwkami kartą),
+  bez wpisanych terminali i płatności online wchodzą kwoty z panelu. Zasilenie petty cash to wpłaty w Petty cash,
+  a wydatki idą z petty cash i koperty nie zmieniają. Pole „Netto z raportu” ma starą nazwę, ale wpisuje się w nie
+  podatek z raportu dobowego (tak lokal robił od początku; kolumna `day_reports.fiscal_net_grosze`, w panelu
+  `fiscalTaxGrosze`, ostrzeżenie `fiscalTaxTooHigh` od 19% raportu dobowego); średni rachunek liczy się z „Netto
+  (fiskalny)”. Nowe pole „Korekta sprzedaży” (`sales_correction_grosze`, w `p_extra`; starszy panel jej nie wysyła
+  i zapisana zostaje), w „Jak zapłacono” zawsze „Łączna kwota użytych rabatów” z liczbą zamówień (`discounts_count`).
   Kalendarz (0080, Management → `/kalendarz`, uprawnienie `calendar`, w 0080 dostały je stanowiska ze `staff`,
   `day_close` albo `schedule`; `features/calendar/calendar_screen.dart`; zadanie „Kalendarz” z Todoist, wygląd jak
   Notion Calendar): po lewej `SidePanel` z „Nowe wydarzenie”, małym miesiącem (dziś na czerwono, zaznaczony zakres)
@@ -617,13 +628,31 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   użycia) i limit na jednego gościa (`max_uses_per_guest`, liczy rezerwacje konta w aplikacji bez odwołanych,
   trigger `reservations_discount_guard` i `guest_check_discount`);
   gość wpisuje kod przy rezerwacji w aplikacji (`guest_check_discount`, `book_table(p_discount_code)`), rabat odejmuje się
-  od rachunku stolika (procent od każdej części, kwota raz; odwołanie rezerwacji oddaje użycie). Eksport (uprawnienie
+  od rachunku stolika (procent od każdej części, kwota raz; odwołanie rezerwacji oddaje użycie). Od 0116 (13.12.2026,
+  prośba: „nie ma kodów rabatowych przy składaniu zamówień na wynos”) kod działa też w koszyku dostawy i odbioru
+  (`guest_place_order(p_discount_code)`, `guest_check_discount(p_takeaway)`): kod lokalu albo własny osobisty
+  `T-XXXXXX`. Rabat liczy się od dań bez opłaty za dostawę, minimalne zamówienie z dostawą od kwoty przed rabatem,
+  a wynik leży w `orders.discount_grosze` i `discount_label`, więc tę samą kwotę po rabacie widzą gość, dostawca,
+  Dostawy, etykiety, rozliczenia i paragon (`TakeawayOrder.totalGrosze`, `PanelOrder.netBillGrosze`). Użycie liczy się,
+  gdy zamówienie trafi do lokalu (karta online: po zapłacie), a wraca po odwołaniu, odrzuceniu albo anulowaniu (trigger
+  `orders_takeaway_code_usage`); po anulowaniu pozycji rabat liczy się od nowa (`order_items_takeaway_discount`).
+  Pole kodu w rezerwacji i koszyku jest jedno: `apps/guest/lib/shared/discount_code.dart` (`DiscountCodeController`,
+  `DiscountCodeField`); niesprawdzony kod sprawdza się przed wysłaniem, a zły zatrzymuje wysłanie. Przycisk obok pola
+  potrzebuje własnego `minimumSize`: motyw daje przyciskom nieskończoną szerokość (`Size.fromHeight`), co w `Row`
+  psuło całą sekcję i kod przy rezerwacji nie działał. Eksport (uprawnienie
   `export`, `panel_export_month`): za miesiąc rachunki z VAT (rabat rozłożony proporcjonalnie na stawki), zestawienie
   dzienne, czas pracy z wynagrodzeniem brutto i netto, petty cash. Od 0.21.0 „Zapisz PDF” (`export_pdf.dart`: A4,
   szerokie tabele poziomo, Geist z `table_core`, nagłówek tabeli na każdej stronie, suma pogrubiona, numery stron),
   obok mała ikona CSV dla Excela (średnik, przecinek, UTF-8 z BOM). Obie postaci z tej samej `ExportTable`
   (`export_csv.dart`: `salesTable`, `dailyTable`, `hoursTable`, `pettyTable`; CSV bez wiersza sumy jak dotąd poza
-  rachunkami). Historia zamówień pokazuje obrót tylko z uprawnieniem `revenue`; wyszukiwanie w panelu po lewej
+  rachunkami). Na górze Eksportu karta „Podsumowanie dnia + Inwentaryzacja” (14.12.2026, prośba użytkownika;
+  `DayExportCard`, `export_day.dart`): dzień (`StepSwitcher`), inwentaryzacja (podpowiada się zakończona tego dnia,
+  w nocy do 6:00 liczy się do poprzedniego, a bez niej ostatnia z tygodnia wstecz; można wybrać inną albo „Bez
+  inwentaryzacji”) i jeden PDF albo CSV: podsumowanie dnia z nazwami i wzorami z ekranu, potem „brakuje” i „nadwyżki”
+  od największej różnicy w procentach. Dane: `panel_export_day` (0117, uprawnienie `export`; podsumowanie ze wspólnego
+  `private.day_summary`, inwentaryzacje z `private.inventory_counts_json`), więc osoba z samym eksportem nie potrzebuje
+  uprawnień do Podsumowania dnia i Inwentaryzacji. Test: `test/export_day_test.dart`.
+  Historia zamówień pokazuje obrót tylko z uprawnieniem `revenue`; wyszukiwanie w panelu po lewej
   szuka po imieniu, firmie, telefonie (ostatnie 9 cyfr) i adresie ze wszystkich dni (`panel_order_search`,
   najwyżej 100 zamkniętych i anulowanych, wiersz z dniem, telefonem i adresem).
   Niezamknięte zamówienia (`/niezamkniete`, uprawnienie `day_close`, `unclosed_screen.dart`, `unclosedOrdersProvider`
@@ -789,6 +818,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Godziny wybiera się kółkami jak w iOS (`showTimeWheel` w `table_core`, w panelu `pickTime`): zapętlone kółka,
   przeciąganie myszą, na telefonie od dołu. Zamknięcie lokalu, koniec zmiany i „do” w grafiku mogą być 24:00
   (`allowEndOfDay`, `TimeOfDay(hour: 24)`, w bazie `time '24:00'`, kolumny i sprawdzenia `closes > opens` to przyjmują).
+  `min` i `max` zawężają kółka (np. do godzin otwarcia). Na iPhonie (iOS 16 i nowszy, od 13.12.2026, prośba
+  użytkownika: „na iphone spróbujmy zastąpić ją oryginalnym wyborem godzin, który daje apple”) ten sam `showTimeWheel`
+  otwiera w Table i Table for employees systemowy `UIDatePicker` w systemowym oknie od dołu (`TableGlass.pickTime`,
+  metoda `pickTime` we wtyczce `table_glass`, `TimePickerSession`; kontroler UIKit nad Flutterem, bez widoku platformy;
+  24:00 to 00:00 na kółkach), a gdy go nie ma, kółka Fluttera. Nie używać rozwijanych list do godzin na telefonie:
+  `DropdownButtonFormField` na Androidzie otwierał listę na całą wysokość ekranu.
 - Klienci (`/klienci`, uprawnienie `customers`, 0045): `panel_customers` łączy rezerwacje (bez blokad) i dostarczone
   zamówienia na wynos po koncie w aplikacji, telefonie (ostatnie 9 cyfr) albo imieniu: wizyty, nieobecności,
   zamówienia, wydatki, ostatnia wizyta, najbliższa rezerwacja. Od 03.12.2026 w nowym układzie (prośba użytkownika:
@@ -1022,7 +1057,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   odwołuje rezerwację. Zadatek odejmuje się od rachunku (`orders.deposit_grosze`), w podsumowaniu dnia jako karta online.
   Odwołanie zwraca zadatek (`refunded`), nieobecność nie. Panel pokazuje KOD i ZADATEK przy rezerwacji.
 - Lista oczekujących (0052, `waitlist_entries`): gość zapisuje się, gdy nie ma wolnych godzin (przedział godzin,
-  notatka; najwyżej 3 miejsca naraz), w „Moje” widzi wpis i propozycję lokalu. Panel → Rezerwacje: przycisk z liczbą
+  notatka; najwyżej 3 miejsca naraz; okno `features/booking/waitlist_sheet.dart`, godziny „Od” i „Do” kółkami co pół
+  godziny w godzinach otwarcia), w „Moje” widzi wpis i propozycję lokalu. Panel → Rezerwacje: przycisk z liczbą
   oczekujących, okno z gośćmi, „Zaproponuj godzinę” (`panel_offer_waitlist`) i usuwanie; rezerwacja gościa w tym lokalu
   tego dnia zamyka wpis (trigger).
 - Rezerwacje odświeżają się na żywo (Supabase Realtime na tabeli `reservations`).

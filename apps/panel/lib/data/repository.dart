@@ -780,6 +780,7 @@ class PanelRepository {
       'customer_phone, delivery_address, address_street, address_house, address_city, delivery_note, staff_note, '
       'address_note, '
       'delivery_fee_grosze, payment_choice, payment_status, payment_test, promised_at, accepted_at, picked_up_at, '
+      'discount_grosze, discount_label, '
       'scheduled_for, kitchen_at, ready_at, delivered_at, courier_returned_at, editing_since, '
       'courier_member, reject_reason, course_id, guest_id, courier:staff_members!orders_courier_member_fkey(name), '
       'problem_at, delivery_problems(id, reason, note, created_at, resolved_at, '
@@ -1759,13 +1760,14 @@ class PanelRepository {
     String restaurantId,
     DateTime day, {
     int? fiscalGrosze,
-    int? fiscalNetGrosze,
+    int? fiscalTaxGrosze,
     List<TerminalReport> terminals = const [],
     int? cashCountedGrosze,
     String? note,
     String? memberId,
     List<TerminalReport> platforms = const [],
     int? onlineGrosze,
+    int? salesCorrectionGrosze,
     Map<int, int> cashCounts = const {},
   }) {
     return _guard(
@@ -1773,15 +1775,18 @@ class PanelRepository {
         'p_restaurant_id': restaurantId,
         'p_day': _dateOnly(day),
         'p_fiscal': fiscalGrosze,
-        'p_fiscal_net': fiscalNetGrosze,
+        // Pole „Netto z raportu” to podatek z raportu dobowego.
+        'p_fiscal_net': fiscalTaxGrosze,
         'p_terminals': [for (final t in terminals) t.toJson()],
         'p_cash_counted': cashCountedGrosze,
         'p_note': note,
         'p_member_id': memberId,
         'p_platforms': [for (final p in platforms) p.toJson()],
-        // 0114: płatności online z raportu operatora i policzone nominały (zawsze podane: zastępują zapisane).
+        // 0114 i 0117: płatności online z raportu operatora, korekta sprzedaży i policzone nominały (zawsze podane:
+        // zastępują zapisane).
         'p_extra': {
           'online_grosze': onlineGrosze,
+          'sales_correction_grosze': salesCorrectionGrosze,
           'cash_counts': {
             for (final e in cashCounts.entries)
               if (e.value > 0) '${e.key}': e.value,
@@ -2405,6 +2410,22 @@ class PanelRepository {
         params: {'p_restaurant_id': restaurantId, 'p_month': _dateOnly(DateTime(month.year, month.month))},
       ),
     );
+  }
+
+  /// Eksport jednego dnia (0117): podsumowanie dnia i zakończone inwentaryzacje z okolic tego dnia.
+  Future<({DaySummary summary, List<InventoryCount> counts})> exportDay(String restaurantId, DateTime day) {
+    return _guard(() async {
+      final json = await _db.rpc<Map<String, dynamic>>(
+        'panel_export_day',
+        params: {'p_restaurant_id': restaurantId, 'p_day': _dateOnly(day)},
+      );
+      return (
+        summary: DaySummary.fromJson(json['summary'] as Map<String, dynamic>),
+        counts: [
+          for (final c in json['counts'] as List? ?? const []) InventoryCount.fromJson(c as Map<String, dynamic>),
+        ],
+      );
+    });
   }
 
   Future<List<DiscountCode>> discountCodes(String restaurantId) {

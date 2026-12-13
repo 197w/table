@@ -1,7 +1,8 @@
 import Flutter
 import UIKit
 
-/// Natywne szklane przyciski (Liquid Glass, iOS 26) w oknie aplikacji, NAD widokiem Fluttera.
+/// Natywne szklane przyciski (Liquid Glass, iOS 26) w oknie aplikacji, NAD widokiem Fluttera, i systemowy wybór
+/// godziny Apple (`pickTime`, 13.12.2026) w systemowym oknie od dołu.
 ///
 /// To nie są widoki platformy Fluttera (UiKitView): Flutter o nich nie wie, nie składa ich z treścią i nie
 /// przechwytuje dotyku. Natywny widok platformy w oknie od dołu blokował na iPhonie całe okno (9.11.2026, kilka
@@ -12,6 +13,7 @@ public class TableGlassPlugin: NSObject, FlutterPlugin {
   private var channel: FlutterMethodChannel?
   private var buttons: [Int: UIButton] = [:]
   private weak var flutterView: UIView?
+  private var timePicker: TimePickerSession?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = TableGlassPlugin()
@@ -46,7 +48,10 @@ public class TableGlassPlugin: NSObject, FlutterPlugin {
         button.removeFromSuperview()
       }
       buttons.removeAll()
+      timePicker?.close(nil)
       result(nil)
+    case "pickTime":
+      pickTime(args, result)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -125,6 +130,41 @@ public class TableGlassPlugin: NSObject, FlutterPlugin {
     button.overrideUserInterfaceStyle = (args["dark"] as? Bool ?? false) ? .dark : .light
   }
 
+  /// Systemowy wybór godziny nad Flutterem. Odpowiedź: minuty od północy, nil po anulowaniu, a błąd „unavailable”,
+  /// gdy nie da się go pokazać (wtedy aplikacja pokazuje swoje kółka).
+  private func pickTime(_ args: [String: Any], _ result: @escaping FlutterResult) {
+    if timePicker != nil {
+      // Drugie stuknięcie, zanim okno się pokazało albo schowało.
+      result(nil)
+      return
+    }
+    guard #available(iOS 16.0, *), let root = findFlutterView()?.window?.rootViewController else {
+      result(FlutterError(code: "unavailable", message: nil, details: nil))
+      return
+    }
+    var presenter = root
+    while let next = presenter.presentedViewController {
+      presenter = next
+    }
+    let session = TimePickerSession(args, answer: { minutes in result(minutes) })
+    session.closed = { [weak self] in self?.timePicker = nil }
+    let navigation = session.makeController()
+    navigation.overrideUserInterfaceStyle = (args["dark"] as? Bool ?? false) ? .dark : .light
+    if let argb = args["color"] as? Int {
+      navigation.view.tintColor = Self.color(argb)
+    }
+    navigation.modalPresentationStyle = .pageSheet
+    if let sheet = navigation.sheetPresentationController {
+      // Tylko tyle, ile zajmują kółka i pasek z przyciskami.
+      sheet.detents = [.custom(resolver: { _ in 290 })]
+      sheet.prefersGrabberVisible = true
+    }
+    // Przesunięcie okna w dół to anulowanie.
+    navigation.presentationController?.delegate = session
+    timePicker = session
+    presenter.present(navigation, animated: true)
+  }
+
   private static func color(_ argb: Int) -> UIColor {
     UIColor(
       red: CGFloat((argb >> 16) & 0xFF) / 255,
@@ -161,5 +201,137 @@ public class TableGlassPlugin: NSObject, FlutterPlugin {
       }
     }
     return nil
+  }
+}
+
+/// Wybór godziny Apple (`UIDatePicker` z kółkami, jak w budziku) w systemowym oknie od dołu: „Anuluj” i „Gotowe”
+/// w pasku, kółka pod nim. Granic (`min`, `max` w minutach od północy) pilnuje tak jak system: kółko poza nimi wraca
+/// do najbliższej dozwolonej godziny. 24:00 (`max` = 1440) to 00:00 na kółkach, więc nie używamy `minimumDate`
+/// i `maximumDate` (północ byłaby przed początkiem).
+private final class TimePickerSession: NSObject {
+  private static let endOfDay = 24 * 60
+
+  private let picker = UIDatePicker()
+  private let title: String?
+  private let initial: Int
+  private let minimum: Int
+  private let maximum: Int
+  private let step: Int
+  private var answer: ((Int?) -> Void)?
+  private weak var controller: UIViewController?
+
+  /// Okno już zniknęło.
+  var closed: (() -> Void)?
+
+  init(_ args: [String: Any], answer: @escaping (Int?) -> Void) {
+    title = args["title"] as? String
+    initial = args["initial"] as? Int ?? 0
+    minimum = args["min"] as? Int ?? 0
+    maximum = args["max"] as? Int ?? TimePickerSession.endOfDay - 1
+    step = args["step"] as? Int ?? 5
+    self.answer = answer
+    super.init()
+  }
+
+  func makeController() -> UINavigationController {
+    let content = UIViewController()
+    content.title = title
+    let cancel: UIBarButtonItem
+    let done: UIBarButtonItem
+    if #available(iOS 26.0, *) {
+      // Okno ma szkło systemu, a przyciski systemowe znaki zamknięcia i zatwierdzenia.
+      cancel = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancelPressed))
+      done = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(donePressed))
+    } else {
+      content.view.backgroundColor = .systemBackground
+      cancel = UIBarButtonItem(title: "Anuluj", style: .plain, target: self, action: #selector(cancelPressed))
+      done = UIBarButtonItem(title: "Gotowe", style: .done, target: self, action: #selector(donePressed))
+    }
+    cancel.accessibilityLabel = "Anuluj"
+    done.accessibilityLabel = "Gotowe"
+    content.navigationItem.leftBarButtonItem = cancel
+    content.navigationItem.rightBarButtonItem = done
+
+    picker.datePickerMode = .time
+    if #available(iOS 13.4, *) {
+      picker.preferredDatePickerStyle = .wheels
+    }
+    picker.locale = Locale(identifier: "pl_PL")
+    // Data jest tylko nośnikiem minut od północy, bez strefy i zmiany czasu.
+    picker.timeZone = TimeZone(secondsFromGMT: 0)
+    picker.minuteInterval = step
+    picker.date = Self.date(initial)
+    picker.addTarget(self, action: #selector(changed), for: .valueChanged)
+    picker.translatesAutoresizingMaskIntoConstraints = false
+    content.view.addSubview(picker)
+    NSLayoutConstraint.activate([
+      picker.topAnchor.constraint(equalTo: content.view.safeAreaLayoutGuide.topAnchor),
+      picker.centerXAnchor.constraint(equalTo: content.view.centerXAnchor),
+    ])
+    let navigation = UINavigationController(rootViewController: content)
+    controller = navigation
+    return navigation
+  }
+
+  private static func date(_ minutes: Int) -> Date {
+    Date(timeIntervalSince1970: TimeInterval(minutes % endOfDay * 60))
+  }
+
+  /// Godzina na kółkach, w minutach od północy.
+  private var shown: Int {
+    let day = Self.endOfDay
+    let minutes = Int(picker.date.timeIntervalSince1970.rounded()) / 60
+    return (minutes % day + day) % day
+  }
+
+  /// Godzina z kółek w granicach.
+  private var value: Int {
+    if shown == 0 && maximum == Self.endOfDay {
+      return maximum
+    }
+    return min(max(shown, minimum), maximum)
+  }
+
+  @objc private func changed() {
+    let target = value
+    if target % Self.endOfDay != shown {
+      picker.setDate(Self.date(target), animated: true)
+    }
+  }
+
+  @objc private func cancelPressed() {
+    close(nil)
+  }
+
+  @objc private func donePressed() {
+    close(value)
+  }
+
+  /// Zamyka okno z odpowiedzią dla Fluttera.
+  func close(_ minutes: Int?) {
+    finish(minutes)
+    guard let controller = controller else {
+      closed?()
+      return
+    }
+    controller.dismiss(animated: true) { [weak self] in self?.closed?() }
+  }
+
+  /// Flutter dostaje odpowiedź dokładnie raz.
+  private func finish(_ minutes: Int?) {
+    let answer = self.answer
+    self.answer = nil
+    answer?(minutes)
+  }
+
+  fileprivate func dismissedBySwipe() {
+    finish(nil)
+    closed?()
+  }
+}
+
+extension TimePickerSession: UIAdaptivePresentationControllerDelegate {
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    dismissedBySwipe()
   }
 }

@@ -2020,6 +2020,9 @@ class PanelOrder {
   /// Kwota do zapłaty z dostawą (historia zamówień).
   int get billGrosze => totalGrosze + deliveryFeeGrosze;
 
+  /// To samo po rabacie: kod w zamówieniu na wynos z aplikacji (0116) albo rabat zamkniętego rachunku.
+  int get netBillGrosze => billGrosze - discountGrosze;
+
   /// Pozycje, które liczą się do rachunku.
   List<OrderItem> get active =>
       items.where((i) => i.status != OrderItemStatus.cancelled).toList();
@@ -2325,6 +2328,8 @@ class TakeawayOrder {
     required this.feeGrosze,
     required this.cash,
     required this.paid,
+    this.discountGrosze = 0,
+    this.discountLabel,
     this.cardOnDelivery = false,
     this.testPayment = false,
     this.address,
@@ -2438,6 +2443,10 @@ class TakeawayOrder {
   final List<OrderItem> items;
   final int feeGrosze;
 
+  /// Rabat z kodu gościa (0116), np. „LATO10 (−10%)”.
+  final int discountGrosze;
+  final String? discountLabel;
+
   /// Gotówka przy dostawie/odbiorze.
   final bool cash;
 
@@ -2486,7 +2495,8 @@ class TakeawayOrder {
   bool get inNewColumn => stage == TakeawayStage.placed || (stage == TakeawayStage.accepted && !kitchenDone);
   bool get inPreparingColumn => stage == TakeawayStage.accepted && kitchenDone;
 
-  int get totalGrosze => feeGrosze + active.fold(0, (sum, i) => sum + i.totalGrosze);
+  /// Do zapłaty: dania i dostawa po rabacie.
+  int get totalGrosze => feeGrosze - discountGrosze + active.fold(0, (sum, i) => sum + i.totalGrosze);
 
   factory TakeawayOrder.fromJson(Map<String, dynamic> json) => TakeawayOrder(
     id: json['id'] as String,
@@ -2503,6 +2513,8 @@ class TakeawayOrder {
       for (final i in json['order_items'] as List? ?? const []) OrderItem.fromJson(i as Map<String, dynamic>),
     ]..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
     feeGrosze: _toInt(json['delivery_fee_grosze']),
+    discountGrosze: _toInt(json['discount_grosze']),
+    discountLabel: json['discount_label'] as String?,
     cash: json['payment_choice'] == 'cash',
     cardOnDelivery: json['payment_choice'] == 'card_on_delivery',
     paid: json['payment_status'] == 'paid',
@@ -4873,7 +4885,7 @@ class InventoryCount {
   );
 }
 
-/// Wpis w petty cash: wydatek z kasy (np. cytryny) albo wpłata do kasy (np. drobne).
+/// Wpis w petty cash: wydatek z petty cash (np. cytryny) albo wpłata, czyli zasilenie petty cash z utargu.
 class PettyEntry {
   const PettyEntry({
     required this.id,
@@ -4886,7 +4898,7 @@ class PettyEntry {
 
   final String id;
 
-  /// Wydatek (pieniądze wyszły z kasy). False: wpłata do kasy.
+  /// Wydatek z petty cash. False: wpłata (zasilenie petty cash).
   final bool out;
   final String description;
   final int amountGrosze;
@@ -4922,7 +4934,8 @@ class TerminalReport {
 class DayReport {
   const DayReport({
     this.fiscalGrosze,
-    this.fiscalNetGrosze,
+    this.fiscalTaxGrosze,
+    this.salesCorrectionGrosze,
     this.terminals = const [],
     this.cashCountedGrosze,
     this.note,
@@ -4947,8 +4960,12 @@ class DayReport {
 
   final int? fiscalGrosze;
 
-  /// Sprzedaż netto (bez VAT) z raportu dobowego kasy fiskalnej: do średniego rachunku.
-  final int? fiscalNetGrosze;
+  /// Podatek z raportu dobowego kasy fiskalnej, pole „Netto z raportu” (w bazie `fiscal_net_grosze`): raport dobowy
+  /// minus ta kwota to „Netto (fiskalny)”.
+  final int? fiscalTaxGrosze;
+
+  /// Korekta sprzedaży: odejmuje się od gotówki do koperty.
+  final int? salesCorrectionGrosze;
   final List<TerminalReport> terminals;
 
   /// Sprzedaż z platform dostaw (nazwa i kwota), osobno od kasy fiskalnej.
@@ -4959,10 +4976,12 @@ class DayReport {
   final String? updatedBy;
 
   int get terminalsGrosze => terminals.fold(0, (s, t) => s + t.grosze);
+  int get platformsGrosze => platforms.fold(0, (s, t) => s + t.grosze);
 
   factory DayReport.fromJson(Map<String, dynamic> json) => DayReport(
     fiscalGrosze: json['fiscal_grosze'] == null ? null : _toInt(json['fiscal_grosze']),
-    fiscalNetGrosze: json['fiscal_net_grosze'] == null ? null : _toInt(json['fiscal_net_grosze']),
+    fiscalTaxGrosze: json['fiscal_net_grosze'] == null ? null : _toInt(json['fiscal_net_grosze']),
+    salesCorrectionGrosze: json['sales_correction_grosze'] == null ? null : _toInt(json['sales_correction_grosze']),
     terminals: TerminalReport.listFrom(json['terminals']),
     cashCountedGrosze: json['cash_counted_grosze'] == null ? null : _toInt(json['cash_counted_grosze']),
     note: json['note'] as String?,
@@ -5007,6 +5026,7 @@ class DaySummary {
     this.tipsCashGrosze = 0,
     this.tipsCardGrosze = 0,
     this.discountsGrosze = 0,
+    this.discountsCount = 0,
     this.depositsGrosze = 0,
     this.report,
     this.ordersNet = 0,
@@ -5051,8 +5071,9 @@ class DaySummary {
   final int tipsCashGrosze;
   final int tipsCardGrosze;
 
-  /// Rabaty z kodów rezerwacji odjęte od rachunków.
+  /// Łączna kwota użytych rabatów (kody rabatowe odjęte od rachunków i zamówień) i liczba rachunków z rabatem.
   final int discountsGrosze;
+  final int discountsCount;
 
   final int revenueGrosze;
   final int orders;
@@ -5071,9 +5092,6 @@ class DaySummary {
   final int pettyInGrosze;
   final List<PettyEntry> petty;
   final DayReport? report;
-
-  /// Gotówka, która powinna być w kasie: sprzedaż i napiwki gotówką, minus wydatki z petty, plus wpłaty.
-  int get expectedCashGrosze => cashGrosze + tipsCashGrosze - pettyOutGrosze + pettyInGrosze;
 
   /// Kwota z terminali: płatności kartą z napiwkami.
   int get expectedCardGrosze => cardGrosze + tipsCardGrosze;
@@ -5094,6 +5112,7 @@ class DaySummary {
     tipsCashGrosze: _toInt(json['tips_cash']),
     tipsCardGrosze: _toInt(json['tips_card']),
     discountsGrosze: _toInt(json['discounts']),
+    discountsCount: _toInt(json['discounts_count']),
     depositsGrosze: _toInt(json['deposits']),
     ordersNet: _toInt(json['orders_net']),
     revenueNetGrosze: _toInt(json['revenue_net']),
@@ -5109,39 +5128,48 @@ class DaySummary {
   );
 }
 
-/// Gotówka do koperty (8.11.2026, prośba użytkownika): raport dobowy z kasy fiskalnej minus płatności online
-/// (wpisane z raportu operatora płatności, a bez nich karta w aplikacji Table i zadatki z panelu), minus płatności
-/// z terminali (suma wpisanych terminali, a bez nich karty z panelu; bez napiwków kartą, których nie ma w raporcie),
-/// minus przelewy i inne, minus kaucja. Od 0114 (11.12.2026) też minus wydatki z kasy i plus wpłaty do kasy
-/// (petty cash): „Powinno być” w kasie to „Do koperty” plus gotówka na następny dzień, więc petty cash liczy się tu.
+/// Gotówka do koperty według wzorów użytkownika (14.12.2026):
+/// płatności gotówką = raport dobowy − terminale − płatności online − przelewy i inne,
+/// do koperty = płatności gotówką − korekta sprzedaży − zasilenie petty cash − kaucja.
+///
+/// Terminale i płatności online to kwoty wpisane z raportów, a bez nich karty i karta online z panelu. Zasilenie
+/// petty cash to wpłaty w Petty cash; wydatki idą z petty cash, więc koperty nie zmieniają.
 typedef EnvelopeCash = ({
   int fiscal,
+  int terminals,
   int online,
   bool onlineEntered,
-  int terminals,
   int other,
-  int kaucja,
-  int pettyOut,
+  int cash,
+  int correction,
   int pettyIn,
+  int kaucja,
   int total,
 });
 
-EnvelopeCash? envelopeCash(DaySummary s, {required int? fiscalGrosze, int? terminalsGrosze, int? onlineGrosze}) {
+EnvelopeCash? envelopeCash(
+  DaySummary s, {
+  required int? fiscalGrosze,
+  int? terminalsGrosze,
+  int? onlineGrosze,
+  int? correctionGrosze,
+}) {
   if (fiscalGrosze == null) return null;
-  final terminals = (terminalsGrosze ?? s.expectedCardGrosze) - s.tipsCardGrosze;
+  final terminals = terminalsGrosze ?? s.expectedCardGrosze;
   final online = onlineGrosze ?? s.cardOnlineGrosze;
-  final total =
-      fiscalGrosze - online - terminals - s.otherGrosze - s.kaucjaGrosze - s.pettyOutGrosze + s.pettyInGrosze;
+  final correction = correctionGrosze ?? 0;
+  final cash = fiscalGrosze - terminals - online - s.otherGrosze;
   return (
     fiscal: fiscalGrosze,
+    terminals: terminals,
     online: online,
     onlineEntered: onlineGrosze != null,
-    terminals: terminals,
     other: s.otherGrosze,
-    kaucja: s.kaucjaGrosze,
-    pettyOut: s.pettyOutGrosze,
+    cash: cash,
+    correction: correction,
     pettyIn: s.pettyInGrosze,
-    total: total,
+    kaucja: s.kaucjaGrosze,
+    total: cash - correction - s.pettyInGrosze - s.kaucjaGrosze,
   );
 }
 
@@ -5149,11 +5177,16 @@ EnvelopeCash? envelopeCash(DaySummary s, {required int? fiscalGrosze, int? termi
 /// następny dzień. Null: bez raportu dobowego nie ma „Do koperty”.
 int? cashShouldBe(DaySummary s, EnvelopeCash? envelope) => envelope == null ? null : envelope.total + s.cashFloatGrosze;
 
-/// „Netto (fiskalny)” (11.12.2026, prośba użytkownika): raport dobowy minus netto z raportu. Null bez jednego z nich.
-int? fiscalNetDifference(int? fiscalGrosze, int? fiscalNetGrosze) =>
-    fiscalGrosze == null || fiscalNetGrosze == null ? null : fiscalGrosze - fiscalNetGrosze;
+/// „Netto (fiskalny)”: raport dobowy minus podatek (pole „Netto z raportu”). Null bez jednego z nich.
+int? fiscalNet(int? fiscalGrosze, int? taxGrosze) =>
+    fiscalGrosze == null || taxGrosze == null ? null : fiscalGrosze - taxGrosze;
 
-/// Średni rachunek: netto z raportu dobowego (a bez niego netto z panelu) podzielone przez zamówienia netto.
+/// Kwota w polu „Netto z raportu” za duża jak na podatek: najwyższy VAT (23%) to 18,7% kwoty brutto, więc ktoś
+/// wpisał netto zamiast podatku.
+bool fiscalTaxTooHigh(int? fiscalGrosze, int? taxGrosze) =>
+    fiscalGrosze != null && taxGrosze != null && taxGrosze > fiscalGrosze * 0.19;
+
+/// Średni rachunek: „Netto (fiskalny)” (a bez niego netto z panelu) podzielone przez zamówienia netto.
 /// Null: brak zamówień.
 ({int grosze, bool fromReport})? averageBill(DaySummary s, {int? fiscalNetGrosze}) {
   if (s.ordersNet <= 0) return null;

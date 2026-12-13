@@ -312,7 +312,8 @@ class Repository {
   }
 
   /// Sprawdza kod rabatowy lokalu na dzień wizyty. Błąd, gdy kod nie działa.
-  Future<GuestDiscount> checkDiscount(String restaurantId, String code, {DateTime? startsAt}) {
+  /// [takeaway]: kod do zamówienia z dostawą albo na wynos (0116), też osobisty z Konto → Kody.
+  Future<GuestDiscount> checkDiscount(String restaurantId, String code, {DateTime? startsAt, bool takeaway = false}) {
     return _guard(() async {
       final json = await _db.rpc<Map<String, dynamic>>(
         'guest_check_discount',
@@ -320,6 +321,7 @@ class Repository {
           'p_restaurant_id': restaurantId,
           'p_code': code.trim(),
           'p_starts_at': startsAt?.toUtc().toIso8601String(),
+          if (takeaway) 'p_takeaway': true,
         },
       );
       return GuestDiscount.fromJson(json);
@@ -603,11 +605,12 @@ class Repository {
   static const _orderColumns =
       'id, restaurant_id, kind, number, fulfillment, opened_at, delivery_address, delivery_fee_grosze, '
       'payment_choice, payment_status, payment_test, promised_at, reject_reason, scheduled_for, delivered_at, '
+      'discount_grosze, discount_label, '
       'restaurants(name, phone, address, city), order_items(name, quantity, unit_price_grosze, variant, addons, note, status)';
 
-  /// Składa zamówienie. Ceny liczy baza z menu. Zwraca numer zamówienia.
+  /// Składa zamówienie. Ceny i rabat z [discountCode] liczy baza z menu. Zwraca numer w bazie i kwotę do zapłaty.
   /// [scheduledFor]: na godzinę (odbiór albo dostawa). Null: jak najszybciej.
-  Future<String> placeOrder({
+  Future<({String id, int totalGrosze})> placeOrder({
     required String restaurantId,
     required OrderKind kind,
     required List<CartLine> lines,
@@ -619,6 +622,7 @@ class Repository {
     String? addressNote,
     DateTime? scheduledFor,
     GeoPoint? addressPoint,
+    String? discountCode,
   }) {
     return _guard(() async {
       final json = await _db.rpc<Map<String, dynamic>>('guest_place_order', params: {
@@ -635,8 +639,9 @@ class Repository {
         if (addressNote != null && addressNote.trim().isNotEmpty) 'p_address_note': addressNote.trim(),
         // Położenie adresu dostawy (0108): baza liczy z niego odległość i opłatę według stref lokalu.
         if (addressPoint != null) ...{'p_lat': addressPoint.lat, 'p_lng': addressPoint.lng},
+        if (discountCode != null && discountCode.trim().isNotEmpty) 'p_discount_code': discountCode.trim(),
       });
-      return json['id'] as String;
+      return (id: json['id'] as String, totalGrosze: (json['total_grosze'] as num).toInt());
     });
   }
 
