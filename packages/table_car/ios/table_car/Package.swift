@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "table_car",
     platforms: [
-        .iOS("13.0")
+        .iOS("14.0")
     ],
     products: [
         .library(name: "table-car", targets: ["table_car"])
