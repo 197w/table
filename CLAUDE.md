@@ -135,6 +135,11 @@ Z użytkownikiem rozmawiamy po polsku. Teksty w aplikacjach i komentarze w kodzi
   `MAPBOX_TOKEN` (publiczny klucz Mapbox do mapy dostawców; dodany 14.11.2026 na prośbę użytkownika, ten sam co
   w env.json; bez niego mapa jest bez kafelków).
 - Link do pierwszej instalacji: `<SUPABASE_URL>/storage/v1/object/public/panel-releases/windows/TablePanelSetup.exe`.
+- W `panel-releases/windows` zostają tylko dwa najnowsze instalatory (16.12.2026, prośba użytkownika: „usuń poprzednie
+  wersje aplikacji i zostaw ostatnie dwie najnowsze”, brakowało miejsca w Supabase; usunięte 0.2.0–0.59.0, 1,06 GB).
+  Wydanie po publikacji samo kasuje starsze (`.github/scripts/prune-panel-releases.ps1`, Storage API kluczem
+  serwisowym; baza nie pozwala usuwać plików SQL-em, trigger `storage.protect_delete`), a ręcznie robi to workflow
+  „Sprzątanie wydań panelu” (z próbą bez kasowania). Wrócić da się więc najwyżej do poprzedniej wersji.
 
 ## Uruchamianie
 

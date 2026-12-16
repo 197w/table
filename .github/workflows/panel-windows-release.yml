@@ -148,3 +148,9 @@ jobs:
           Send-File 'latest.json' 'latest.json' 'application/json' 'max-age=60'
           Write-Output "Opublikowano wersję $version."
           Write-Output "Link do pierwszej instalacji: $env:SUPABASE_URL/storage/v1/object/public/panel-releases/windows/TablePanelSetup.exe"
+
+      # Miejsce w Supabase: zostają tylko dwa najnowsze instalatory (do tej wersji da się jeszcze wrócić).
+      - name: Usunięcie starych wersji
+        env:
+          KEEP: '2'
+        run: ./.github/scripts/prune-panel-releases.ps1

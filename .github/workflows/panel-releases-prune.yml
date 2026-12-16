@@ -1,0 +1,35 @@
+# Sprzątanie starych instalatorów panelu w Supabase (panel-releases/windows). Wydanie panelu robi to samo po każdej
+# publikacji; ten workflow uruchamia się ręcznie w zakładce Actions, np. najpierw z próbą bez kasowania.
+name: Sprzątanie wydań panelu
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: 'Ile najnowszych wersji zostawić'
+        required: true
+        default: '2'
+      dry_run:
+        description: 'Tylko pokaż, co zostałoby usunięte'
+        type: boolean
+        default: true
+
+concurrency:
+  group: panel-windows-release
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Usunięcie starych instalatorów
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sprzątanie
+        shell: pwsh
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KEEP: ${{ inputs.keep }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: ./.github/scripts/prune-panel-releases.ps1
