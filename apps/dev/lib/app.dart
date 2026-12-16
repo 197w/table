@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 import 'package:table_panel/app/panel_theme.dart';
@@ -11,6 +12,7 @@ import 'integrations_screen.dart';
 import 'reports_screen.dart';
 import 'restaurants_screen.dart';
 import 'site_requests_screen.dart';
+import 'team_screen.dart';
 
 export 'data.dart';
 
@@ -39,7 +41,8 @@ class TableDevApp extends StatelessWidget {
   );
 }
 
-/// Bez sesji logowanie, z sesją sprawdzenie, czy konto jest w zespole (`dev_me`).
+/// Bez sesji logowanie, z sesją stan konta (`dev_account`, 0118): spoza zespołu brak dostępu, z hasłem tymczasowym
+/// najpierw własne hasło (po terminie hasła tymczasowego prośba o nowe), potem TableDev.
 class _AuthGate extends StatefulWidget {
   const _AuthGate({required this.repository});
 
@@ -52,19 +55,25 @@ class _AuthGate extends StatefulWidget {
 class _AuthGateState extends State<_AuthGate> {
   StreamSubscription<Object?>? _auth;
   late bool _signedIn = widget.repository.signedIn;
-  Future<bool>? _dev;
+  Future<DevLogin>? _account;
 
   @override
   void initState() {
     super.initState();
-    if (_signedIn) _dev = widget.repository.isDev();
+    if (_signedIn) _account = widget.repository.account();
     _auth = widget.repository.authChanges.listen((_) {
       final now = widget.repository.signedIn;
       if (now == _signedIn) return;
       setState(() {
         _signedIn = now;
-        _dev = now ? widget.repository.isDev() : null;
+        _account = now ? widget.repository.account() : null;
       });
+    });
+  }
+
+  void _reload() {
+    setState(() {
+      _account = widget.repository.account();
     });
   }
 
@@ -78,16 +87,19 @@ class _AuthGateState extends State<_AuthGate> {
   Widget build(BuildContext context) {
     final repo = widget.repository;
     if (!_signedIn) return LoginScreen(repository: repo);
-    return FutureBuilder<bool>(
-      future: _dev,
+    return FutureBuilder<DevLogin>(
+      future: _account,
       builder: (context, snap) {
         if (snap.hasError) {
-          return Scaffold(
-            body: ErrorView(error: snap.error!, onRetry: () => setState(() => _dev = repo.isDev())),
-          );
+          return Scaffold(body: ErrorView(error: snap.error!, onRetry: _reload));
         }
-        if (!snap.hasData) return const Scaffold(body: LoadingView());
-        if (snap.data != true) return _NoAccess(repository: repo);
+        final account = snap.data;
+        if (account == null) return const Scaffold(body: LoadingView());
+        if (!account.member) return _NoAccess(repository: repo);
+        if (account.expired) return _TemporaryExpired(repository: repo, until: account.validUntil);
+        if (account.mustChangePassword) {
+          return SetPasswordScreen(repository: repo, validUntil: account.validUntil, onDone: _reload);
+        }
         return DevShell(repository: repo);
       },
     );
@@ -200,8 +212,163 @@ class _NoAccess extends StatelessWidget {
               Text('To konto nie ma dostępu do TableDev', style: text.headlineSmall),
               const SizedBox(height: 8),
               Text(
-                '${repository.email ?? 'Konto'} nie jest w zespole Table. Dostęp daje wpis w tabeli '
-                'private.table_devs w Supabase.',
+                '${repository.email ?? 'Konto'} nie jest w zespole Table. Dostęp daje ktoś z zespołu w TableDev: '
+                'Zespół → Pracownicy → „Dodaj pracownika”.',
+                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 20),
+              OutlinedButton(onPressed: repository.signOut, child: const Text('Wyloguj się')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pierwsze logowanie z hasłem tymczasowym (16.12.2026, prośba użytkownika: „tworzy się tymczasowe hasło które
+/// pracownik zmienia przy pierwszym logowaniu (od razu dodaj to w logowaniu)”): dopóki osoba nie ustawi własnego
+/// hasła, TableDev pokazuje tylko to okno, a baza nie wpuszcza jej do żadnej funkcji zespołu.
+class SetPasswordScreen extends StatefulWidget {
+  const SetPasswordScreen({super.key, required this.repository, required this.onDone, this.validUntil});
+
+  final DevRepository repository;
+  final VoidCallback onDone;
+  final DateTime? validUntil;
+
+  /// Najkrótsze hasło, które przyjmuje TableDev (Supabase może wymagać więcej i wtedy to powie).
+  static const minLength = 8;
+
+  @override
+  State<SetPasswordScreen> createState() => _SetPasswordScreenState();
+}
+
+class _SetPasswordScreenState extends State<SetPasswordScreen> {
+  final _password = TextEditingController();
+  final _repeat = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _repeat.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final password = _password.text;
+    final error = password.isEmpty
+        ? 'Wpisz nowe hasło.'
+        : password.length < SetPasswordScreen.minLength
+        ? 'Hasło musi mieć co najmniej ${SetPasswordScreen.minLength} znaków.'
+        : password != _repeat.text
+        ? 'Hasła się różnią. Wpisz to samo hasło dwa razy.'
+        : null;
+    setState(() => _error = error);
+    if (error != null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.changePassword(password);
+      if (!mounted) return;
+      showMessage(context, 'Hasło ustawione. Od teraz logujesz się nim.', tone: ToastTone.success);
+      widget.onDone();
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final until = widget.validUntil;
+    return Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 400,
+          child: AutofillGroup(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const TableMark(width: 34),
+                    const SizedBox(width: 14),
+                    Text('Ustaw własne hasło', style: text.headlineSmall),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Logujesz się hasłem tymczasowym'
+                  '${until == null ? '' : ' (działa do ${DateFormat('d.MM.y, HH:mm', 'pl_PL').format(until)})'}. '
+                  'Zanim wejdziesz do TableDev, ustaw własne hasło do konta ${widget.repository.email ?? ''}.',
+                  style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 24),
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  autofocus: true,
+                  autofillHints: const [AutofillHints.newPassword],
+                  decoration: const InputDecoration(
+                    labelText: 'Nowe hasło',
+                    helperText: 'Co najmniej ${SetPasswordScreen.minLength} znaków, inne niż tymczasowe.',
+                  ),
+                  onSubmitted: (_) => _save(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _repeat,
+                  obscureText: true,
+                  autofillHints: const [AutofillHints.newPassword],
+                  decoration: const InputDecoration(labelText: 'Powtórz nowe hasło'),
+                  onSubmitted: (_) => _save(),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(_error!, style: text.bodyMedium?.copyWith(color: AppColors.error)),
+                ],
+                const SizedBox(height: 20),
+                FilledButton(onPressed: _busy ? null : _save, child: const Text('Ustaw hasło i wejdź')),
+                const SizedBox(height: 8),
+                TextButton(onPressed: _busy ? null : widget.repository.signOut, child: const Text('Wyloguj się')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hasło tymczasowe po terminie (7 dni): wejść się nie da, nowe nadaje ktoś z zespołu.
+class _TemporaryExpired extends StatelessWidget {
+  const _TemporaryExpired({required this.repository, this.until});
+
+  final DevRepository repository;
+  final DateTime? until;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final when = until;
+    return Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Hasło tymczasowe wygasło', style: text.headlineSmall),
+              const SizedBox(height: 8),
+              Text(
+                '${repository.email ?? 'To konto'} miało hasło tymczasowe'
+                '${when == null ? '' : ' ważne do ${DateFormat('d.MM.y, HH:mm', 'pl_PL').format(when)}'}. '
+                'Poproś kogoś z zespołu Table o nowe: Zespół → Pracownicy → „Nowe hasło”.',
                 style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: 20),
@@ -217,7 +384,8 @@ class _NoAccess extends StatelessWidget {
 /// Grupy w górnym pasku, jak `PanelSection` w panelu.
 enum DevGroup {
   restaurants('Lokale', AppIcons.storefront),
-  apps('Aplikacje', AppIcons.squaresFour);
+  apps('Aplikacje', AppIcons.squaresFour),
+  team('Zespół', AppIcons.usersThree);
 
   const DevGroup(this.label, this.icon);
 
@@ -231,7 +399,8 @@ enum DevTab {
   search(DevGroup.restaurants, 'Wyszukiwarka', AppIcons.search),
   requests(DevGroup.restaurants, 'Zgłoszenia', AppIcons.envelope),
   reports(DevGroup.apps, 'Błędy i problemy', AppIcons.bug),
-  integrations(DevGroup.apps, 'Integracje', AppIcons.robot);
+  integrations(DevGroup.apps, 'Integracje', AppIcons.robot),
+  team(DevGroup.team, 'Pracownicy', AppIcons.users);
 
   const DevTab(this.group, this.label, this.icon);
 
@@ -309,6 +478,7 @@ class _DevShellState extends State<DevShell> {
       DevTab.requests => SiteRequestsScreen(repository: repo, onChanged: _loadBadges),
       DevTab.reports => ReportsScreen(repository: repo, onChanged: _loadBadges),
       DevTab.integrations => IntegrationsScreen(repository: repo),
+      DevTab.team => TeamScreen(repository: repo),
     };
     return Scaffold(
       backgroundColor: PanelDepth.content,

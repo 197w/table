@@ -476,7 +476,7 @@ class _RestaurantSwitcher extends ConsumerWidget {
   }
 }
 
-enum _MemberAction { endShift, startShift, accountSignOut }
+enum _MemberAction { endShift, startShift, accountSignOut, remoteExit }
 
 /// Zalogowany pracownik w prawym rogu: kółko z inicjałami. Po kliknięciu jego kod i „Zakończ zmianę”, a niżej
 /// „Wejdź na zmianę” i konto restauracji. „Wyloguj” jest osobną ikoną obok motywu.
@@ -493,6 +493,7 @@ class _MemberMenu extends ConsumerWidget {
     final code = person == null ? null : ref.watch(staffCodesProvider(restaurant.id)).value?[person.memberId];
     final email = ref.watch(repositoryProvider).email;
     final version = ref.watch(panelVersionProvider).value;
+    final remote = ref.watch(remoteControlProvider);
     final since = person?.shiftStartedAt;
     final initials = person == null
         ? ''
@@ -519,6 +520,7 @@ class _MemberMenu extends ConsumerWidget {
         _MemberAction.endShift => EndShiftDialog.open(context, person!),
         _MemberAction.startShift => ShiftScreen.open(context),
         _MemberAction.accountSignOut => signOutRestaurantAccount(context, ref),
+        _MemberAction.remoteExit => remote?.exit(),
       },
       itemBuilder: (context) => [
         PopupMenuItem(
@@ -571,7 +573,11 @@ class _MemberMenu extends ConsumerWidget {
             style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
         ),
-        action(_MemberAction.accountSignOut, AppIcons.lock, 'Wyloguj konto restauracji', muted: true),
+        // Zdalne sterowanie z TableDev: wylogowanie konta wylogowałoby TableDev, więc jest wyjście z panelu.
+        if (remote != null)
+          action(_MemberAction.remoteExit, AppIcons.signOut, 'Wyjdź ze zdalnego sterowania')
+        else
+          action(_MemberAction.accountSignOut, AppIcons.lock, 'Wyloguj konto restauracji', muted: true),
       ],
       child: Container(
         width: 38,

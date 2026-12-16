@@ -85,8 +85,9 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter 
   równe godziny.
 - `apps/dev`: TableDev, narzędzie zespołu Table na komputery (Windows i macOS, identyfikator macOS `pl.table.dev`,
   od 10.12.2026), w wyglądzie panelu (zależność `table_panel`): lokale (wyszukiwarka, strona lokalu z danymi
-  właściciela do zmiany i statystykami jak w panelu, weryfikacja lokali i zamówienia Pro ze strony Table), zgłoszenia
-  błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API dla botów. Opis niżej w „TableDev i zgłoszenia
+  właściciela do zmiany i statystykami jak w panelu, zdalne sterowanie panelem lokalu, weryfikacja lokali
+  i zamówienia Pro ze strony Table), zgłoszenia błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API
+  dla botów, pracownicy zespołu Table z hasłem tymczasowym. Opis niżej w „TableDev i zgłoszenia
   błędów”.
 - `packages/table_core`: wspólny motyw, czcionka Geist, ikony Phosphor, formatery, widżety i konfiguracja.
 - `packages/table_glass`: wtyczka Flutter tylko na iOS (Swift, `TableGlassPlugin`, CocoaPods i Swift Package jak
@@ -169,7 +170,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0117, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0118, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1630,6 +1631,43 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   poziomie kierownika. Sprawdzone testem z wycofaniem: bez znacznika i dla innego lokalu odmowa, konto spoza
   zespołu odmowa także ze znacznikiem. Test: `apps/dev/test/table_dev_test.dart` („lokal: dane właściciela do
   zmiany i statystyki jak w panelu”).
+
+- Pracownicy zespołu i zdalne sterowanie (16.12.2026, prośby użytkownika: „do TableDev dodaj »Pracownicy«
+  możliwość utworzenia konta dla pracownika dodaje się maila i tworzy się tymczasowe hasło które pracownik zmienia
+  przy pierwszym logowaniu (od razu dodaj to w logowaniu)” oraz „w tabledev w restauracjach dodaj przycisk »Zdalne
+  sterowanie« po wciśnięciu pokazuje panel który jest w Table dodaj też jakiś przycisk żeby można było wyjść z tego
+  panelu”; migracja 0118). „Pracownicy” to zespół Table, czyli osoby z dostępem do TableDev, nie pracownicy lokali.
+  Grupa „Zespół” → zakładka „Pracownicy” (`team_screen.dart`, `TeamScreen`): lista z `dev_team` (e-mail, „Ty”, kto
+  dodał, stan: Aktywny / Czeka na pierwsze logowanie z datą ważności hasła / Hasło tymczasowe wygasło, ostatnie
+  logowanie), „Dodaj pracownika” (e-mail), „Nowe hasło” tylko dla osoby, która nie ustawiła jeszcze własnego,
+  i „Usuń” z potwierdzeniem (`dev_team_remove`; siebie nie można, konto Table zostaje, jej zdalne sterowanie się
+  kończy). Konto zakłada funkcja Edge `tabledev-team` (JWT; wpuszcza tylko `dev_me`; klucz serwisowy):
+  `action: create` z e-mailem tworzy konto z potwierdzonym e-mailem i losowym hasłem tymczasowym (trzy grupy po
+  cztery znaki bez mylących liter, np. „Kx7m-Pq3r-Zt9w”), a konto, które już ma własne hasło i się logowało,
+  dostaje sam dostęp bez zmiany hasła (`existing: true`); `action: reset` z `user_id` daje nowe hasło tymczasowe.
+  Hasło widać raz w oknie (`AccountDialog`, „Kopiuj e-mail i hasło”), w bazie zostaje tylko odcisk hasła
+  z `auth.users` z chwili nadania (`private.table_devs.temp_password_hash`, `temp_password_until` = 7 dni,
+  `must_change_password`, `added_by`; `dev_team_lookup` i `dev_team_register` tylko dla roli serwisowej).
+  Logowanie (`_AuthGate` w `app.dart`, `dev_account`): spoza zespołu „brak dostępu”, po terminie hasła
+  tymczasowego „Hasło tymczasowe wygasło”, z hasłem tymczasowym najpierw `SetPasswordScreen` (nowe hasło dwa razy,
+  od 8 znaków; `auth.updateUser`, potem `dev_password_changed` sprawdza, że odcisk w `auth.users` jest już inny,
+  i zdejmuje wymóg). Dopóki hasło jest tymczasowe, `private.is_table_dev` go nie wpuszcza, więc żadna funkcja `dev_*`
+  nie działa. Dostęp w SQL (`insert into private.table_devs`) dalej działa jak dotąd.
+  Zdalne sterowanie: „Zdalne sterowanie” w nagłówku strony lokalu otwiera na całe okno prawdziwy panel lokalu
+  (`remote_control.dart`, `RemoteControlScreen`: `PanelApp` w `ProviderScope` z `remotePanelOverrides`: jeden lokal
+  z rolą właściciela, pracownik „Zespół Table” na koncie bez wylogowania po bezczynności i z pełnym dostępem, bez
+  aktualizacji panelu, wyciszone dźwięki, zawsze ciemny motyw). Nad panelem pasek „Zdalne sterowanie · lokal” z „Wyjdź
+  z panelu”, a w panelu menu pod kółkiem pracownika ma „Wyjdź ze zdalnego sterowania” zamiast wylogowania konta
+  restauracji (`remoteControlProvider`, `RemoteControl` w `apps/panel/lib/data/providers.dart`; w zdalnym sterowaniu
+  panel nie stawia własnego `ToastHost`, bo powiadomienia pokazuje TableDev). Baza: `dev_remote_start` otwiera sesję
+  (`private.dev_remote_sessions`) na 30 minut i zwraca lokal jak `panel_my_restaurants`, TableDev co 5 minut
+  przedłuża ją `dev_remote_keepalive` (gdy sesja się skończyła, panel się zamyka z komunikatem), wyjście kończy ją
+  `dev_remote_end`. Gdy panel wczytuje lokal ponownie (po zmianie rozszerzeń, zamknięcia dnia, widoczności), bierze
+  go z `dev_remote_restaurant` (tylko w otwartej sesji). W otwartej sesji `private.has_staff_role` przepuszcza tę osobę w tym lokalu jak właściciela
+  (`private.dev_remote`), więc działają wszystkie funkcje `panel_*`, zasady RLS, Realtime i Storage; zmiany zapisują
+  się bez pracownika lokalu, jak z konta restauracji. Historia ostatnich 20 sesji jest w Informacjach lokalu
+  („Zdalne sterowanie”, `dev_remote_history`). Testy: `apps/dev/test/table_dev_test.dart` (logowanie z hasłem
+  tymczasowym, pracownicy, zdalne sterowanie z udawanym panelem i nadpisania panelu).
 
 ## Zasady projektu
 

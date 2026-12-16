@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -10,6 +12,7 @@ import 'package:table_panel/shared/panel_widgets.dart';
 import 'package:table_panel/shared/side_panel.dart';
 
 import 'data.dart';
+import 'remote_control.dart';
 import 'reports_screen.dart' show whenText;
 import 'restaurant_stats.dart';
 import 'ui.dart';
@@ -42,6 +45,14 @@ String _role(String role) => switch (role) {
 
 String _date(DateTime d) => DateFormat('d MMM y, HH:mm', 'pl_PL').format(d);
 
+/// Sesja zdalnego sterowania: kto i jak długo, np. „ola@table.pl · do 14:35 (25 min)” albo „… · trwa”.
+String _visitText(RemoteVisit v) {
+  final end = v.endedAt;
+  if (v.active || end == null) return '${v.email} · trwa';
+  final minutes = end.difference(v.startedAt).inMinutes;
+  return '${v.email} · do ${DateFormat('HH:mm', 'pl_PL').format(end)} (${minutes < 1 ? 'poniżej minuty' : '$minutes min'})';
+}
+
 /// Zakładki strony lokalu.
 enum RestaurantTab {
   info('Informacje'),
@@ -56,7 +67,8 @@ enum RestaurantTab {
 /// na całym ekranie, a nie po prawej stronie”; wcześniej okno przy prawej krawędzi). U góry „‹ Wróć” do listy, nazwa,
 /// stan i decyzje („Zweryfikuj” i „Odrzuć” lokal zgłoszony ze strony, „Włącz Pro” i „Odrzuć zamówienie”), pod nimi
 /// zakładki: Informacje (`dev_restaurant`: lokal, aktywność, dane właściciela do zmiany, konta, zamówienia Pro),
-/// Statystyki i Statystyki zespołu (ekrany panelu z danymi z `dev_*`, [devStatsOverrides]).
+/// Statystyki i Statystyki zespołu (ekrany panelu z danymi z `dev_*`, [devStatsOverrides]). „Zdalne sterowanie”
+/// (0118) otwiera na całe okno panel tego lokalu ([RemoteControlScreen]); historia sesji jest w Informacjach.
 /// [request]: zgłoszenie ze strony, z którego otwarto lokal (dane do faktury przy Pro).
 class RestaurantPage extends StatefulWidget {
   const RestaurantPage({
@@ -90,6 +102,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
   DevRestaurantDetails? _details;
   Object? _error;
   bool _busy = false;
+
+  /// Ostatnie sesje zdalnego sterowania (null: jeszcze się wczytują albo baza ich nie dała).
+  List<RemoteVisit>? _remote;
   RestaurantTab _tab = RestaurantTab.info;
   late final _statsRepository = DevStatsRepository(widget.repository);
   PanelRestaurant? _panelRestaurant;
@@ -104,6 +119,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   }
 
   Future<void> _load() async {
+    unawaited(_loadRemote());
     try {
       final d = await widget.repository.restaurant(widget.id);
       if (mounted) {
@@ -117,6 +133,28 @@ class _RestaurantPageState extends State<RestaurantPage> {
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  Future<void> _loadRemote() async {
+    try {
+      final visits = await widget.repository.remoteHistory(widget.id);
+      if (mounted) setState(() => _remote = visits);
+    } catch (_) {
+      // Historia jest dodatkiem do strony lokalu.
+    }
+  }
+
+  /// Panel lokalu na całe okno; po wyjściu strona wczytuje się od nowa (zmiany z panelu, historia sesji).
+  Future<void> _openRemote(String name) async {
+    await RemoteControlScreen.open(
+      context,
+      repository: widget.repository,
+      restaurantId: widget.id,
+      restaurantName: name,
+    );
+    if (!mounted) return;
+    await _load();
+    if (mounted) setState(() => _statsVersion++);
   }
 
   Future<void> _decide(Future<void> Function(Decision d) action, Future<Decision?> ask, String done) async {
@@ -293,9 +331,20 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ],
                   ),
                 ),
-                if (decisions.isNotEmpty) ...[
+                if (r != null) ...[
                   const SizedBox(width: 16),
-                  Wrap(spacing: 8, runSpacing: 8, children: decisions),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _openRemote(r.name),
+                        icon: const Glyph(AppIcons.monitor, size: 16),
+                        label: const Text('Zdalne sterowanie'),
+                      ),
+                      ...decisions,
+                    ],
+                  ),
                 ],
               ],
             ),
@@ -336,6 +385,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ? 'Plan Pro włączaj dopiero po wpłacie za fakturę.'
                   : null,
               onSaveOwner: _saveOwner,
+              remote: _remote,
             ),
             RestaurantTab.stats => const StatsScreen(),
             RestaurantTab.team => const TeamStatsScreen(),
@@ -354,12 +404,21 @@ class _RestaurantPageState extends State<RestaurantPage> {
 /// Informacje o lokalu: po lewej lokal i aktywność, po prawej dane właściciela, konta i zamówienia Pro (na wąskim
 /// oknie jedno pod drugim).
 class _InfoTab extends StatelessWidget {
-  const _InfoTab({required this.details, required this.request, required this.hint, required this.onSaveOwner});
+  const _InfoTab({
+    required this.details,
+    required this.request,
+    required this.hint,
+    required this.onSaveOwner,
+    this.remote,
+  });
 
   final DevRestaurantDetails details;
   final SiteRequest? request;
   final String? hint;
   final Future<void> Function(Map<String, String> owner) onSaveOwner;
+
+  /// Ostatnie sesje zdalnego sterowania lokalu.
+  final List<RemoteVisit>? remote;
 
   @override
   Widget build(BuildContext context) {
@@ -437,6 +496,18 @@ class _InfoTab extends StatelessWidget {
             ),
         ],
       ),
+      if (remote case final visits?)
+        FactGroup(
+          title: 'Zdalne sterowanie',
+          children: [
+            if (visits.isEmpty)
+              Text(
+                'Nikt z zespołu nie otwierał jeszcze panelu tego lokalu.',
+                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+              ),
+            for (final v in visits) FactRow(whenText(v.startedAt), _visitText(v)),
+          ],
+        ),
       if (d.proOrders.isNotEmpty)
         FactGroup(
           title: 'Zamówienia Pro',

@@ -1,11 +1,17 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
 import 'package:table_core/table_core.dart';
 import 'package:table_dev/app.dart';
 import 'package:table_dev/integrations_screen.dart';
+import 'package:table_dev/remote_control.dart';
 import 'package:table_dev/reports_screen.dart';
+import 'package:table_panel/app/updater.dart' show availableUpdateProvider;
+import 'package:table_panel/data/models.dart' show PanelRestaurant;
+import 'package:table_panel/data/providers.dart';
 import 'package:table_panel/shared/side_panel.dart' show SheetField;
 
 Map<String, dynamic> _card(String id, String name, {bool verified = false, String? verification, bool pro = false}) => {
@@ -205,6 +211,103 @@ class _FakeRepo extends DevRepository {
     this.owner = {for (final e in owner.entries) if (e.value.isNotEmpty) e.key: e.value};
   }
 
+  // Logowanie z hasłem tymczasowym i pracownicy zespołu (0118).
+  DevLogin login = const DevLogin(member: true);
+
+  @override
+  bool get signedIn => true;
+
+  @override
+  Stream<AuthState> get authChanges => const Stream.empty();
+
+  @override
+  Future<DevLogin> account() async => login;
+
+  @override
+  Future<void> changePassword(String password) async {
+    calls.add('password:$password');
+    login = const DevLogin(member: true);
+  }
+
+  List<TeamMember> members = [
+    TeamMember(userId: 'u1', email: 'dev@table.test', addedAt: DateTime(2026, 12, 10), me: true),
+    TeamMember(
+      userId: 'u2',
+      email: 'nowy@table.test',
+      addedBy: 'dev@table.test',
+      addedAt: DateTime(2026, 12, 15),
+      mustChangePassword: true,
+      validUntil: DateTime(2099, 12, 22, 14, 5),
+    ),
+    TeamMember(
+      userId: 'u3',
+      email: 'stary@table.test',
+      addedAt: DateTime(2026, 12, 11),
+      lastSignInAt: DateTime(2026, 12, 16, 9, 30),
+    ),
+  ];
+
+  @override
+  Future<List<TeamMember>> team() async => members;
+
+  @override
+  Future<TeamAccount> addTeamMember(String email) async {
+    calls.add('add:$email');
+    members = [...members, TeamMember(userId: 'u4', email: email, mustChangePassword: true, validUntil: DateTime(2099, 12, 23))];
+    return TeamAccount(email: email, password: 'Kx7m-Pq3r-Zt9w', validUntil: DateTime(2099, 12, 23, 14, 5));
+  }
+
+  @override
+  Future<TeamAccount> resetTeamPassword(String userId) async {
+    calls.add('reset:$userId');
+    return TeamAccount(email: 'nowy@table.test', password: 'Ab3d-Ef4g-Hj5k', validUntil: DateTime(2099, 12, 23, 14, 5));
+  }
+
+  @override
+  Future<void> removeTeamMember(String userId) async {
+    calls.add('remove:$userId');
+    members = [for (final m in members) if (m.userId != userId) m];
+  }
+
+  // Zdalne sterowanie (0118).
+  List<RemoteVisit> visits = [];
+
+  @override
+  Future<RemoteSession> startRemote(String restaurantId) async {
+    calls.add('remote:start:$restaurantId');
+    return RemoteSession(
+      id: 's1',
+      expiresAt: DateTime.now().add(const Duration(minutes: 30)),
+      restaurant: {
+        'id': restaurantId,
+        'name': 'Pierogarnia Na Mostku',
+        'city': 'Białystok',
+        'plan': 'pro',
+        'role': 'owner',
+        'listed': true,
+        'day_close': '00:00',
+        'removed_extensions': <String>[],
+      },
+    );
+  }
+
+  @override
+  Future<DateTime> keepRemote(String sessionId) async {
+    calls.add('remote:keep:$sessionId');
+    return DateTime.now().add(const Duration(minutes: 30));
+  }
+
+  @override
+  Future<void> endRemote(String sessionId) async {
+    calls.add('remote:end:$sessionId');
+    visits = [
+      RemoteVisit(email: 'dev@table.test', startedAt: DateTime(2026, 12, 16, 10), endedAt: DateTime(2026, 12, 16, 10, 25)),
+    ];
+  }
+
+  @override
+  Future<List<RemoteVisit>> remoteHistory(String restaurantId) async => visits;
+
   /// Statystyki lokalu jak z funkcji `dev_*` (0115).
   @override
   Future<dynamic> statsRpc(String function, Map<String, dynamic> params) async {
@@ -239,7 +342,8 @@ class _FakeRepo extends DevRepository {
   }
 }
 
-Future<void> _boot(WidgetTester tester, Widget child, {Size size = const Size(1400, 1000)}) async {
+/// [app]: [child] to cała aplikacja z własnym `MaterialApp` (np. [TableDevApp]).
+Future<void> _boot(WidgetTester tester, Widget child, {Size size = const Size(1400, 1000), bool app = false}) async {
   await initializeDateFormatting('pl_PL');
   await tester.runAsync(() async {
     final loader = FontLoader('packages/table_core/Geist');
@@ -252,11 +356,13 @@ Future<void> _boot(WidgetTester tester, Widget child, {Size size = const Size(14
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: devTheme(),
-      builder: (context, child) => ToastHost(child: child!),
-      home: child,
-    ),
+    app
+        ? child
+        : MaterialApp(
+            theme: devTheme(),
+            builder: (context, child) => ToastHost(child: child!),
+            home: child,
+          ),
   );
   await tester.pumpAndSettle();
 }
@@ -454,5 +560,187 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('tdv_${'ab' * 24}'), findsNothing);
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('logowanie: hasło tymczasowe do zmiany przed wejściem, po terminie i konto spoza zespołu', (tester) async {
+    final repo = _FakeRepo()..login = DevLogin(member: true, mustChangePassword: true, validUntil: DateTime(2099, 12, 22, 14, 5));
+    await _boot(tester, TableDevApp(repository: repo), app: true);
+    // Zamiast TableDev tylko ustawienie hasła.
+    expect(find.text('Ustaw własne hasło'), findsOneWidget);
+    expect(find.textContaining('działa do 22.12.2099, 14:05'), findsOneWidget);
+    expect(find.text('Ostatnio wyszukiwane'), findsNothing);
+
+    Finder field(String label) => find.widgetWithText(TextField, label);
+    final save = find.widgetWithText(FilledButton, 'Ustaw hasło i wejdź');
+    await tester.enterText(field('Nowe hasło'), 'krotkie');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Hasło musi mieć co najmniej 8 znaków.'), findsOneWidget);
+    await tester.enterText(field('Nowe hasło'), 'MojeNoweHaslo7');
+    await tester.enterText(field('Powtórz nowe hasło'), 'MojeNoweHaslo8');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Hasła się różnią. Wpisz to samo hasło dwa razy.'), findsOneWidget);
+    expect(repo.calls.where((c) => c.startsWith('password:')), isEmpty);
+    await tester.enterText(field('Powtórz nowe hasło'), 'MojeNoweHaslo7');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('password:MojeNoweHaslo7'));
+    // Po zmianie od razu TableDev.
+    expect(find.text('Ostatnio wyszukiwane'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    // Hasło tymczasowe po terminie: wejść się nie da.
+    final expired = _FakeRepo()
+      ..login = DevLogin(member: true, mustChangePassword: true, expired: true, validUntil: DateTime(2026, 12, 9, 8));
+    await tester.pumpWidget(TableDevApp(repository: expired));
+    await tester.pumpAndSettle();
+    expect(find.text('Hasło tymczasowe wygasło'), findsOneWidget);
+    expect(find.textContaining('ważne do 9.12.2026, 08:00'), findsOneWidget);
+    expect(find.text('Ustaw własne hasło'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    // Konto spoza zespołu.
+    final outsider = _FakeRepo()..login = const DevLogin(member: false);
+    await tester.pumpWidget(TableDevApp(repository: outsider));
+    await tester.pumpAndSettle();
+    expect(find.text('To konto nie ma dostępu do TableDev'), findsOneWidget);
+    expect(find.textContaining('Zespół → Pracownicy'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('pracownicy: zespół, nowe konto z hasłem tymczasowym pokazanym raz, nowe hasło i usunięcie', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo));
+    await tester.tap(find.byTooltip('Zespół'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pracownicy'), findsWidgets);
+    // Swój wiersz z „Ty” (e-mail jest też w górnym pasku).
+    expect(find.text('Ty'), findsOneWidget);
+    expect(find.text('dodał(a) dev@table.test · w zespole od 15.12.2026'), findsOneWidget);
+    expect(find.text('Czeka na pierwsze logowanie'), findsOneWidget);
+    expect(find.text('hasło tymczasowe do 22.12.2099, 14:05'), findsOneWidget);
+    expect(find.text('Aktywny'), findsNWidgets(2));
+    expect(find.text('jeszcze nie'), findsNWidgets(2));
+    // Siebie usunąć nie można, nowe hasło tylko dla osoby bez własnego.
+    expect(find.widgetWithText(TextButton, 'Usuń'), findsNWidgets(2));
+    expect(find.widgetWithText(TextButton, 'Nowe hasło'), findsOneWidget);
+
+    // Dodanie: zły e-mail zatrzymuje, dobry zakłada konto i pokazuje hasło tymczasowe raz.
+    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj pracownika'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'E-mail pracownika'), 'kasia');
+    await tester.tap(find.widgetWithText(FilledButton, 'Utwórz konto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wpisz poprawny adres e-mail.'), findsOneWidget);
+    expect(repo.calls.where((c) => c.startsWith('add:')), isEmpty);
+    await tester.enterText(find.widgetWithText(TextField, 'E-mail pracownika'), ' kasia@table.test ');
+    await tester.tap(find.widgetWithText(FilledButton, 'Utwórz konto'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('add:kasia@table.test'));
+    expect(find.text('Konto pracownika gotowe'), findsOneWidget);
+    expect(find.text('Kx7m-Pq3r-Zt9w'), findsOneWidget);
+    expect(find.textContaining('działa do 23.12.2099, 14:05'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Gotowe'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kx7m-Pq3r-Zt9w'), findsNothing);
+    expect(find.text('kasia@table.test'), findsOneWidget);
+
+    // Nowe hasło tymczasowe dla osoby, która jeszcze nie ustawiła własnego.
+    await tester.tap(find.widgetWithText(TextButton, 'Nowe hasło').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Nadaj nowe'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('reset:u2'));
+    expect(find.text('Ab3d-Ef4g-Hj5k'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Gotowe'));
+    await tester.pumpAndSettle();
+
+    // Usunięcie z zespołu po potwierdzeniu.
+    // Kolejność: dev (bez „Usuń”), nowy, stary, kasia.
+    await tester.tap(find.widgetWithText(TextButton, 'Usuń').at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Usunąć stary@table.test z zespołu?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Usuń z zespołu'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('remove:u3'));
+    expect(find.text('stary@table.test'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('zdalne sterowanie: panel lokalu na całe okno, sygnał sesji co 5 minut i wyjście', (tester) async {
+    RemoteControlScreen.panelForTests = (r) => Text('Panel ${r.name} (${r.role.name}, ${r.isPro ? 'Pro' : 'Free'})');
+    addTearDown(() => RemoteControlScreen.panelForTests = null);
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo));
+    await tester.tap(find.text('Pierogarnia Na Mostku'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nikt z zespołu nie otwierał jeszcze panelu tego lokalu.'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Zdalne sterowanie'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('remote:start:r1'));
+    expect(find.text('Panel Pierogarnia Na Mostku (owner, Pro)'), findsOneWidget);
+    expect(find.text('Działasz w panelu lokalu jako zespół Table. Każda zmiana od razu zapisuje się w lokalu.'), findsOneWidget);
+    // Strony lokalu pod spodem nie widać.
+    expect(find.text('Dane właściciela'), findsNothing);
+
+    await tester.pump(RemoteControlScreen.keepAliveEvery);
+    await tester.pumpAndSettle();
+    expect(repo.calls.where((c) => c == 'remote:keep:s1'), hasLength(1));
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Wyjdź z panelu'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('remote:end:s1'));
+    expect(find.text('Wyjdź z panelu'), findsNothing);
+    // Z powrotem na stronie lokalu, z historią sesji.
+    expect(find.text('Dane właściciela'), findsOneWidget);
+    expect(find.textContaining('dev@table.test · do 10:25 (25 min)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('zdalne sterowanie: panel z jednym lokalem, Zespół Table zalogowany na stałe, bez aktualizacji', (tester) async {
+    var exited = false;
+    final restaurant = PanelRestaurant.fromJson({
+      'id': 'r1',
+      'name': 'Pierogarnia Na Mostku',
+      'city': 'Białystok',
+      'plan': 'free',
+      'role': 'owner',
+    });
+    final container = ProviderContainer(
+      overrides: remotePanelOverrides(
+        restaurant,
+        onExit: () => exited = true,
+        reload: () async => PanelRestaurant.fromJson({
+          'id': 'r1',
+          'name': 'Pierogarnia Na Mostku',
+          'plan': 'free',
+          'role': 'owner',
+          'removed_extensions': ['kitchen'],
+        }),
+      ),
+    );
+    addTearDown(container.dispose);
+
+    expect(await container.read(restaurantsProvider.future), [restaurant]);
+    expect(container.read(currentRestaurantProvider)?.id, 'r1');
+    // Panel po zmianie ustawień wczytuje lokal od nowa: wtedy z bazy.
+    container.invalidate(restaurantsProvider);
+    expect((await container.read(restaurantsProvider.future)).single.removedExtensions, ['kitchen']);
+    final member = container.read(panelMemberProvider)!;
+    expect(member.name, 'Zespół Table');
+    expect(member.isAccount, isTrue);
+    expect(member.permissions, containsAll(['orders', 'day_close', 'staff_logins', 'export']));
+    // Wylogowanie pracownika nie prosi o kod: zespół zostaje zalogowany.
+    container.read(panelMemberProvider.notifier).signOut();
+    expect(container.read(panelMemberProvider)?.name, 'Zespół Table');
+    expect(container.read(availableUpdateProvider), isNull);
+    expect(container.read(alertsMutedProvider), isTrue);
+    await container.read(themeSettingProvider.notifier).set(AppThemeSetting.light);
+    expect(container.read(themeSettingProvider), AppThemeSetting.dark);
+    expect(container.read(remoteControlProvider)?.restaurantName, 'Pierogarnia Na Mostku');
+    container.read(remoteControlProvider)!.exit();
+    expect(exited, isTrue);
   });
 }

@@ -123,6 +123,8 @@ class _PanelAppState extends ConsumerState<PanelApp>
         ? PanelPalette.dark
         : AppPalette.light;
     AppColors.use(palette);
+    // Zdalne sterowanie z TableDev: powiadomienia pokazuje TableDev, jego ToastHost obejmuje całe okno.
+    final remote = ref.watch(remoteControlProvider) != null;
 
     // Zmiana motywu przechodzi płynnie: ThemeFade wygasza zdjęcie starego wyglądu.
     return ThemeFade(
@@ -138,13 +140,14 @@ class _PanelAppState extends ConsumerState<PanelApp>
       // Powiadomienia w stylu Table nad całym panelem, także nad oknami dialogowymi.
       // Automatyczne wylogowanie pracownika liczy ruch w całym oknie, także w oknach dialogowych.
       // Zrzut ekranu do „Zgłoś problem” obejmuje panel z oknami, bez powiadomień Table.
-      builder: (context, child) => ToastHost(
-        child: IdleLogout(
+      builder: (context, child) {
+        final panel = IdleLogout(
           location: () => _router.routerDelegate.currentConfiguration.uri.path,
           navigators: [_rootNavigator, _shellNavigator],
           child: RepaintBoundary(key: panelScreenKey, child: child ?? const SizedBox.shrink()),
-        ),
-      ),
+        );
+        return remote ? panel : ToastHost(child: panel);
+      },
       ),
     );
   }

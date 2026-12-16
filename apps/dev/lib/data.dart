@@ -594,6 +594,133 @@ typedef DevBadges = ({int reportsNew, int restaurantsPending, int proPending});
 /// Filtry listy zgłoszeń. Null: wszystkie.
 typedef ReportFilter = ({ReportStatus? status, String? app, ReportKind? kind, String search});
 
+/// Konto przy logowaniu do TableDev (`dev_account`, 0118): czy jest w zespole i czy musi jeszcze zmienić hasło
+/// tymczasowe (działa 7 dni, potem [expired]).
+class DevLogin {
+  const DevLogin({required this.member, this.mustChangePassword = false, this.expired = false, this.validUntil});
+
+  final bool member;
+  final bool mustChangePassword;
+  final bool expired;
+  final DateTime? validUntil;
+
+  factory DevLogin.fromJson(Map<String, dynamic> j) => DevLogin(
+    member: j['member'] == true,
+    mustChangePassword: j['must_change_password'] == true,
+    expired: j['expired'] == true,
+    validUntil: _date(j['valid_until']),
+  );
+}
+
+/// Osoba z zespołu Table w zakładce „Pracownicy” (`dev_team`, 0118).
+class TeamMember {
+  const TeamMember({
+    required this.userId,
+    required this.email,
+    this.addedAt,
+    this.addedBy,
+    this.lastSignInAt,
+    this.mustChangePassword = false,
+    this.validUntil,
+    this.me = false,
+  });
+
+  final String userId;
+  final String email;
+  final DateTime? addedAt;
+
+  /// E-mail osoby, która dodała (wpisy sprzed 0118 go nie mają).
+  final String? addedBy;
+  final DateTime? lastSignInAt;
+
+  /// Ma hasło tymczasowe, ważne do [validUntil]: nie ustawiła jeszcze własnego.
+  final bool mustChangePassword;
+  final DateTime? validUntil;
+  final bool me;
+
+  bool get expired => mustChangePassword && validUntil != null && validUntil!.isBefore(DateTime.now());
+
+  factory TeamMember.fromJson(Map<String, dynamic> j) => TeamMember(
+    userId: j['user_id'] as String,
+    email: j['email'] as String? ?? '',
+    addedAt: _date(j['added_at']),
+    addedBy: j['added_by'] as String?,
+    lastSignInAt: _date(j['last_sign_in_at']),
+    mustChangePassword: j['must_change_password'] == true,
+    validUntil: _date(j['valid_until']),
+    me: j['me'] == true,
+  );
+}
+
+/// Wynik dodania pracownika albo nowego hasła tymczasowego (funkcja Edge `tabledev-team`). [password] widać tylko
+/// teraz; null, gdy konto już istniało i ma własne hasło ([existing]).
+class TeamAccount {
+  const TeamAccount({required this.email, this.password, this.validUntil, this.existing = false});
+
+  final String email;
+  final String? password;
+  final DateTime? validUntil;
+  final bool existing;
+
+  factory TeamAccount.fromJson(Map<String, dynamic> j) => TeamAccount(
+    email: j['email'] as String? ?? '',
+    password: j['password'] as String?,
+    validUntil: _date(j['valid_until']),
+    existing: j['existing'] == true,
+  );
+}
+
+/// Otwarte zdalne sterowanie (`dev_remote_start`, 0118): sesja i lokal w kształcie `panel_my_restaurants`.
+class RemoteSession {
+  const RemoteSession({required this.id, required this.expiresAt, required this.restaurant});
+
+  final String id;
+  final DateTime expiresAt;
+  final Map<String, dynamic> restaurant;
+
+  factory RemoteSession.fromJson(Map<String, dynamic> j) => RemoteSession(
+    id: j['session_id'] as String,
+    expiresAt: _date(j['expires_at']) ?? DateTime.now(),
+    restaurant: (j['restaurant'] as Map).cast(),
+  );
+}
+
+/// Sesja zdalnego sterowania w historii lokalu (`dev_remote_history`).
+class RemoteVisit {
+  const RemoteVisit({required this.email, required this.startedAt, this.endedAt, this.active = false});
+
+  final String email;
+  final DateTime startedAt;
+
+  /// Wyjście z panelu albo koniec ważności sesji; null, gdy trwa.
+  final DateTime? endedAt;
+  final bool active;
+
+  factory RemoteVisit.fromJson(Map<String, dynamic> j) => RemoteVisit(
+    email: j['email'] as String? ?? '',
+    startedAt: _date(j['started_at']) ?? DateTime.now(),
+    endedAt: _date(j['ended_at']),
+    active: j['active'] == true,
+  );
+}
+
+/// Komunikat po polsku dla błędu zmiany hasła z Supabase Auth.
+String passwordErrorText(AuthException e) {
+  if (e is AuthWeakPasswordException) {
+    final reasons = [
+      if (e.reasons.contains('length')) 'jest za krótkie',
+      if (e.reasons.contains('characters')) 'potrzebuje małych i wielkich liter, cyfr i znaku specjalnego',
+      if (e.reasons.contains('pwned')) 'wyciekło kiedyś z innej strony, wybierz inne',
+    ];
+    return reasons.isEmpty ? 'Hasło jest za słabe. Wybierz dłuższe.' : 'To hasło ${reasons.join(' i ')}.';
+  }
+  return switch (e.code) {
+    'same_password' => 'Nowe hasło musi być inne niż tymczasowe.',
+    'reauthentication_needed' => 'Zaloguj się jeszcze raz i od razu ustaw hasło.',
+    _ => 'Nie udało się zmienić hasła. Spróbuj ponownie.',
+  };
+}
+
 /// Dostęp przez funkcje `dev_*` (zgłoszenia błędów i boty 0111, lokale i zgłoszenia ze strony 0112). Każda sprawdza
 /// w bazie, czy konto jest w `private.table_devs`.
 class DevRepository {
@@ -622,6 +749,78 @@ class DevRepository {
   Future<void> signOut() => _db.auth.signOut();
 
   Future<bool> isDev() async => await _db.rpc<dynamic>('dev_me') == true;
+
+  /// Stan konta przy logowaniu: w zespole, z hasłem tymczasowym do zmiany albo po jego terminie (0118).
+  Future<DevLogin> account() async => DevLogin.fromJson(((await _db.rpc<dynamic>('dev_account')) as Map).cast());
+
+  /// Pierwsze logowanie z hasłem tymczasowym: własne hasło w Supabase Auth, potem baza sprawdza, że hasło jest
+  /// już inne, i wpuszcza do TableDev (`dev_password_changed`).
+  Future<void> changePassword(String password) async {
+    try {
+      await _db.auth.updateUser(UserAttributes(password: password));
+    } on AuthException catch (e) {
+      throw AppFailure(passwordErrorText(e));
+    }
+    await _guard(() => _db.rpc<void>('dev_password_changed'));
+  }
+
+  // Pracownicy zespołu (0118)
+
+  Future<List<TeamMember>> team() async {
+    final rows = await _guard(() => _db.rpc<dynamic>('dev_team'));
+    return [for (final r in rows as List? ?? const []) TeamMember.fromJson((r as Map).cast())];
+  }
+
+  /// Nowe konto z hasłem tymczasowym (albo sam dostęp dla konta, które ma już własne hasło).
+  Future<TeamAccount> addTeamMember(String email) => _team({'action': 'create', 'email': email.trim()});
+
+  /// Nowe hasło tymczasowe dla osoby, która jeszcze nie ustawiła własnego (zgubione albo po terminie).
+  Future<TeamAccount> resetTeamPassword(String userId) => _team({'action': 'reset', 'user_id': userId});
+
+  /// Odbiera dostęp do TableDev; konto Table zostaje.
+  Future<void> removeTeamMember(String userId) =>
+      _guard(() => _db.rpc<void>('dev_team_remove', params: {'p_user_id': userId}));
+
+  Future<TeamAccount> _team(Map<String, dynamic> body) async {
+    try {
+      final res = await _db.functions.invoke('tabledev-team', body: body);
+      return TeamAccount.fromJson((res.data as Map).cast());
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final message = details is Map ? details['error'] : null;
+      throw AppFailure(
+        message is String && message.isNotEmpty ? message : 'Nie udało się zapisać konta. Spróbuj ponownie.',
+      );
+    }
+  }
+
+  // Zdalne sterowanie panelem lokalu (0118)
+
+  /// Otwiera sesję na 30 minut: w tym lokalu konto ma prawa właściciela.
+  Future<RemoteSession> startRemote(String restaurantId) async => RemoteSession.fromJson(
+    ((await _guard(() => _db.rpc<dynamic>('dev_remote_start', params: {'p_restaurant_id': restaurantId}))) as Map)
+        .cast(),
+  );
+
+  /// Sygnał z otwartego panelu: sesja trwa kolejne 30 minut. Błąd, gdy sesja już się skończyła.
+  Future<DateTime> keepRemote(String sessionId) async {
+    final expires = await _guard(() => _db.rpc<dynamic>('dev_remote_keepalive', params: {'p_session_id': sessionId}));
+    return _date(expires) ?? DateTime.now();
+  }
+
+  /// Lokal na nowo w otwartej sesji (panel po zmianie ustawień). Błąd, gdy sesja się skończyła.
+  Future<Map<String, dynamic>> remoteRestaurant(String restaurantId) async =>
+      ((await _guard(() => _db.rpc<dynamic>('dev_remote_restaurant', params: {'p_restaurant_id': restaurantId})))
+              as Map)
+          .cast();
+
+  Future<void> endRemote(String sessionId) => _db.rpc<void>('dev_remote_end', params: {'p_session_id': sessionId});
+
+  /// Ostatnie sesje zdalnego sterowania lokalu (do 20).
+  Future<List<RemoteVisit>> remoteHistory(String restaurantId) async {
+    final rows = await _guard(() => _db.rpc<dynamic>('dev_remote_history', params: {'p_restaurant_id': restaurantId}));
+    return [for (final r in rows as List? ?? const []) RemoteVisit.fromJson((r as Map).cast())];
+  }
 
   Future<List<DevReport>> reports(ReportFilter f) async {
     final rows = await _db.rpc<dynamic>(

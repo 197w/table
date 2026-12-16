@@ -1185,6 +1185,18 @@ class PanelMemberNotifier extends Notifier<ActingMember?> {
 
 final panelMemberProvider = NotifierProvider<PanelMemberNotifier, ActingMember?>(PanelMemberNotifier.new);
 
+/// Zdalne sterowanie z TableDev (16.12.2026, migracja 0118): panel lokalu otwarty przez zespół Table w oknie TableDev.
+/// Zamiast „Wyloguj konto restauracji” (wylogowałoby TableDev) panel ma wtedy „Wyjdź ze zdalnego sterowania”,
+/// a powiadomienia pokazuje TableDev. W zwykłym panelu null.
+class RemoteControl {
+  const RemoteControl({required this.restaurantName, required this.exit});
+
+  final String restaurantName;
+  final void Function() exit;
+}
+
+final remoteControlProvider = Provider<RemoteControl?>((ref) => null);
+
 /// Po tylu sekundach bez ruchu myszy i klawiatury panel wylogowuje pracownika (`IdleLogout`).
 const kIdleLogoutSeconds = 30;
 
