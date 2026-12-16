@@ -21,13 +21,14 @@ $files = @()
 $offset = 0
 do {
   $body = @{ prefix = 'windows'; limit = 1000; offset = $offset; sortBy = @{ column = 'name'; order = 'asc' } } | ConvertTo-Json
-  $page = @(Invoke-RestMethod -Method Post -Uri "$base/object/list/panel-releases" -Headers $headers -ContentType 'application/json' -Body $body)
+  # Odpowiedź to tablica JSON; ForEach-Object rozkłada ją na pojedyncze pliki.
+  $page = @(Invoke-RestMethod -Method Post -Uri "$base/object/list/panel-releases" -Headers $headers -ContentType 'application/json' -Body $body | ForEach-Object { $_ })
   $files += $page
   $offset += $page.Count
 } while ($page.Count -eq 1000)
 
 $installers = foreach ($f in $files) {
-  if ($f.name -match '^TablePanelSetup-(\d+)\.(\d+)\.(\d+)\.exe$') {
+  if ([string]$f.name -match '^TablePanelSetup-(\d+)\.(\d+)\.(\d+)\.exe$') {
     [pscustomobject]@{
       Name = $f.name
       Version = [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])"
@@ -52,7 +53,7 @@ if ($dryRun) { Write-Output 'Próba: nic nie zostało usunięte.'; return }
 for ($i = 0; $i -lt $remove.Count; $i += 50) {
   $batch = @($remove[$i..([math]::Min($i + 49, $remove.Count - 1))] | ForEach-Object { "windows/$($_.Name)" })
   $body = @{ prefixes = $batch } | ConvertTo-Json
-  $deleted = @(Invoke-RestMethod -Method Delete -Uri "$base/object/panel-releases" -Headers $headers -ContentType 'application/json' -Body $body)
+  $deleted = @(Invoke-RestMethod -Method Delete -Uri "$base/object/panel-releases" -Headers $headers -ContentType 'application/json' -Body $body | ForEach-Object { $_ })
   if ($deleted.Count -ne $batch.Count) { throw "Usunięto $($deleted.Count) z $($batch.Count) plików w tej partii." }
 }
 Write-Output "Usunięto $($remove.Count) instalatorów ($megabytes MB)."
