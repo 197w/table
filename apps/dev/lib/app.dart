@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
@@ -13,6 +14,7 @@ import 'reports_screen.dart';
 import 'restaurants_screen.dart';
 import 'site_requests_screen.dart';
 import 'team_screen.dart';
+import 'ui.dart' show DevAccess;
 
 export 'data.dart';
 
@@ -100,7 +102,10 @@ class _AuthGateState extends State<_AuthGate> {
         if (account.mustChangePassword) {
           return SetPasswordScreen(repository: repo, validUntil: account.validUntil, onDone: _reload);
         }
-        return DevShell(repository: repo);
+        return DevAccess(
+          permissions: account.permissions,
+          child: DevShell(repository: repo, permissions: account.permissions, onAccountChanged: _reload),
+        );
       },
     );
   }
@@ -214,6 +219,40 @@ class _NoAccess extends StatelessWidget {
               Text(
                 '${repository.email ?? 'Konto'} nie jest w zespole Table. Dostęp daje ktoś z zespołu w TableDev: '
                 'Zespół → Pracownicy → „Dodaj pracownika”.',
+                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 20),
+              OutlinedButton(onPressed: repository.signOut, child: const Text('Wyloguj się')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stanowisko bez uprawnień do żadnej zakładki (0119).
+class _NoTabs extends StatelessWidget {
+  const _NoTabs({required this.repository});
+
+  final DevRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Twoje stanowisko nie ma jeszcze uprawnień', style: text.headlineSmall),
+              const SizedBox(height: 8),
+              Text(
+                'Jesteś w zespole Table, ale Twoje stanowisko nie otwiera żadnej części TableDev. Uprawnienia nadaje '
+                'ktoś z zespołu w Zespół → Pracownicy → Stanowiska.',
                 style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: 20),
@@ -396,27 +435,44 @@ enum DevGroup {
 /// Zakładki w bocznym pasku. Pierwsza (na niej TableDev się otwiera) to wyszukiwarka lokali, pod nią zgłoszenia
 /// ze strony Table (11.12.2026, prośba użytkownika).
 enum DevTab {
-  search(DevGroup.restaurants, 'Wyszukiwarka', AppIcons.search),
-  requests(DevGroup.restaurants, 'Zgłoszenia', AppIcons.envelope),
-  reports(DevGroup.apps, 'Błędy i problemy', AppIcons.bug),
-  integrations(DevGroup.apps, 'Integracje', AppIcons.robot),
-  team(DevGroup.team, 'Pracownicy', AppIcons.users);
+  search(DevGroup.restaurants, 'Wyszukiwarka', AppIcons.search, [DevPermission.restaurants]),
+  requests(DevGroup.restaurants, 'Zgłoszenia', AppIcons.envelope, [DevPermission.requests]),
+  reports(DevGroup.apps, 'Błędy i problemy', AppIcons.bug, [DevPermission.reports]),
+  integrations(DevGroup.apps, 'Integracje', AppIcons.robot, [DevPermission.integrations]),
+  team(DevGroup.team, 'Pracownicy', AppIcons.users, [DevPermission.team, DevPermission.positions]);
 
-  const DevTab(this.group, this.label, this.icon);
+  const DevTab(this.group, this.label, this.icon, this.permissions);
 
   final DevGroup group;
   final String label;
   final AppIconData icon;
+
+  /// Zakładkę widać z którymkolwiek z tych uprawnień stanowiska (0119).
+  final List<DevPermission> permissions;
+
+  bool allowedFor(Set<String>? my) => my == null || permissions.any((p) => my.contains(p.key));
 }
 
 /// Wygląd panelu restauracji (11.12.2026, prośba użytkownika: „zmień UI na to, co jest w Table”): górny pasek ze
 /// stołem Table w lewym rogu, grupami (Lokale, Aplikacje) i kontem po prawej, pod nim wąski pasek boczny z zakładkami
 /// grupy i liczbą czekających spraw (`dev_badges`: lokale i zamówienia Pro do sprawdzenia, nowe zgłoszenia błędów).
 class DevShell extends StatefulWidget {
-  const DevShell({super.key, required this.repository, this.initial = DevTab.search});
+  const DevShell({
+    super.key,
+    required this.repository,
+    this.initial = DevTab.search,
+    this.permissions,
+    this.onAccountChanged,
+  });
 
   final DevRepository repository;
   final DevTab initial;
+
+  /// Uprawnienia stanowiska (0119): pasek pokazuje tylko dozwolone zakładki. Null: wszystkie (testy).
+  final Set<String>? permissions;
+
+  /// Ktoś zmienił stanowisko tej osoby albo usunął ją z zespołu: TableDev czyta konto od nowa.
+  final VoidCallback? onAccountChanged;
 
   @override
   State<DevShell> createState() => _DevShellState();
@@ -450,7 +506,16 @@ class _DevShellState extends State<DevShell> {
     } catch (_) {
       // Liczby w pasku są dodatkiem: błąd pokaże sama zakładka.
     }
+    // Stanowisko mogło się zmienić (albo osoba wypadła z zespołu): co minutę razem z liczbami.
+    final permissions = widget.permissions;
+    if (permissions == null || widget.onAccountChanged == null) return;
+    try {
+      final account = await widget.repository.account();
+      if (mounted && (!account.member || !setEquals(account.permissions, permissions))) widget.onAccountChanged!();
+    } catch (_) {}
   }
+
+  List<DevTab> get _tabs => [for (final t in DevTab.values) if (t.allowedFor(widget.permissions)) t];
 
   int _count(DevTab tab) {
     final b = _badges;
@@ -467,12 +532,15 @@ class _DevShellState extends State<DevShell> {
     _tab = tab;
   });
 
-  void _openGroup(DevGroup group) =>
-      _open(_lastTab[group] ?? DevTab.values.firstWhere((t) => t.group == group));
+  void _openGroup(DevGroup group) => _open(_lastTab[group] ?? _tabs.firstWhere((t) => t.group == group));
 
   @override
   Widget build(BuildContext context) {
     final repo = widget.repository;
+    final tabs = _tabs;
+    if (tabs.isEmpty) return _NoTabs(repository: repo);
+    // Po zmianie stanowiska otwarta zakładka może już być niedostępna.
+    if (!tabs.contains(_tab)) _tab = tabs.first;
     final content = switch (_tab) {
       DevTab.search => RestaurantsScreen(repository: repo, onChanged: _loadBadges),
       DevTab.requests => SiteRequestsScreen(repository: repo, onChanged: _loadBadges),
@@ -487,8 +555,9 @@ class _DevShellState extends State<DevShell> {
         children: [
           _TopBar(
             group: _tab.group,
+            groups: [for (final g in DevGroup.values) if (tabs.any((t) => t.group == g)) g],
             email: repo.email,
-            dots: {for (final t in DevTab.values) if (_count(t) > 0) t.group},
+            dots: {for (final t in tabs) if (_count(t) > 0) t.group},
             onGroup: _openGroup,
             onSignOut: repo.signOut,
           ),
@@ -497,7 +566,7 @@ class _DevShellState extends State<DevShell> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _Rail(
-                  tabs: [for (final t in DevTab.values) if (t.group == _tab.group) t],
+                  tabs: [for (final t in tabs) if (t.group == _tab.group) t],
                   selected: _tab,
                   count: _count,
                   onTab: _open,
@@ -527,6 +596,7 @@ const _newsColor = Color(0xFFFF5A3C);
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.group,
+    required this.groups,
     required this.email,
     required this.dots,
     required this.onGroup,
@@ -534,6 +604,9 @@ class _TopBar extends StatelessWidget {
   });
 
   final DevGroup group;
+
+  /// Grupy z co najmniej jedną zakładką dostępną dla stanowiska.
+  final List<DevGroup> groups;
   final String? email;
   final Set<DevGroup> dots;
   final ValueChanged<DevGroup> onGroup;
@@ -567,7 +640,7 @@ class _TopBar extends StatelessWidget {
                 // Stół ze znaku Table na środku nad ikonami bocznego paska (68 px), jak w panelu.
                 const Padding(padding: EdgeInsets.only(left: 34 - 12 - 15), child: TableMark(width: 30)),
                 const SizedBox(width: 22),
-                for (final g in DevGroup.values)
+                for (final g in groups)
                   _GroupTab(group: g, selected: g == group, dot: dots.contains(g), onTap: () => onGroup(g)),
                 const Spacer(),
                 if (email != null)

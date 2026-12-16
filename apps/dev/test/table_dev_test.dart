@@ -9,10 +9,11 @@ import 'package:table_dev/app.dart';
 import 'package:table_dev/integrations_screen.dart';
 import 'package:table_dev/remote_control.dart';
 import 'package:table_dev/reports_screen.dart';
+import 'package:table_dev/ui.dart' show DevAccess;
 import 'package:table_panel/app/updater.dart' show availableUpdateProvider;
 import 'package:table_panel/data/models.dart' show PanelRestaurant;
 import 'package:table_panel/data/providers.dart';
-import 'package:table_panel/shared/side_panel.dart' show SheetField;
+import 'package:table_panel/shared/side_panel.dart' show ChoiceCard, SheetField, SideSheetFrame;
 
 Map<String, dynamic> _card(String id, String name, {bool verified = false, String? verification, bool pro = false}) => {
   'id': id,
@@ -29,6 +30,8 @@ Map<String, dynamic> _card(String id, String name, {bool verified = false, Strin
   'owner_email': 'wlasciciel@lokal.test',
   'verification': verification,
 };
+
+final _allPermissions = {for (final p in DevPermission.values) p.key};
 
 /// Udawana baza: dwa zgłoszenia błędów, webhook, token, trzy lokale i dwa zgłoszenia ze strony.
 class _FakeRepo extends DevRepository {
@@ -212,7 +215,7 @@ class _FakeRepo extends DevRepository {
   }
 
   // Logowanie z hasłem tymczasowym i pracownicy zespołu (0118).
-  DevLogin login = const DevLogin(member: true);
+  DevLogin login = DevLogin(member: true, position: 'Administrator', permissions: _allPermissions);
 
   @override
   bool get signedIn => true;
@@ -226,11 +229,11 @@ class _FakeRepo extends DevRepository {
   @override
   Future<void> changePassword(String password) async {
     calls.add('password:$password');
-    login = const DevLogin(member: true);
+    login = DevLogin(member: true, position: 'Administrator', permissions: _allPermissions);
   }
 
   List<TeamMember> members = [
-    TeamMember(userId: 'u1', email: 'dev@table.test', addedAt: DateTime(2026, 12, 10), me: true),
+    TeamMember(userId: 'u1', email: 'dev@table.test', addedAt: DateTime(2026, 12, 10), me: true, positionId: 'p1'),
     TeamMember(
       userId: 'u2',
       email: 'nowy@table.test',
@@ -238,22 +241,72 @@ class _FakeRepo extends DevRepository {
       addedAt: DateTime(2026, 12, 15),
       mustChangePassword: true,
       validUntil: DateTime(2099, 12, 22, 14, 5),
+      positionId: 'p3',
     ),
     TeamMember(
       userId: 'u3',
       email: 'stary@table.test',
       addedAt: DateTime(2026, 12, 11),
       lastSignInAt: DateTime(2026, 12, 16, 9, 30),
+      positionId: 'p1',
     ),
+  ];
+
+  // Stanowiska zespołu (0119).
+  List<DevPosition> positionList = [
+    DevPosition(id: 'p1', name: 'Administrator', system: true, permissions: _allPermissions, members: 2, mine: true),
+    const DevPosition(id: 'p2', name: 'Wsparcie', permissions: {'reports'}),
+    const DevPosition(id: 'p3', name: 'Sprzedaż', permissions: {'restaurants', 'requests'}, members: 1),
   ];
 
   @override
   Future<List<TeamMember>> team() async => members;
 
   @override
-  Future<TeamAccount> addTeamMember(String email) async {
-    calls.add('add:$email');
-    members = [...members, TeamMember(userId: 'u4', email: email, mustChangePassword: true, validUntil: DateTime(2099, 12, 23))];
+  Future<List<DevPosition>> positions() async => positionList;
+
+  @override
+  Future<String> savePosition({String? id, required String name, required Set<String> permissions}) async {
+    calls.add('save:$id:$name:${(permissions.toList()..sort()).join(',')}');
+    final newId = id ?? 'p${positionList.length + 1}';
+    positionList = [
+      for (final p in positionList) if (p.id != newId) p,
+      DevPosition(id: newId, name: name, permissions: permissions),
+    ];
+    return newId;
+  }
+
+  @override
+  Future<void> deletePosition(String id) async {
+    calls.add('delete-position:$id');
+    positionList = [for (final p in positionList) if (p.id != id) p];
+  }
+
+  @override
+  Future<void> setTeamPosition(String userId, String positionId) async {
+    calls.add('position:$userId:$positionId');
+    members = [
+      for (final m in members)
+        m.userId == userId
+            ? TeamMember(
+                userId: m.userId,
+                email: m.email,
+                addedAt: m.addedAt,
+                mustChangePassword: m.mustChangePassword,
+                validUntil: m.validUntil,
+                positionId: positionId,
+              )
+            : m,
+    ];
+  }
+
+  @override
+  Future<TeamAccount> addTeamMember(String email, String positionId) async {
+    calls.add('add:$email:$positionId');
+    members = [
+      ...members,
+      TeamMember(userId: 'u4', email: email, mustChangePassword: true, validUntil: DateTime(2099, 12, 23), positionId: positionId),
+    ];
     return TeamAccount(email: email, password: 'Kx7m-Pq3r-Zt9w', validUntil: DateTime(2099, 12, 23, 14, 5));
   }
 
@@ -609,45 +662,77 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('pracownicy: zespół, nowe konto z hasłem tymczasowym pokazanym raz, nowe hasło i usunięcie', (tester) async {
+  testWidgets('pracownicy: układ jak w panelu, nowe konto ze stanowiskiem, zmiana stanowiska, hasło i usunięcie', (tester) async {
     final repo = _FakeRepo();
     await _boot(tester, DevShell(repository: repo));
     await tester.tap(find.byTooltip('Zespół'));
     await tester.pumpAndSettle();
-    expect(find.text('Pracownicy'), findsWidgets);
-    // Swój wiersz z „Ty” (e-mail jest też w górnym pasku).
+    // Panel po lewej z zakładkami Zespół / Stanowiska i filtrami, tabela po prawej.
+    expect(find.text('Stanowiska'), findsOneWidget);
+    expect(find.text('Dodaj pracownika'), findsOneWidget);
+    expect(find.text('Stanowisko'), findsWidgets);
+    expect(find.text('Hasło tymczasowe (1)'), findsOneWidget);
+    expect(find.text('nowy@table.test'), findsOneWidget);
     expect(find.text('Ty'), findsOneWidget);
-    expect(find.text('dodał(a) dev@table.test · w zespole od 15.12.2026'), findsOneWidget);
-    expect(find.text('Czeka na pierwsze logowanie'), findsOneWidget);
-    expect(find.text('hasło tymczasowe do 22.12.2099, 14:05'), findsOneWidget);
-    expect(find.text('Aktywny'), findsNWidgets(2));
-    expect(find.text('jeszcze nie'), findsNWidgets(2));
-    // Siebie usunąć nie można, nowe hasło tylko dla osoby bez własnego.
-    expect(find.widgetWithText(TextButton, 'Usuń'), findsNWidgets(2));
-    expect(find.widgetWithText(TextButton, 'Nowe hasło'), findsOneWidget);
+    expect(find.text('Hasło tymczasowe'), findsOneWidget);
+    expect(find.text('Administrator'), findsWidgets);
+    expect(find.text('Sprzedaż'), findsWidgets);
 
-    // Dodanie: zły e-mail zatrzymuje, dobry zakłada konto i pokazuje hasło tymczasowe raz.
-    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj pracownika'));
+    // Filtr stanu: tylko osoba bez własnego hasła.
+    await tester.tap(find.text('Hasło tymczasowe (1)'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'E-mail pracownika'), 'kasia');
-    await tester.tap(find.widgetWithText(FilledButton, 'Utwórz konto'));
+    expect(find.text('stary@table.test'), findsNothing);
+    expect(find.text('nowy@table.test'), findsOneWidget);
+    await tester.tap(find.text('Hasło tymczasowe (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('stary@table.test'), findsOneWidget);
+
+    // Nowa osoba: zły e-mail i brak stanowiska zatrzymują, potem konto i hasło tymczasowe pokazane raz.
+    await tester.tap(find.text('Dodaj pracownika'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nowy pracownik'), findsOneWidget);
+    final email = find.widgetWithText(TextField, 'imie@firma.pl');
+    final create = find.widgetWithText(FilledButton, 'Utwórz konto');
+    await tester.enterText(email, 'kasia');
+    await tester.tap(create);
     await tester.pumpAndSettle();
     expect(find.text('Wpisz poprawny adres e-mail.'), findsOneWidget);
-    expect(repo.calls.where((c) => c.startsWith('add:')), isEmpty);
-    await tester.enterText(find.widgetWithText(TextField, 'E-mail pracownika'), ' kasia@table.test ');
-    await tester.tap(find.widgetWithText(FilledButton, 'Utwórz konto'));
+    await tester.enterText(email, ' kasia@table.test ');
+    await tester.tap(create);
     await tester.pumpAndSettle();
-    expect(repo.calls, contains('add:kasia@table.test'));
+    expect(find.text('Wybierz stanowisko.'), findsOneWidget);
+    expect(repo.calls.where((c) => c.startsWith('add:')), isEmpty);
+    await tester.tap(find.widgetWithText(ChoiceCard, 'Wsparcie'));
+    await tester.pumpAndSettle();
+    expect(find.text('Uprawnienia: Błędy i problemy'), findsOneWidget);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('add:kasia@table.test:p2'));
     expect(find.text('Konto pracownika gotowe'), findsOneWidget);
     expect(find.text('Kx7m-Pq3r-Zt9w'), findsOneWidget);
     expect(find.textContaining('działa do 23.12.2099, 14:05'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Gotowe'));
     await tester.pumpAndSettle();
     expect(find.text('Kx7m-Pq3r-Zt9w'), findsNothing);
-    expect(find.text('kasia@table.test'), findsOneWidget);
+    // Po założeniu konta otwiera się nowa osoba przy prawej krawędzi.
+    expect(find.text('Osoba z zespołu'), findsOneWidget);
+    expect(find.text('kasia@table.test'), findsNWidgets(2));
+    expect(find.text('BŁĘDY I PROBLEMY'), findsOneWidget);
 
-    // Nowe hasło tymczasowe dla osoby, która jeszcze nie ustawiła własnego.
-    await tester.tap(find.widgetWithText(TextButton, 'Nowe hasło').first);
+    // Siebie nie zmienię: bez „Edytuj”, z wyjaśnieniem.
+    await tester.tap(find.text('dev@table.test').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'Edytuj'), findsNothing);
+    expect(find.textContaining('To Ty. Swojego stanowiska nie zmienisz'), findsOneWidget);
+
+    // Osoba bez własnego hasła: zmiana stanowiska i nowe hasło tymczasowe.
+    await tester.tap(find.text('nowy@table.test'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tymczasowe, działa do 22.12.2099, 14:05'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Edytuj'));
+    await tester.pumpAndSettle();
+    expect(find.text('Zmiana osoby z zespołu'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Nowe hasło tymczasowe'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Nadaj nowe'));
     await tester.pumpAndSettle();
@@ -655,16 +740,127 @@ void main() {
     expect(find.text('Ab3d-Ef4g-Hj5k'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Gotowe'));
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceCard, 'Wsparcie'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Zapisz'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('position:u2:p2'));
+    expect(find.text('Zmiana osoby z zespołu'), findsNothing);
 
     // Usunięcie z zespołu po potwierdzeniu.
-    // Kolejność: dev (bez „Usuń”), nowy, stary, kasia.
-    await tester.tap(find.widgetWithText(TextButton, 'Usuń').at(1));
+    await tester.tap(find.text('stary@table.test'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Edytuj'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Usuń z zespołu'));
     await tester.pumpAndSettle();
     expect(find.text('Usunąć stary@table.test z zespołu?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Usuń z zespołu'));
     await tester.pumpAndSettle();
     expect(repo.calls, contains('remove:u3'));
     expect(find.text('stary@table.test'), findsNothing);
+
+    // Stanowiska: tabela, Administrator tylko do odczytu, nowe stanowisko.
+    await tester.tap(find.text('Stanowiska'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wszystkie uprawnienia, także te dodane w przyszłości'), findsOneWidget);
+    expect(find.text('Lokale · Zgłoszenia ze strony'), findsOneWidget);
+    expect(find.text('Twoje'), findsOneWidget);
+    await tester.tap(find.text('Administrator'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Administrator ma zawsze wszystkie uprawnienia'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Zapisz'), findsNothing);
+    await tester.tap(find.text('Dodaj stanowisko'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Wsparcie, Sprzedaż, Programista'), 'Programista');
+    Finder inSheet(String label) => find.descendant(of: find.byType(SideSheetFrame), matching: find.text(label));
+    await tester.tap(inSheet('Integracje'));
+    await tester.tap(inSheet('Błędy i problemy'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj stanowisko'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('save:null:Programista:integrations,reports'));
+    expect(find.text('Programista'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('stanowiska: zakładki, przyciski i nadawanie tylko w granicach własnych uprawnień', (tester) async {
+    final repo = _FakeRepo()
+      ..members = [
+        const TeamMember(userId: 'u1', email: 'lider@table.test', me: true, positionId: 'p4'),
+        const TeamMember(userId: 'u3', email: 'stary@table.test', positionId: 'p1'),
+        const TeamMember(userId: 'u5', email: 'wsparcie@table.test', positionId: 'p2'),
+      ]
+      ..positionList = [
+        DevPosition(id: 'p1', name: 'Administrator', system: true, permissions: _allPermissions, members: 1),
+        const DevPosition(id: 'p2', name: 'Wsparcie', permissions: {'reports'}, members: 1),
+        const DevPosition(id: 'p3', name: 'Sprzedaż', permissions: {'restaurants', 'requests'}),
+        const DevPosition(
+          id: 'p4',
+          name: 'Lider',
+          permissions: {'restaurants', 'reports', 'team', 'positions'},
+          members: 1,
+          mine: true,
+        ),
+      ];
+    const my = {'restaurants', 'reports', 'team', 'positions'};
+    await _boot(tester, DevAccess(permissions: my, child: DevShell(repository: repo, permissions: my)));
+
+    // Lokale: sama wyszukiwarka; strona lokalu bez zdalnego sterowania, decyzji i zmiany danych właściciela.
+    expect(find.byTooltip('Zgłoszenia'), findsNothing);
+    await tester.tap(find.text('Pierogarnia Na Mostku'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dane właściciela'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Zdalne sterowanie'), findsNothing);
+    expect(find.text('Edytuj'), findsNothing);
+    expect(find.text('Nikt z zespołu nie otwierał jeszcze panelu tego lokalu.'), findsNothing);
+    expect(repo.calls.where((c) => c.startsWith('remote:')), isEmpty);
+    // Aplikacje bez Integracji.
+    await tester.tap(find.byTooltip('Aplikacje'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Integracje'), findsNothing);
+
+    await tester.tap(find.byTooltip('Zespół'));
+    await tester.pumpAndSettle();
+    // Administratora nie zmienię: mam mniej uprawnień.
+    await tester.tap(find.text('stary@table.test'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'Edytuj'), findsNothing);
+    expect(find.textContaining('Ta osoba ma uprawnienia, których nie masz'), findsOneWidget);
+    // Nowa osoba: tylko stanowiska w moich granicach.
+    await tester.tap(find.text('Dodaj pracownika'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceCard, 'Wsparcie'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceCard, 'Lider'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceCard, 'Administrator'), findsNothing);
+    expect(find.widgetWithText(ChoiceCard, 'Sprzedaż'), findsNothing);
+
+    // Stanowiska: Sprzedaż ma „Zgłoszenia ze strony”, których nie mam; swojego nie zmienię.
+    await tester.tap(find.text('Stanowiska'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sprzedaż'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('To stanowisko ma uprawnienia, których nie masz'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Zapisz'), findsNothing);
+    await tester.tap(find.text('Lider'));
+    await tester.pumpAndSettle();
+    expect(find.text('To Twoje stanowisko. Zmienić je może ktoś inny z uprawnieniem „Stanowiska”.'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Zapisz'), findsNothing);
+    // Wsparcie mogę zmienić, ale uprawnień, których nie mam, nie zaznaczę (kłódka).
+    await tester.tap(find.text('Wsparcie'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Nie masz tego uprawnienia, więc nie możesz go nadać'), findsNWidgets(4));
+    await tester.tap(find.text('Integracje'));
+    await tester.tap(find.text('Lokale').last);
+    await tester.tap(find.widgetWithText(FilledButton, 'Zapisz'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('save:p2:Wsparcie:reports,restaurants'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('stanowisko bez zakładek: komunikat zamiast TableDev', (tester) async {
+    final repo = _FakeRepo()..login = const DevLogin(member: true, position: 'Nowe', permissions: {});
+    await _boot(tester, TableDevApp(repository: repo), app: true);
+    expect(find.text('Twoje stanowisko nie ma jeszcze uprawnień'), findsOneWidget);
+    expect(find.text('Ostatnio wyszukiwane'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

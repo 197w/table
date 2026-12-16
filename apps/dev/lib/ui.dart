@@ -1,8 +1,25 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 import 'package:table_panel/shared/side_panel.dart';
 
 import 'data.dart';
+
+/// Uprawnienia stanowiska zalogowanej osoby (0119) dla ekranów w środku TableDev: przyciski, do których stanowisko
+/// nie ma uprawnień, znikają (baza i tak ich nie wpuści). Bez [DevAccess] nad sobą (testy pojedynczych ekranów)
+/// wszystko jest dozwolone.
+class DevAccess extends InheritedWidget {
+  const DevAccess({super.key, required this.permissions, required super.child});
+
+  final Set<String> permissions;
+
+  static Set<String>? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<DevAccess>()?.permissions;
+
+  static bool can(BuildContext context, DevPermission permission) => of(context)?.contains(permission.key) ?? true;
+
+  @override
+  bool updateShouldNotify(DevAccess oldWidget) => !setEquals(oldWidget.permissions, permissions);
+}
 
 // Wspólne elementy TableDev w wyglądzie panelu restauracji (11.12.2026, prośba użytkownika: „zmień UI na to, co jest
 // w Table”): tabele w kartach, odznaki stanu, okno zgłoszenia przy prawej krawędzi, fakty o lokalu.

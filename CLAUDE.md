@@ -87,7 +87,7 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter 
   od 10.12.2026), w wyglądzie panelu (zależność `table_panel`): lokale (wyszukiwarka, strona lokalu z danymi
   właściciela do zmiany i statystykami jak w panelu, zdalne sterowanie panelem lokalu, weryfikacja lokali
   i zamówienia Pro ze strony Table), zgłoszenia błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API
-  dla botów, pracownicy zespołu Table z hasłem tymczasowym. Opis niżej w „TableDev i zgłoszenia
+  dla botów, pracownicy zespołu Table z hasłem tymczasowym i stanowiskami. Opis niżej w „TableDev i zgłoszenia
   błędów”.
 - `packages/table_core`: wspólny motyw, czcionka Geist, ikony Phosphor, formatery, widżety i konfiguracja.
 - `packages/table_glass`: wtyczka Flutter tylko na iOS (Swift, `TableGlassPlugin`, CocoaPods i Swift Package jak
@@ -170,7 +170,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0118, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0119, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1631,7 +1631,6 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   poziomie kierownika. Sprawdzone testem z wycofaniem: bez znacznika i dla innego lokalu odmowa, konto spoza
   zespołu odmowa także ze znacznikiem. Test: `apps/dev/test/table_dev_test.dart` („lokal: dane właściciela do
   zmiany i statystyki jak w panelu”).
-
 - Pracownicy zespołu i zdalne sterowanie (16.12.2026, prośby użytkownika: „do TableDev dodaj »Pracownicy«
   możliwość utworzenia konta dla pracownika dodaje się maila i tworzy się tymczasowe hasło które pracownik zmienia
   przy pierwszym logowaniu (od razu dodaj to w logowaniu)” oraz „w tabledev w restauracjach dodaj przycisk »Zdalne
@@ -1641,7 +1640,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   dodał, stan: Aktywny / Czeka na pierwsze logowanie z datą ważności hasła / Hasło tymczasowe wygasło, ostatnie
   logowanie), „Dodaj pracownika” (e-mail), „Nowe hasło” tylko dla osoby, która nie ustawiła jeszcze własnego,
   i „Usuń” z potwierdzeniem (`dev_team_remove`; siebie nie można, konto Table zostaje, jej zdalne sterowanie się
-  kończy). Konto zakłada funkcja Edge `tabledev-team` (JWT; wpuszcza tylko `dev_me`; klucz serwisowy):
+  kończy). Konto zakłada funkcja Edge `tabledev-team` (JWT; od 0119 wpuszcza tylko osobę z uprawnieniem
+  „Pracownicy” według `dev_account`; klucz serwisowy):
   `action: create` z e-mailem tworzy konto z potwierdzonym e-mailem i losowym hasłem tymczasowym (trzy grupy po
   cztery znaki bez mylących liter, np. „Kx7m-Pq3r-Zt9w”), a konto, które już ma własne hasło i się logowało,
   dostaje sam dostęp bez zmiany hasła (`existing: true`); `action: reset` z `user_id` daje nowe hasło tymczasowe.
@@ -1668,6 +1668,43 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   się bez pracownika lokalu, jak z konta restauracji. Historia ostatnich 20 sesji jest w Informacjach lokalu
   („Zdalne sterowanie”, `dev_remote_history`). Testy: `apps/dev/test/table_dev_test.dart` (logowanie z hasłem
   tymczasowym, pracownicy, zdalne sterowanie z udawanym panelem i nadpisania panelu).
+- Stanowiska zespołu Table i wygląd Pracowników jak w panelu (16.12.2026, prośba użytkownika: „wygląd »Pracownicy«
+  w TableDev ma być podobny jak w Table, przy okazji dodaj stanowiska”; migracja 0119). Zakładka Pracownicy
+  (`team_screen.dart`) ma układ zakładki Pracownicy panelu (wspólne `SidePanelLayout`, `SidePanel`, `PanelTabs`,
+  `FilterSection`, `SideSheetFrame`, `ChoiceCard`, `StaffAvatar` z `table_panel`): po lewej Zespół / Stanowiska,
+  wyszukiwanie, „Dodaj pracownika” albo „Dodaj stanowisko” i filtry Stanowisko i Stan (Aktywni, Hasło tymczasowe,
+  Hasło wygasło); po prawej tabela (wiersze 52 px: kółko z inicjałami z e-maila, odznaki „Ty” i stanu hasła,
+  stanowisko, ostatnie logowanie, od kiedy w zespole). Kliknięta osoba otwiera okno przy prawej krawędzi (stanowisko
+  z uprawnieniami, hasło, logowanie, kto dodał, „Edytuj”), „Edytuj” i „Dodaj pracownika” okno obok panelu (e-mail
+  przy nowej osobie, stanowisko kartami z „Nowe stanowisko”, „Nowe hasło tymczasowe” dla osoby bez własnego, „Usuń
+  z zespołu”). Stanowiska jako tabela (nazwa, Administrator z kłódką, „Twoje”, uprawnienia, osoby, „Szczegóły”),
+  kliknięte okno przy prawej krawędzi: nazwa, uprawnienia w grupach Lokale / Aplikacje / Zespół z „Zaznacz
+  wszystkie”, osoby, „Usuń” i „Zapisz”.
+  Uprawnienia (`DevPermission` w `apps/dev/lib/data.dart` = `private.dev_all_permissions()`; nowe dopisujemy w obu
+  miejscach): `restaurants` (wyszukiwarka, strona lokalu, statystyki), `owner_details` (zmiana danych właściciela),
+  `requests` (zgłoszenia ze strony, weryfikacja, Pro; z nimi też strona lokalu), `remote` (zdalne sterowanie),
+  `reports` (błędy i problemy, zrzuty w Storage), `integrations` (webhooki, tokeny API), `team` (dodawanie, hasła,
+  stanowisko osoby, usuwanie), `positions` (stanowiska). Baza: `private.dev_positions` (systemowe „Administrator”,
+  `system_key = 'admin'`, zawsze wszystkie, także przyszłe; nie da się go zmienić ani usunąć),
+  `private.table_devs.position_id` (wszyscy sprzed 0119 i wpis bez stanowiska = Administrator),
+  `private.dev_permissions(user)` (null z hasłem tymczasowym), `private.dev_can`, `private.require_dev_permission`.
+  Migracja podmieniła `private.require_table_dev()` na `require_dev_permission('{…}')` w 24 funkcjach `dev_*`
+  (`pg_get_functiondef`, blok na końcu 0119); same członkostwo sprawdzają dalej `dev_badges` (liczby tylko z części
+  z uprawnieniem) i sesja zdalnego sterowania (`dev_remote_keepalive`, `dev_remote_end`, `dev_remote_restaurant`),
+  a `private.dev_remote` wymaga też `remote`, więc odebrane uprawnienie od razu odbiera prawa w lokalu. Zasady
+  Storage zrzutów zgłoszeń: `dev_can('{reports}')`. Nowe funkcje: `dev_positions`, `dev_save_position`,
+  `dev_delete_position` (nie z osobami), `dev_team_set_position`; `dev_account` zwraca stanowisko i uprawnienia,
+  `dev_team` `position_id`. Bez eskalacji: nadać, zmienić albo odebrać można tylko w granicach własnych uprawnień
+  (stanowisko i osoba z uprawnieniami, których się nie ma, są tylko do odczytu), własnego stanowiska nie zmienia się
+  samemu, Administratora nie da się zmienić, więc ostatni Administrator zostaje. Funkcja `tabledev-team` przed
+  założeniem konta i nowym hasłem woła `dev_team_check` (rola serwisowa), `create` wymaga `position_id`, odmowa bazy
+  wraca jako 409 z polskim komunikatem. Aplikacja: `DevAccess` (`ui.dart`) nad `DevShell` z uprawnieniami
+  z `dev_account`; pasek pokazuje tylko grupy i zakładki z uprawnieniem (`DevTab.permissions`), bez żadnej „Twoje
+  stanowisko nie ma jeszcze uprawnień”, strona lokalu chowa „Zdalne sterowanie” z historią, decyzje zgłoszeń
+  i „Edytuj” danych właściciela; uprawnienia czyta od nowa co minutę razem z kropkami. Testy:
+  `apps/dev/test/table_dev_test.dart` („pracownicy: układ jak w panelu…”, „stanowiska: zakładki, przyciski
+  i nadawanie…”, „stanowisko bez zakładek…”); test w bazie z rollbackiem przed wdrożeniem (role, odmowy, eskalacja,
+  sesja zdalna po odebraniu uprawnienia).
 
 ## Zasady projektu
 

@@ -136,6 +136,10 @@ class _RestaurantPageState extends State<RestaurantPage> {
   }
 
   Future<void> _loadRemote() async {
+    // Bez uprawnienia „Zdalne sterowanie” historii nie ma (baza i tak jej nie da). Bez zależności od [DevAccess]:
+    // woła to też initState.
+    final access = context.getInheritedWidgetOfExactType<DevAccess>();
+    if (access != null && !access.permissions.contains(DevPermission.remote.key)) return;
     try {
       final visits = await widget.repository.remoteHistory(widget.id);
       if (mounted) setState(() => _remote = visits);
@@ -256,9 +260,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final r = d?.restaurant ?? widget.initial ?? widget.request?.restaurant;
     final pendingPro = d?.proOrders.where((o) => o.status == SiteRequestStatus.pending).firstOrNull;
     final canVerify = d != null && !d.restaurant.verified;
+    // Uprawnienia stanowiska (0119): bez nich przycisków nie ma (baza i tak by odmówiła).
+    final canDecide = DevAccess.can(context, DevPermission.requests);
+    final canRemote = DevAccess.can(context, DevPermission.remote);
+    final canOwner = DevAccess.can(context, DevPermission.ownerDetails);
 
     final decisions = [
-      if (d != null && !d.restaurant.verified) ...[
+      if (canDecide && d != null && !d.restaurant.verified) ...[
         if (!d.restaurant.rejected)
           OutlinedButton(onPressed: _busy ? null : () => _reject(d), child: const Text('Odrzuć')),
         FilledButton.icon(
@@ -267,7 +275,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
           label: const Text('Zweryfikuj'),
         ),
       ],
-      if (pendingPro != null) ...[
+      if (canDecide && pendingPro != null) ...[
         OutlinedButton(onPressed: _busy ? null : () => _rejectPro(pendingPro), child: const Text('Odrzuć zamówienie')),
         FilledButton.icon(
           onPressed: _busy ? null : () => _activatePro(pendingPro),
@@ -331,17 +339,18 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ],
                   ),
                 ),
-                if (r != null) ...[
+                if (r != null && (canRemote || decisions.isNotEmpty)) ...[
                   const SizedBox(width: 16),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _openRemote(r.name),
-                        icon: const Glyph(AppIcons.monitor, size: 16),
-                        label: const Text('Zdalne sterowanie'),
-                      ),
+                      if (canRemote)
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : () => _openRemote(r.name),
+                          icon: const Glyph(AppIcons.monitor, size: 16),
+                          label: const Text('Zdalne sterowanie'),
+                        ),
                       ...decisions,
                     ],
                   ),
@@ -379,13 +388,15 @@ class _RestaurantPageState extends State<RestaurantPage> {
             RestaurantTab.info => _InfoTab(
               details: d,
               request: widget.request,
-              hint: canVerify
+              hint: !canDecide
+                  ? null
+                  : canVerify
                   ? 'Sprawdź dane lokalu i właściciela, zanim zweryfikujesz.'
                   : pendingPro != null
                   ? 'Plan Pro włączaj dopiero po wpłacie za fakturę.'
                   : null,
-              onSaveOwner: _saveOwner,
-              remote: _remote,
+              onSaveOwner: canOwner ? _saveOwner : null,
+              remote: canRemote ? _remote : null,
             ),
             RestaurantTab.stats => const StatsScreen(),
             RestaurantTab.team => const TeamStatsScreen(),
@@ -415,7 +426,9 @@ class _InfoTab extends StatelessWidget {
   final DevRestaurantDetails details;
   final SiteRequest? request;
   final String? hint;
-  final Future<void> Function(Map<String, String> owner) onSaveOwner;
+
+  /// Null: stanowisko bez uprawnienia „Dane właściciela” (bez „Edytuj”).
+  final Future<void> Function(Map<String, String> owner)? onSaveOwner;
 
   /// Ostatnie sesje zdalnego sterowania lokalu.
   final List<RemoteVisit>? remote;
@@ -563,10 +576,11 @@ class _InfoTab extends StatelessWidget {
 /// pola z `restaurant_owner_details`, „Edytuj” zamienia je w formularz, „Zapisz” wysyła wszystkie naraz
 /// (`dev_set_owner_details`, 0115). Panel lokalu pokazuje je tylko do odczytu.
 class OwnerDetailsGroup extends StatefulWidget {
-  const OwnerDetailsGroup({super.key, required this.owner, required this.onSave});
+  const OwnerDetailsGroup({super.key, required this.owner, this.onSave});
 
   final Map<String, String> owner;
-  final Future<void> Function(Map<String, String> owner) onSave;
+  /// Null: tylko do odczytu (stanowisko bez uprawnienia „Dane właściciela”).
+  final Future<void> Function(Map<String, String> owner)? onSave;
 
   @override
   State<OwnerDetailsGroup> createState() => _OwnerDetailsGroupState();
@@ -621,7 +635,7 @@ class _OwnerDetailsGroupState extends State<OwnerDetailsGroup> {
     if (errors.isNotEmpty) return;
     setState(() => _saving = true);
     try {
-      await widget.onSave(values);
+      await widget.onSave!(values);
       if (mounted) setState(() => _editing = false);
     } catch (e) {
       if (mounted) showError(context, e);
@@ -640,7 +654,7 @@ class _OwnerDetailsGroupState extends State<OwnerDetailsGroup> {
       final filled = [for (final (key, label) in ownerFields) if (owner[key] case final v?) FactRow(label, v)];
       return FactGroup(
         title: 'Dane właściciela',
-        trailing: TextButton.icon(
+        trailing: widget.onSave == null ? null : TextButton.icon(
           onPressed: _edit,
           style: TextButton.styleFrom(
             minimumSize: const Size(0, 32),

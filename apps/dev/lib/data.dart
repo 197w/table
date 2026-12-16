@@ -595,20 +595,87 @@ typedef DevBadges = ({int reportsNew, int restaurantsPending, int proPending});
 typedef ReportFilter = ({ReportStatus? status, String? app, ReportKind? kind, String search});
 
 /// Konto przy logowaniu do TableDev (`dev_account`, 0118): czy jest w zespole i czy musi jeszcze zmienić hasło
-/// tymczasowe (działa 7 dni, potem [expired]).
+/// tymczasowe (działa 7 dni, potem [expired]). Od 0119 też stanowisko i jego uprawnienia (klucze [DevPermission]).
 class DevLogin {
-  const DevLogin({required this.member, this.mustChangePassword = false, this.expired = false, this.validUntil});
+  const DevLogin({
+    required this.member,
+    this.mustChangePassword = false,
+    this.expired = false,
+    this.validUntil,
+    this.position,
+    this.permissions = const {},
+  });
 
   final bool member;
   final bool mustChangePassword;
   final bool expired;
   final DateTime? validUntil;
+  final String? position;
+  final Set<String> permissions;
 
   factory DevLogin.fromJson(Map<String, dynamic> j) => DevLogin(
     member: j['member'] == true,
     mustChangePassword: j['must_change_password'] == true,
     expired: j['expired'] == true,
     validUntil: _date(j['valid_until']),
+    position: j['position'] as String?,
+    permissions: {for (final p in j['permissions'] as List? ?? const []) '$p'},
+  );
+}
+
+/// Uprawnienia stanowisk zespołu Table (0119, prośba użytkownika: „wygląd »Pracownicy« w TableDev ma być podobny jak
+/// w Table, przy okazji dodaj stanowiska”), jak [StaffPermission] w panelu. Klucze takie same jak
+/// `private.dev_all_permissions()`; nowe dopisujemy w obu miejscach. Baza pilnuje każdego w funkcjach `dev_*`.
+enum DevPermission {
+  restaurants('restaurants', 'Lokale', 'Lokale', 'Wyszukiwarka lokali, strona lokalu i jego statystyki'),
+  ownerDetails('owner_details', 'Lokale', 'Dane właściciela', 'Zmiana danych właściciela na stronie lokalu'),
+  requests('requests', 'Lokale', 'Zgłoszenia ze strony', 'Weryfikacja nowych lokali i zamówienia planu Pro'),
+  remote('remote', 'Lokale', 'Zdalne sterowanie', 'Otwieranie panelu lokalu z prawami właściciela'),
+  reports('reports', 'Aplikacje', 'Błędy i problemy', 'Zgłoszenia błędów i problemów ze wszystkich aplikacji'),
+  integrations('integrations', 'Aplikacje', 'Integracje', 'Webhooki i tokeny API dla botów'),
+  team('team', 'Zespół', 'Pracownicy', 'Dodawanie osób, hasła tymczasowe, zmiana stanowiska i usuwanie'),
+  positions('positions', 'Zespół', 'Stanowiska', 'Tworzenie stanowisk i zmiana ich uprawnień');
+
+  const DevPermission(this.key, this.group, this.label, this.description);
+
+  final String key;
+  final String group;
+  final String label;
+  final String description;
+
+  static DevPermission? byKey(String key) => values.where((p) => p.key == key).firstOrNull;
+}
+
+/// Stanowisko w zespole Table (`dev_positions`, 0119). [system] to Administrator: zawsze wszystkie uprawnienia,
+/// bez zmiany i usuwania. [mine]: stanowisko zalogowanej osoby (swojego nie zmienia się samemu).
+class DevPosition {
+  const DevPosition({
+    required this.id,
+    required this.name,
+    this.system = false,
+    this.permissions = const {},
+    this.members = 0,
+    this.mine = false,
+  });
+
+  final String id;
+  final String name;
+  final bool system;
+  final Set<String> permissions;
+  final int members;
+  final bool mine;
+
+  /// Czy osoba z uprawnieniami [my] może zmienić albo usunąć to stanowisko (jak sprawdza baza).
+  bool editableWith(Set<String> my) =>
+      !system && !mine && my.contains(DevPermission.positions.key) && my.containsAll(permissions);
+
+  factory DevPosition.fromJson(Map<String, dynamic> j) => DevPosition(
+    id: j['id'] as String,
+    name: j['name'] as String? ?? '',
+    system: j['system'] == true,
+    permissions: {for (final p in j['permissions'] as List? ?? const []) '$p'},
+    members: (j['members'] as num?)?.toInt() ?? 0,
+    mine: j['mine'] == true,
   );
 }
 
@@ -623,6 +690,7 @@ class TeamMember {
     this.mustChangePassword = false,
     this.validUntil,
     this.me = false,
+    this.positionId,
   });
 
   final String userId;
@@ -638,6 +706,9 @@ class TeamMember {
   final DateTime? validUntil;
   final bool me;
 
+  /// Stanowisko (0119); null tylko u wpisu dodanego ręcznie, który liczy się jak Administrator.
+  final String? positionId;
+
   bool get expired => mustChangePassword && validUntil != null && validUntil!.isBefore(DateTime.now());
 
   factory TeamMember.fromJson(Map<String, dynamic> j) => TeamMember(
@@ -649,6 +720,7 @@ class TeamMember {
     mustChangePassword: j['must_change_password'] == true,
     validUntil: _date(j['valid_until']),
     me: j['me'] == true,
+    positionId: j['position_id'] as String?,
   );
 }
 
@@ -771,8 +843,9 @@ class DevRepository {
     return [for (final r in rows as List? ?? const []) TeamMember.fromJson((r as Map).cast())];
   }
 
-  /// Nowe konto z hasłem tymczasowym (albo sam dostęp dla konta, które ma już własne hasło).
-  Future<TeamAccount> addTeamMember(String email) => _team({'action': 'create', 'email': email.trim()});
+  /// Nowe konto z hasłem tymczasowym (albo sam dostęp dla konta, które ma już własne hasło) na stanowisku.
+  Future<TeamAccount> addTeamMember(String email, String positionId) =>
+      _team({'action': 'create', 'email': email.trim(), 'position_id': positionId});
 
   /// Nowe hasło tymczasowe dla osoby, która jeszcze nie ustawiła własnego (zgubione albo po terminie).
   Future<TeamAccount> resetTeamPassword(String userId) => _team({'action': 'reset', 'user_id': userId});
@@ -780,6 +853,31 @@ class DevRepository {
   /// Odbiera dostęp do TableDev; konto Table zostaje.
   Future<void> removeTeamMember(String userId) =>
       _guard(() => _db.rpc<void>('dev_team_remove', params: {'p_user_id': userId}));
+
+  /// Stanowisko osoby z zespołu (0119).
+  Future<void> setTeamPosition(String userId, String positionId) => _guard(
+    () => _db.rpc<void>('dev_team_set_position', params: {'p_user_id': userId, 'p_position_id': positionId}),
+  );
+
+  // Stanowiska zespołu (0119)
+
+  Future<List<DevPosition>> positions() async {
+    final rows = await _guard(() => _db.rpc<dynamic>('dev_positions'));
+    return [for (final r in rows as List? ?? const []) DevPosition.fromJson((r as Map).cast())];
+  }
+
+  /// Nowe stanowisko ([id] null) albo zmiana nazwy i uprawnień. Zwraca id.
+  Future<String> savePosition({String? id, required String name, required Set<String> permissions}) async {
+    final res = await _guard(
+      () => _db.rpc<dynamic>(
+        'dev_save_position',
+        params: {'p_id': id, 'p_name': name.trim(), 'p_permissions': permissions.toList()..sort()},
+      ),
+    );
+    return '$res';
+  }
+
+  Future<void> deletePosition(String id) => _guard(() => _db.rpc<void>('dev_delete_position', params: {'p_id': id}));
 
   Future<TeamAccount> _team(Map<String, dynamic> body) async {
     try {
