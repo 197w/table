@@ -1189,10 +1189,14 @@ final panelMemberProvider = NotifierProvider<PanelMemberNotifier, ActingMember?>
 /// Zamiast „Wyloguj konto restauracji” (wylogowałoby TableDev) panel ma wtedy „Wyjdź ze zdalnego sterowania”,
 /// a powiadomienia pokazuje TableDev. W zwykłym panelu null.
 class RemoteControl {
-  const RemoteControl({required this.restaurantName, required this.exit});
+  const RemoteControl({required this.restaurantName, required this.exit, this.changes});
 
   final String restaurantName;
   final void Function() exit;
+
+  /// Zmiany zapisane przez zdalny panel (0120). Po każdej `PanelSync` daje znać panelowi w lokalu, żeby pobrał
+  /// dane od nowa.
+  final Stream<void>? changes;
 }
 
 final remoteControlProvider = Provider<RemoteControl?>((ref) => null);

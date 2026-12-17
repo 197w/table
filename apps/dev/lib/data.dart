@@ -604,6 +604,7 @@ class DevLogin {
     this.validUntil,
     this.position,
     this.permissions = const {},
+    this.fullName,
   });
 
   final bool member;
@@ -613,6 +614,9 @@ class DevLogin {
   final String? position;
   final Set<String> permissions;
 
+  /// Imię i nazwisko (0120); null, dopóki nikt go nie wpisał.
+  final String? fullName;
+
   factory DevLogin.fromJson(Map<String, dynamic> j) => DevLogin(
     member: j['member'] == true,
     mustChangePassword: j['must_change_password'] == true,
@@ -620,6 +624,7 @@ class DevLogin {
     validUntil: _date(j['valid_until']),
     position: j['position'] as String?,
     permissions: {for (final p in j['permissions'] as List? ?? const []) '$p'},
+    fullName: _str(j['full_name']),
   );
 }
 
@@ -634,7 +639,9 @@ enum DevPermission {
   reports('reports', 'Aplikacje', 'Błędy i problemy', 'Zgłoszenia błędów i problemów ze wszystkich aplikacji'),
   integrations('integrations', 'Aplikacje', 'Integracje', 'Webhooki i tokeny API dla botów'),
   team('team', 'Zespół', 'Pracownicy', 'Dodawanie osób, hasła tymczasowe, zmiana stanowiska i usuwanie'),
-  positions('positions', 'Zespół', 'Stanowiska', 'Tworzenie stanowisk i zmiana ich uprawnień');
+  positions('positions', 'Zespół', 'Stanowiska', 'Tworzenie stanowisk i zmiana ich uprawnień'),
+  finances('finances', 'Statystyki', 'Finanse Table', 'Przychody i koszty Table, średnie i wynik (0120)'),
+  stats('stats', 'Statystyki', 'Statystyki lokali', 'Liczby lokali i obrót wszystkich lokali (0120)');
 
   const DevPermission(this.key, this.group, this.label, this.description);
 
@@ -646,7 +653,7 @@ enum DevPermission {
   static DevPermission? byKey(String key) => values.where((p) => p.key == key).firstOrNull;
 }
 
-/// Stanowisko w zespole Table (`dev_positions`, 0119). [system] to Administrator: zawsze wszystkie uprawnienia,
+/// Stanowisko w zespole Table (`dev_positions`, 0119). [system] to CEO: zawsze wszystkie uprawnienia,
 /// bez zmiany i usuwania. [mine]: stanowisko zalogowanej osoby (swojego nie zmienia się samemu).
 class DevPosition {
   const DevPosition({
@@ -691,10 +698,17 @@ class TeamMember {
     this.validUntil,
     this.me = false,
     this.positionId,
+    this.fullName,
   });
 
   final String userId;
   final String email;
+
+  /// Imię i nazwisko (0120); osoby dodane wcześniej go nie mają, dopóki ktoś go nie wpisze.
+  final String? fullName;
+
+  /// Imię i nazwisko, a bez niego e-mail.
+  String get displayName => fullName ?? email;
   final DateTime? addedAt;
 
   /// E-mail osoby, która dodała (wpisy sprzed 0118 go nie mają).
@@ -706,7 +720,7 @@ class TeamMember {
   final DateTime? validUntil;
   final bool me;
 
-  /// Stanowisko (0119); null tylko u wpisu dodanego ręcznie, który liczy się jak Administrator.
+  /// Stanowisko (0119); null tylko u wpisu dodanego ręcznie, który liczy się jak CEO.
   final String? positionId;
 
   bool get expired => mustChangePassword && validUntil != null && validUntil!.isBefore(DateTime.now());
@@ -721,6 +735,7 @@ class TeamMember {
     validUntil: _date(j['valid_until']),
     me: j['me'] == true,
     positionId: j['position_id'] as String?,
+    fullName: _str(j['full_name']),
   );
 }
 
@@ -795,6 +810,433 @@ String passwordErrorText(AuthException e) {
 
 /// Dostęp przez funkcje `dev_*` (zgłoszenia błędów i boty 0111, lokale i zgłoszenia ze strony 0112). Każda sprawdza
 /// w bazie, czy konto jest w `private.table_devs`.
+// ---------------------------------------------------------------
+// Statystyki (0120): finanse Table i wszystkie lokale
+// ---------------------------------------------------------------
+
+/// Dzień jako „2026-12-17” (parametry funkcji w bazie).
+String isoDay(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime? _day(Object? v) {
+  final d = v == null ? null : DateTime.tryParse('$v');
+  return d == null ? null : DateTime(d.year, d.month, d.day);
+}
+
+enum FinanceKind {
+  income('income', 'Przychód'),
+  expense('expense', 'Koszt');
+
+  const FinanceKind(this.key, this.label);
+
+  final String key;
+  final String label;
+
+  static FinanceKind of(Object? key) => key == 'income' ? income : expense;
+}
+
+/// Wpis do księgi Table (`private.dev_finance_entries`). Kwota netto w groszach, VAT osobno (null: bez VAT).
+/// Stały wpis powtarza się co miesiąc od [occurredOn] do [endsOn] (null: bez końca). [times] i [total]: ile razy
+/// wypada i ile daje w oglądanym okresie.
+class FinanceEntry {
+  const FinanceEntry({
+    required this.id,
+    required this.kind,
+    required this.category,
+    required this.title,
+    required this.amount,
+    this.vatRate,
+    required this.occurredOn,
+    this.recurring = false,
+    this.endsOn,
+    this.restaurantId,
+    this.restaurant,
+    this.note,
+    this.addedBy,
+    this.times = 1,
+    this.total = 0,
+    this.lastOn,
+  });
+
+  final String id;
+  final FinanceKind kind;
+  final String category;
+  final String title;
+  final int amount;
+  final int? vatRate;
+  final DateTime occurredOn;
+  final bool recurring;
+  final DateTime? endsOn;
+  final String? restaurantId;
+  final String? restaurant;
+  final String? note;
+  final String? addedBy;
+  final int times;
+  final int total;
+  final DateTime? lastOn;
+
+  /// Kwota z VAT.
+  int get gross => amount + vat;
+
+  int get vat => vatRate == null ? 0 : (amount * vatRate! / 100).round();
+
+  factory FinanceEntry.fromJson(Map<String, dynamic> j) => FinanceEntry(
+    id: j['id'] as String,
+    kind: FinanceKind.of(j['kind']),
+    category: j['category'] as String? ?? '',
+    title: j['title'] as String? ?? '',
+    amount: _int(j['amount']),
+    vatRate: (j['vat_rate'] as num?)?.toInt(),
+    occurredOn: _day(j['occurred_on']) ?? DateTime.now(),
+    recurring: j['recurring'] == true,
+    endsOn: _day(j['ends_on']),
+    restaurantId: j['restaurant_id'] as String?,
+    restaurant: _str(j['restaurant']),
+    note: _str(j['note']),
+    addedBy: _str(j['added_by']),
+    times: _int(j['times']),
+    total: _int(j['total']),
+    lastOn: _day(j['last_on']),
+  );
+}
+
+/// Nowy albo zmieniany wpis do księgi.
+class FinanceDraft {
+  const FinanceDraft({
+    this.id,
+    required this.kind,
+    required this.category,
+    required this.title,
+    required this.amount,
+    this.vatRate,
+    required this.occurredOn,
+    this.recurring = false,
+    this.endsOn,
+    this.restaurantId,
+    this.note,
+  });
+
+  final String? id;
+  final FinanceKind kind;
+  final String category;
+  final String title;
+  final int amount;
+  final int? vatRate;
+  final DateTime occurredOn;
+  final bool recurring;
+  final DateTime? endsOn;
+  final String? restaurantId;
+  final String? note;
+}
+
+typedef FinanceCategory = ({FinanceKind kind, String category, int total, int count});
+typedef FinanceMonth = ({DateTime month, int income, int expense});
+
+/// Finanse Table w okresie (`dev_finances`): sumy netto, VAT, kategorie, 12 miesięcy, stałe kwoty i plan Pro.
+class DevFinances {
+  const DevFinances({
+    required this.from,
+    required this.to,
+    this.income = 0,
+    this.expense = 0,
+    this.incomeCount = 0,
+    this.expenseCount = 0,
+    this.vatIncome = 0,
+    this.vatExpense = 0,
+    this.categories = const [],
+    this.monthly = const [],
+    this.recurringIncome = 0,
+    this.recurringExpense = 0,
+    this.entries = const [],
+    this.categoryNames = const [],
+    this.proPrice = 100000,
+    this.proRestaurants = 0,
+    this.restaurants = 0,
+    this.proPending = 0,
+    this.proPendingValue = 0,
+  });
+
+  final DateTime from;
+  final DateTime to;
+  final int income;
+  final int expense;
+  final int incomeCount;
+  final int expenseCount;
+  final int vatIncome;
+  final int vatExpense;
+  final List<FinanceCategory> categories;
+  final List<FinanceMonth> monthly;
+
+  /// Stałe wpisy, które trwają dziś: tyle co miesiąc.
+  final int recurringIncome;
+  final int recurringExpense;
+  final List<FinanceEntry> entries;
+  final List<String> categoryNames;
+
+  /// Cena Pro netto za miesiąc (1000 zł) i lokale z Pro (bez przykładowych).
+  final int proPrice;
+  final int proRestaurants;
+  final int restaurants;
+  final int proPending;
+  final int proPendingValue;
+
+  int get result => income - expense;
+
+  /// Marża: wynik do przychodu. Null bez przychodu.
+  double? get margin => income == 0 ? null : result / income;
+
+  /// VAT do zapłaty: z przychodów minus z kosztów (ujemny: do zwrotu).
+  int get vatDue => vatIncome - vatExpense;
+
+  /// Przychód z Pro, który powinien wpływać co miesiąc.
+  int get proMonthly => proPrice * proRestaurants;
+
+  /// Ile miesięcy kalendarzowych obejmuje okres (rozpoczęte się liczą), do średnich.
+  int get months => (to.year - from.year) * 12 + to.month - from.month + 1;
+
+  int get days => DateTime(to.year, to.month, to.day).difference(DateTime(from.year, from.month, from.day)).inDays + 1;
+
+  int get avgMonthIncome => (income / months).round();
+  int get avgMonthExpense => (expense / months).round();
+  int get avgMonthResult => (result / months).round();
+  int get avgDayExpense => (expense / days).round();
+  int? get avgIncomeEntry => incomeCount == 0 ? null : (income / incomeCount).round();
+  int? get avgExpenseEntry => expenseCount == 0 ? null : (expense / expenseCount).round();
+
+  /// Średni przychód na lokal miesięcznie (bez lokali przykładowych).
+  int? get perRestaurant => restaurants == 0 ? null : (income / months / restaurants).round();
+
+  /// Te same liczby tylko z wybranych wpisów (filtry w panelu Statystyk). 12 miesięcy, stałe kwoty i plan Pro
+  /// zostają dla wszystkich wpisów.
+  DevFinances only(Iterable<FinanceEntry> subset) {
+    var income = 0, expense = 0, incomeCount = 0, expenseCount = 0, vatIncome = 0, vatExpense = 0;
+    final cats = <(FinanceKind, String), (int, int)>{};
+    for (final e in subset) {
+      // Jak w bazie: VAT zaokrąglony przy każdym wystąpieniu.
+      final vat = e.vat * e.times;
+      if (e.kind == FinanceKind.income) {
+        income += e.total;
+        incomeCount += e.times;
+        vatIncome += vat;
+      } else {
+        expense += e.total;
+        expenseCount += e.times;
+        vatExpense += vat;
+      }
+      final c = cats[(e.kind, e.category)] ?? (0, 0);
+      cats[(e.kind, e.category)] = (c.$1 + e.total, c.$2 + e.times);
+    }
+    return DevFinances(
+      from: from,
+      to: to,
+      income: income,
+      expense: expense,
+      incomeCount: incomeCount,
+      expenseCount: expenseCount,
+      vatIncome: vatIncome,
+      vatExpense: vatExpense,
+      categories: [
+        for (final MapEntry(key: k, value: v) in cats.entries)
+          (kind: k.$1, category: k.$2, total: v.$1, count: v.$2),
+      ]..sort((a, b) => b.total.compareTo(a.total)),
+      monthly: monthly,
+      recurringIncome: recurringIncome,
+      recurringExpense: recurringExpense,
+      entries: subset.toList(),
+      categoryNames: categoryNames,
+      proPrice: proPrice,
+      proRestaurants: proRestaurants,
+      restaurants: restaurants,
+      proPending: proPending,
+      proPendingValue: proPendingValue,
+    );
+  }
+
+  factory DevFinances.fromJson(Map<String, dynamic> j) => DevFinances(
+    from: _day(j['from']) ?? DateTime.now(),
+    to: _day(j['to']) ?? DateTime.now(),
+    income: _int(j['income']),
+    expense: _int(j['expense']),
+    incomeCount: _int(j['income_count']),
+    expenseCount: _int(j['expense_count']),
+    vatIncome: _int(j['vat_income']),
+    vatExpense: _int(j['vat_expense']),
+    categories: [
+      for (final c in j['categories'] as List? ?? const [])
+        (
+          kind: FinanceKind.of((c as Map)['kind']),
+          category: '${c['category'] ?? ''}',
+          total: _int(c['total']),
+          count: _int(c['count']),
+        ),
+    ],
+    monthly: [
+      for (final m in j['monthly'] as List? ?? const [])
+        (
+          month: _day((m as Map)['month']) ?? DateTime.now(),
+          income: _int(m['income']),
+          expense: _int(m['expense']),
+        ),
+    ],
+    recurringIncome: _int(j['recurring_income']),
+    recurringExpense: _int(j['recurring_expense']),
+    entries: [for (final e in j['entries'] as List? ?? const []) FinanceEntry.fromJson((e as Map).cast())],
+    categoryNames: [for (final c in j['category_names'] as List? ?? const []) '$c']..sort(),
+    proPrice: (j['pro_price'] as num?)?.toInt() ?? 100000,
+    proRestaurants: _int(j['pro_restaurants']),
+    restaurants: _int(j['restaurants']),
+    proPending: _int(j['pro_pending']),
+    proPendingValue: _int(j['pro_pending_value']),
+  );
+}
+
+typedef DayRevenue = ({DateTime day, int revenue, int orders});
+typedef TopRestaurant = ({String id, String name, String? city, bool pro, int revenue, int orders});
+typedef CityStat = ({String city, int restaurants, int revenue});
+
+/// Wszystkie lokale razem (`dev_restaurant_stats`): liczby lokali i obrót z zamówień w ostatnich [days] dniach.
+class DevRestaurantStats {
+  const DevRestaurantStats({
+    this.days = 1,
+    this.restaurants = 0,
+    this.listed = 0,
+    this.verified = 0,
+    this.waiting = 0,
+    this.hidden = 0,
+    this.pro = 0,
+    this.free = 0,
+    this.added = 0,
+    this.delivery = 0,
+    this.pickup = 0,
+    this.cities = 0,
+    this.examples = 0,
+    this.proPending = 0,
+    this.revenue = 0,
+    this.orders = 0,
+    this.todayRevenue = 0,
+    this.todayOrders = 0,
+    this.dineIn = 0,
+    this.dineInOrders = 0,
+    this.deliveryRevenue = 0,
+    this.deliveryOrders = 0,
+    this.pickupRevenue = 0,
+    this.pickupOrders = 0,
+    this.online = 0,
+    this.onlineOrders = 0,
+    this.tips = 0,
+    this.cancelled = 0,
+    this.reservations = 0,
+    this.reservationGuests = 0,
+    this.reservationsCancelled = 0,
+    this.reservationsToday = 0,
+    this.reviews = 0,
+    this.rating,
+    this.daily = const [],
+    this.top = const [],
+    this.byCity = const [],
+  });
+
+  final int days;
+  final int restaurants;
+  final int listed;
+  final int verified;
+  final int waiting;
+  final int hidden;
+  final int pro;
+  final int free;
+
+  /// Nowe lokale w okresie.
+  final int added;
+  final int delivery;
+  final int pickup;
+  final int cities;
+  final int examples;
+  final int proPending;
+  final int revenue;
+  final int orders;
+  final int todayRevenue;
+  final int todayOrders;
+  final int dineIn;
+  final int dineInOrders;
+  final int deliveryRevenue;
+  final int deliveryOrders;
+  final int pickupRevenue;
+  final int pickupOrders;
+  final int online;
+  final int onlineOrders;
+  final int tips;
+  final int cancelled;
+  final int reservations;
+  final int reservationGuests;
+  final int reservationsCancelled;
+  final int reservationsToday;
+  final int reviews;
+  final double? rating;
+  final List<DayRevenue> daily;
+  final List<TopRestaurant> top;
+  final List<CityStat> byCity;
+
+  int? get avgBill => orders == 0 ? null : (revenue / orders).round();
+  int? get perRestaurant => restaurants == 0 ? null : (revenue / restaurants).round();
+  int get perDay => (revenue / days).round();
+
+  factory DevRestaurantStats.fromJson(Map<String, dynamic> j) => DevRestaurantStats(
+    days: _int(j['days']),
+    restaurants: _int(j['restaurants']),
+    listed: _int(j['listed']),
+    verified: _int(j['verified']),
+    waiting: _int(j['waiting']),
+    hidden: _int(j['hidden']),
+    pro: _int(j['pro']),
+    free: _int(j['free']),
+    added: _int(j['new']),
+    delivery: _int(j['delivery']),
+    pickup: _int(j['pickup']),
+    cities: _int(j['cities']),
+    examples: _int(j['examples']),
+    proPending: _int(j['pro_pending']),
+    revenue: _int(j['revenue']),
+    orders: _int(j['orders']),
+    todayRevenue: _int(j['today_revenue']),
+    todayOrders: _int(j['today_orders']),
+    dineIn: _int(j['dine_in']),
+    dineInOrders: _int(j['dine_in_orders']),
+    deliveryRevenue: _int(j['delivery_revenue']),
+    deliveryOrders: _int(j['delivery_orders']),
+    pickupRevenue: _int(j['pickup_revenue']),
+    pickupOrders: _int(j['pickup_orders']),
+    online: _int(j['online']),
+    onlineOrders: _int(j['online_orders']),
+    tips: _int(j['tips']),
+    cancelled: _int(j['cancelled']),
+    reservations: _int(j['reservations']),
+    reservationGuests: _int(j['reservation_guests']),
+    reservationsCancelled: _int(j['reservations_cancelled']),
+    reservationsToday: _int(j['reservations_today']),
+    reviews: _int(j['reviews']),
+    rating: (j['rating'] as num?)?.toDouble(),
+    daily: [
+      for (final d in j['daily'] as List? ?? const [])
+        (day: _day((d as Map)['day']) ?? DateTime.now(), revenue: _int(d['revenue']), orders: _int(d['orders'])),
+    ],
+    top: [
+      for (final t in j['top'] as List? ?? const [])
+        (
+          id: '${(t as Map)['id']}',
+          name: '${t['name'] ?? ''}',
+          city: _str(t['city']),
+          pro: t['plan'] == 'pro',
+          revenue: _int(t['revenue']),
+          orders: _int(t['orders']),
+        ),
+    ],
+    byCity: [
+      for (final c in j['by_city'] as List? ?? const [])
+        (city: '${(c as Map)['city'] ?? ''}', restaurants: _int(c['restaurants']), revenue: _int(c['revenue'])),
+    ],
+  );
+}
+
 class DevRepository {
   DevRepository(SupabaseClient db) : _client = db;
 
@@ -843,9 +1285,19 @@ class DevRepository {
     return [for (final r in rows as List? ?? const []) TeamMember.fromJson((r as Map).cast())];
   }
 
-  /// Nowe konto z hasłem tymczasowym (albo sam dostęp dla konta, które ma już własne hasło) na stanowisku.
-  Future<TeamAccount> addTeamMember(String email, String positionId) =>
-      _team({'action': 'create', 'email': email.trim(), 'position_id': positionId});
+  /// Nowe konto z hasłem tymczasowym (albo sam dostęp dla konta, które ma już własne hasło) na stanowisku,
+  /// z imieniem i nazwiskiem (0120).
+  Future<TeamAccount> addTeamMember(String email, String positionId, String fullName) => _team({
+    'action': 'create',
+    'email': email.trim(),
+    'position_id': positionId,
+    'full_name': fullName.trim(),
+  });
+
+  /// Imię i nazwisko osoby z zespołu (0120): swoje każdy, cudze z uprawnieniem „Pracownicy”. Puste usuwa.
+  Future<void> setTeamName(String userId, String fullName) => _guard(
+    () => _db.rpc<void>('dev_team_set_name', params: {'p_user_id': userId, 'p_full_name': fullName.trim()}),
+  );
 
   /// Nowe hasło tymczasowe dla osoby, która jeszcze nie ustawiła własnego (zgubione albo po terminie).
   Future<TeamAccount> resetTeamPassword(String userId) => _team({'action': 'reset', 'user_id': userId});
@@ -1064,6 +1516,54 @@ class DevRepository {
         'p_company_address': owner['company_address'],
       },
     ),
+  );
+
+  /// Funkcje panelu, które coś zmieniają (0120): po nich zdalny panel daje znać panelowi w lokalu.
+  Future<Set<String>> panelWriteFunctions() async {
+    final res = await _guard(() => _db.rpc<dynamic>('dev_panel_write_functions'));
+    return {for (final f in res as List? ?? const []) '$f'};
+  }
+
+  // Statystyki (0120)
+
+  /// Finanse Table od [from] do [to] (dni włącznie).
+  Future<DevFinances> finances(DateTime from, DateTime to) async => DevFinances.fromJson(
+    ((await _guard(() => _db.rpc<dynamic>('dev_finances', params: {'p_from': isoDay(from), 'p_to': isoDay(to)})))
+            as Map)
+        .cast(),
+  );
+
+  /// Nowy wpis ([FinanceDraft.id] null) albo zmiana. Zwraca id.
+  Future<String> saveFinanceEntry(FinanceDraft d) async {
+    final res = await _guard(
+      () => _db.rpc<dynamic>(
+        'dev_save_finance_entry',
+        params: {
+          'p_id': d.id,
+          'p_kind': d.kind.key,
+          'p_category': d.category.trim(),
+          'p_title': d.title.trim(),
+          'p_amount_grosze': d.amount,
+          'p_vat_rate': d.vatRate,
+          'p_occurred_on': isoDay(d.occurredOn),
+          'p_recurring': d.recurring,
+          'p_ends_on': d.recurring && d.endsOn != null ? isoDay(d.endsOn!) : null,
+          'p_restaurant_id': d.restaurantId,
+          'p_note': d.note?.trim(),
+        },
+      ),
+    );
+    return '$res';
+  }
+
+  Future<void> deleteFinanceEntry(String id) =>
+      _guard(() => _db.rpc<void>('dev_delete_finance_entry', params: {'p_id': id}));
+
+  /// Wszystkie lokale w ostatnich [days] dniach (1 = dziś); lokale przykładowe tylko z [examples].
+  Future<DevRestaurantStats> restaurantStats(int days, {bool examples = false}) async => DevRestaurantStats.fromJson(
+    ((await _guard(() => _db.rpc<dynamic>('dev_restaurant_stats', params: {'p_days': days, 'p_examples': examples})))
+            as Map)
+        .cast(),
   );
 
   /// Statystyki lokalu jak w panelu (0115): `dev_stats`, `dev_occasion_stats`, `dev_sales_stats`,

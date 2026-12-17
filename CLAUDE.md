@@ -87,8 +87,8 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter 
   od 10.12.2026), w wyglądzie panelu (zależność `table_panel`): lokale (wyszukiwarka, strona lokalu z danymi
   właściciela do zmiany i statystykami jak w panelu, zdalne sterowanie panelem lokalu, weryfikacja lokali
   i zamówienia Pro ze strony Table), zgłoszenia błędów i problemów ze wszystkich aplikacji, webhooki i tokeny API
-  dla botów, pracownicy zespołu Table z hasłem tymczasowym i stanowiskami. Opis niżej w „TableDev i zgłoszenia
-  błędów”.
+  dla botów, pracownicy zespołu Table z hasłem tymczasowym i stanowiskami, statystyki całego Table (finanse
+  i wszystkie lokale). Opis niżej w „TableDev i zgłoszenia błędów”.
 - `packages/table_core`: wspólny motyw, czcionka Geist, ikony Phosphor, formatery, widżety i konfiguracja.
 - `packages/table_glass`: wtyczka Flutter tylko na iOS (Swift, `TableGlassPlugin`, CocoaPods i Swift Package jak
   `table_car`): natywne przyciski Liquid Glass (`UIButton.Configuration.glass()`, iOS 26) w UIWindow nad widokiem
@@ -170,7 +170,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0119, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0120, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1596,7 +1596,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Pro do sprawdzenia, nowe zgłoszenia błędów; kropka na grupie). Otwiera się na Wyszukiwarce
   (`restaurants_screen.dart`, `RestaurantsScreen`): pole szuka w bazie (`dev_search_restaurants`: nazwa, miasto,
   adres, firma, e-mail właściciela, NIP, telefon, bez polskich znaków) i pokazuje tabelę wyników; bez tekstu kafle
-  (lokale, widoczne w aplikacji, Pro) i dwa widżety z `dev_restaurants_home`: „Ostatnio wyszukiwane” (lokale
+  (lokale, widoczne w aplikacji; kafel „Plan Pro” usunięty 17.12.2026 na prośbę użytkownika, liczba jest
+  w Statystyki → Lokale) i dwa widżety z `dev_restaurants_home`: „Ostatnio wyszukiwane” (lokale
   otwarte z wyszukiwarki przez zalogowaną osobę, `dev_remember_restaurant`, `private.table_dev_recent`) i „Dodane
   przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`). Kliknięty lokal otwiera stronę
   lokalu (`dev_restaurant`; od 11.12.2026 na całym ekranie, niżej, wcześniej okno przy prawej krawędzi): stan i plan,
@@ -1677,16 +1678,17 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   stanowisko, ostatnie logowanie, od kiedy w zespole). Kliknięta osoba otwiera okno przy prawej krawędzi (stanowisko
   z uprawnieniami, hasło, logowanie, kto dodał, „Edytuj”), „Edytuj” i „Dodaj pracownika” okno obok panelu (e-mail
   przy nowej osobie, stanowisko kartami z „Nowe stanowisko”, „Nowe hasło tymczasowe” dla osoby bez własnego, „Usuń
-  z zespołu”). Stanowiska jako tabela (nazwa, Administrator z kłódką, „Twoje”, uprawnienia, osoby, „Szczegóły”),
+  z zespołu”). Stanowiska jako tabela (nazwa, CEO z kłódką, „Twoje”, uprawnienia, osoby, „Szczegóły”),
   kliknięte okno przy prawej krawędzi: nazwa, uprawnienia w grupach Lokale / Aplikacje / Zespół z „Zaznacz
   wszystkie”, osoby, „Usuń” i „Zapisz”.
   Uprawnienia (`DevPermission` w `apps/dev/lib/data.dart` = `private.dev_all_permissions()`; nowe dopisujemy w obu
   miejscach): `restaurants` (wyszukiwarka, strona lokalu, statystyki), `owner_details` (zmiana danych właściciela),
   `requests` (zgłoszenia ze strony, weryfikacja, Pro; z nimi też strona lokalu), `remote` (zdalne sterowanie),
   `reports` (błędy i problemy, zrzuty w Storage), `integrations` (webhooki, tokeny API), `team` (dodawanie, hasła,
-  stanowisko osoby, usuwanie), `positions` (stanowiska). Baza: `private.dev_positions` (systemowe „Administrator”,
-  `system_key = 'admin'`, zawsze wszystkie, także przyszłe; nie da się go zmienić ani usunąć),
-  `private.table_devs.position_id` (wszyscy sprzed 0119 i wpis bez stanowiska = Administrator),
+  stanowisko osoby, usuwanie), `positions` (stanowiska), od 0120 `finances` (Finanse Table) i `stats` (Statystyki
+  lokali). Baza: `private.dev_positions` (systemowe „CEO”, do 0120 „Administrator”, `system_key = 'admin'`, zawsze
+  wszystkie, także przyszłe; nie da się go zmienić ani usunąć),
+  `private.table_devs.position_id` (wszyscy sprzed 0119 i wpis bez stanowiska = CEO),
   `private.dev_permissions(user)` (null z hasłem tymczasowym), `private.dev_can`, `private.require_dev_permission`.
   Migracja podmieniła `private.require_table_dev()` na `require_dev_permission('{…}')` w 24 funkcjach `dev_*`
   (`pg_get_functiondef`, blok na końcu 0119); same członkostwo sprawdzają dalej `dev_badges` (liczby tylko z części
@@ -1696,7 +1698,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `dev_delete_position` (nie z osobami), `dev_team_set_position`; `dev_account` zwraca stanowisko i uprawnienia,
   `dev_team` `position_id`. Bez eskalacji: nadać, zmienić albo odebrać można tylko w granicach własnych uprawnień
   (stanowisko i osoba z uprawnieniami, których się nie ma, są tylko do odczytu), własnego stanowiska nie zmienia się
-  samemu, Administratora nie da się zmienić, więc ostatni Administrator zostaje. Funkcja `tabledev-team` przed
+  samemu, CEO nie da się zmienić, więc ostatni CEO zostaje. Funkcja `tabledev-team` przed
   założeniem konta i nowym hasłem woła `dev_team_check` (rola serwisowa), `create` wymaga `position_id`, odmowa bazy
   wraca jako 409 z polskim komunikatem. Aplikacja: `DevAccess` (`ui.dart`) nad `DevShell` z uprawnieniami
   z `dev_account`; pasek pokazuje tylko grupy i zakładki z uprawnieniem (`DevTab.permissions`), bez żadnej „Twoje
@@ -1705,6 +1707,49 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `apps/dev/test/table_dev_test.dart` („pracownicy: układ jak w panelu…”, „stanowiska: zakładki, przyciski
   i nadawanie…”, „stanowisko bez zakładek…”); test w bazie z rollbackiem przed wdrożeniem (role, odmowy, eskalacja,
   sesja zdalna po odebraniu uprawnienia).
+- CEO, imię i nazwisko, odświeżanie panelu po zdalnym sterowaniu i Statystyki (17.12.2026, prośby użytkownika:
+  „»Zdalne sterowanie« w TableDev nie działa, nie zmienia nic a ma zmieniać”, „stanowisko »Administrator« zmień na
+  »CEO«”, „dodaj możliwość wpisania imienia i nazwiska przy dodawaniu pracownika”, „dodaj nową zakładkę
+  »Statystyki«…”; migracja 0120, funkcja Edge `tabledev-team` v3).
+  Imię i nazwisko: `private.table_devs.full_name` (1–80 znaków, spacje ścięte, `private.dev_clean_name`),
+  `dev_account` i `dev_team` zwracają `full_name`. „Nowy pracownik” ma wymagane pole „Imię i nazwisko”, a
+  `tabledev-team` `create` bez niego zwraca 400 „Wpisz imię i nazwisko.” (starsza wersja TableDev nie założy
+  konta) i przekazuje je do `dev_team_register(…, p_full_name)` (przy istniejącym wpisie zostaje stare, gdy nowe
+  puste). Zmiana: `dev_team_set_name` (swoje każdy, cudze z `team` w granicach uprawnień; puste usuwa), w TableDev
+  „Edytuj” w oknie osoby; u siebie okno ma samo imię i nazwisko. Tabela pokazuje imię i nazwisko, pod nim e-mail,
+  inicjały z imienia (`TeamMember.displayName`).
+  Zdalne sterowanie zmieniało dane w bazie (sprawdzone 16.12.2026 w dziennikach: `panel_set_menu_item_available`
+  z TableDev przeszło, danie w REVE było niedostępne), ale panel otwarty w lokalu pobiera większość danych raz
+  (`FutureProvider`) i Realtime ma tylko rezerwacje, zamówienia, zmiany i grafik, więc nic się tam nie zmieniało.
+  Teraz: prywatny kanał Realtime `panel-sync:<id lokalu>` (zasady `panel_sync_receive` i `panel_sync_send` na
+  `realtime.messages`, `private.panel_sync_allowed`: obsługa lokalu albo osoba z otwartą sesją zdalną). TableDev
+  łączy się z Supabase przez `RemoteWrites` (`apps/dev/lib/remote_writes.dart`, `Supabase.initialize(httpClient:)`):
+  w czasie sesji każde udane zapytanie, które coś zmienia (funkcje z `dev_panel_write_functions()`: funkcje
+  `panel_*` oznaczone `volatile`; zapis do tabel; pliki w Storage bez podpisywania i listy), daje sygnał
+  `RemoteControl.changes`. `PanelSync` (`apps/panel/lib/app/panel_sync.dart`, w `MaterialApp.builder` panelu)
+  w zdalnym panelu wysyła po 600 ms ciszy jedną wiadomość `changed`, a w panelu lokalu po wiadomości pobiera od nowa
+  wszystkie otwarte `FutureProvider` (liczy je `PanelDataObserver` w `ProviderScope(observers:)` w `main.dart`
+  i `tablet.dart`, bo Riverpod 3 nie podaje listy; bez wersji panelu, drukarek, logo etykiet i planu sali)
+  i pokazuje najwyżej raz na minutę „Zespół Table zmienił dane w panelu zdalnie”. Działa dopiero w wydanym panelu
+  z tą zmianą (starszy zainstalowany panel nie słucha kanału). Testy: `apps/panel/test/panel_sync_test.dart`,
+  `apps/dev/test/remote_writes_test.dart`.
+  Statystyki (`stats_screen.dart`, `TableStatsScreen`, grupa i zakładka „Statystyki”, układ jak Statystyki panelu):
+  zakładka Table (uprawnienie `finances`): Table nie ma płatności online, więc pieniądze to księga wpisów zespołu
+  (`private.dev_finance_entries`: przychód albo koszt, kategoria, nazwa, kwota netto w groszach, VAT 0/5/8/23 albo
+  bez, dzień albo co miesiąc od dnia do dnia, opcjonalnie lokal, notatka, kto dodał; RLS bez zasad, tylko
+  `dev_finances(od, do)`, `dev_save_finance_entry`, `dev_delete_finance_entry`; wpisy co miesiąc liczą się
+  tego samego dnia miesiąca, najwyżej do dziś, `private.dev_finance_occurrences`). Okres: ten miesiąc, zeszły,
+  3 miesiące, ten rok, 12 miesięcy. Kafle: przychody, koszty, wynik z marżą, VAT do zapłaty, Pro co miesiąc
+  (lokale z Pro bez przykładowych × 1000 zł netto), czekające zamówienia Pro, stałe koszty, średni wynik; wykres
+  12 miesięcy, kategorie, średnie, tabela wpisów (klik otwiera okno zmiany i „Usuń”). Filtry w panelu (Rodzaj,
+  Powtarzanie, Kategoria, wyszukiwanie) liczą kafle, kategorie i średnie od nowa (`DevFinances.only`); wykres
+  12 miesięcy i Pro zostają dla wszystkich. Zakładka Lokale (uprawnienie `stats`, `dev_restaurant_stats(dni,
+  przykładowe)`, dni w strefie Europe/Warsaw): dziś / 7 / 30 / 90 dni; lokale (widoczne, zweryfikowane, czekają,
+  Pro, Free, nowe, z dostawą, miasta), obrót dziś i w okresie (opłacone zamówienia, suma pozycji bez anulowanych,
+  bez opłat za dostawę i rabatów), średni rachunek, na lokal, dziennie, napiwki, rodzaje zamówień, karta online,
+  rezerwacje, opinie, wykres dzień po dniu, 10 najlepszych lokali, miasta. Lokale przykładowe (`is_example`) tylko
+  po zaznaczeniu „Licz lokale przykładowe”. Test: `apps/dev/test/table_dev_test.dart` („statystyki: …”
+  i „statystyki w najmniejszym oknie…”).
 
 ## Zasady projektu
 

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:table_core/table_core.dart';
 
 import 'app.dart';
+import 'remote_writes.dart';
 
 /// TableDev: narzędzie zespołu Table (Windows i macOS), w wyglądzie panelu restauracji. Lokale (wyszukiwarka,
 /// weryfikacja lokali i zamówienia Pro ze strony Table, 0112), zgłoszenia błędów i problemów ze wszystkich aplikacji
@@ -20,7 +21,12 @@ Future<void> main() async {
     runApp(const _MissingConfigApp());
     return;
   }
-  await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabasePublishableKey);
+  // Klient z sygnałem po zapisach zdalnego panelu: panel w lokalu odświeża wtedy dane (0120).
+  await Supabase.initialize(
+    url: Env.supabaseUrl,
+    publishableKey: Env.supabasePublishableKey,
+    httpClient: RemoteWrites.client,
+  );
   String? version;
   try {
     version = (await PackageInfo.fromPlatform()).version;

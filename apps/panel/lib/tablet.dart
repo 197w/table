@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
 import 'app/app.dart';
+import 'app/panel_sync.dart';
 import 'app/reservation_alerts.dart';
 import 'data/providers.dart';
 
@@ -34,6 +35,7 @@ Future<void> runPanelOnTablet() async {
   if (fullscreen) await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(
     ProviderScope(
+      observers: const [panelDataObserver],
       overrides: [
         themeSettingProvider.overrideWith(() => ThemeSettingNotifier(themeSetting)),
         startFullscreenProvider.overrideWith(() => StartFullscreenNotifier(fullscreen)),

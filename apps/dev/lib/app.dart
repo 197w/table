@@ -13,6 +13,7 @@ import 'integrations_screen.dart';
 import 'reports_screen.dart';
 import 'restaurants_screen.dart';
 import 'site_requests_screen.dart';
+import 'stats_screen.dart';
 import 'team_screen.dart';
 import 'ui.dart' show DevAccess;
 
@@ -424,7 +425,9 @@ class _TemporaryExpired extends StatelessWidget {
 enum DevGroup {
   restaurants('Lokale', AppIcons.storefront),
   apps('Aplikacje', AppIcons.squaresFour),
-  team('Zespół', AppIcons.usersThree);
+  team('Zespół', AppIcons.usersThree),
+  // Statystyki całego Table (0120, 17.12.2026, prośba użytkownika).
+  stats('Statystyki', AppIcons.chartBar);
 
   const DevGroup(this.label, this.icon);
 
@@ -439,7 +442,8 @@ enum DevTab {
   requests(DevGroup.restaurants, 'Zgłoszenia', AppIcons.envelope, [DevPermission.requests]),
   reports(DevGroup.apps, 'Błędy i problemy', AppIcons.bug, [DevPermission.reports]),
   integrations(DevGroup.apps, 'Integracje', AppIcons.robot, [DevPermission.integrations]),
-  team(DevGroup.team, 'Pracownicy', AppIcons.users, [DevPermission.team, DevPermission.positions]);
+  team(DevGroup.team, 'Pracownicy', AppIcons.users, [DevPermission.team, DevPermission.positions]),
+  stats(DevGroup.stats, 'Statystyki', AppIcons.chartLineUp, [DevPermission.finances, DevPermission.stats]);
 
   const DevTab(this.group, this.label, this.icon, this.permissions);
 
@@ -547,6 +551,7 @@ class _DevShellState extends State<DevShell> {
       DevTab.reports => ReportsScreen(repository: repo, onChanged: _loadBadges),
       DevTab.integrations => IntegrationsScreen(repository: repo),
       DevTab.team => TeamScreen(repository: repo),
+      DevTab.stats => TableStatsScreen(repository: repo),
     };
     return Scaffold(
       backgroundColor: PanelDepth.content,

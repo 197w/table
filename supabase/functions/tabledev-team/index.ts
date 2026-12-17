@@ -2,8 +2,8 @@
 // utworzenia konta dla pracownika dodaje się maila i tworzy się tymczasowe hasło które pracownik zmienia przy pierwszym
 // logowaniu”). Baza nie zakłada kont, więc robi to ta funkcja kluczem serwisowym (`auth.admin`), migracja 0118.
 //
-//   POST {"action": "create", "email": "…", "position_id": "…"}   nowe konto z hasłem tymczasowym i dostęp do
-//                                                                 TableDev na wybranym stanowisku (0119)
+//   POST {"action": "create", "email": "…", "position_id": "…", "full_name": "…"}   nowe konto z hasłem
+//        tymczasowym i dostęp do TableDev na wybranym stanowisku (0119), z imieniem i nazwiskiem (0120)
 //   POST {"action": "reset", "user_id": "…"}  nowe hasło tymczasowe dla osoby, która jeszcze nie ustawiła własnego
 //
 // Woła ją zalogowana osoba z zespołu z uprawnieniem „Pracownicy” (JWT sprawdza Supabase, uprawnienia `dev_account`).
@@ -87,12 +87,14 @@ async function register(
   addedBy: string,
   temporary: boolean,
   positionId: string | null = null,
+  fullName: string | null = null,
 ): Promise<string | null> {
   const { data, error } = await admin.rpc("dev_team_register", {
     p_user_id: userId,
     p_added_by: addedBy,
     p_temporary: temporary,
     p_position_id: positionId,
+    p_full_name: fullName,
   });
   if (error) throw dbError("dev_team_register", error);
   return (data as { valid_until: string | null }).valid_until;
@@ -123,7 +125,7 @@ Deno.serve(async (req) => {
     return fail("Twoje stanowisko w zespole Table nie ma uprawnienia „Pracownicy”.", 403);
   }
 
-  let body: { action?: string; email?: string; user_id?: string; position_id?: string };
+  let body: { action?: string; email?: string; user_id?: string; position_id?: string; full_name?: string };
   try {
     body = await req.json();
   } catch {
@@ -136,6 +138,9 @@ Deno.serve(async (req) => {
       if (!EMAIL.test(email)) return fail("Wpisz poprawny adres e-mail.", 400);
       const positionId = body.position_id ?? "";
       if (!UUID.test(positionId)) return fail("Wybierz stanowisko.", 400);
+      const fullName = (body.full_name ?? "").trim().replace(/\s+/g, " ");
+      if (!fullName) return fail("Wpisz imię i nazwisko.", 400);
+      if (fullName.length > 80) return fail("Imię i nazwisko może mieć najwyżej 80 znaków.", 400);
 
       const found = await lookup({ p_email: email });
       if (found.member) return fail("Ta osoba już jest w zespole Table.", 409);
@@ -143,7 +148,7 @@ Deno.serve(async (req) => {
 
       // Konto z hasłem, którego ktoś już używał: sam dostęp, logowanie własnym hasłem.
       if (found.exists && found.has_password && found.signed_in) {
-        await register(found.user_id!, me.user.id, false, positionId);
+        await register(found.user_id!, me.user.id, false, positionId, fullName);
         return json({ user_id: found.user_id, email, existing: true });
       }
 
@@ -157,7 +162,7 @@ Deno.serve(async (req) => {
         if (error || !data.user) throw new Error(`createUser: ${error?.message}`);
         userId = data.user.id;
       }
-      const validUntil = await register(userId!, me.user.id, true, positionId);
+      const validUntil = await register(userId!, me.user.id, true, positionId, fullName);
       return json({ user_id: userId, email, password, valid_until: validUntil, existing: false });
     }
 

@@ -13,7 +13,7 @@ import 'package:table_dev/ui.dart' show DevAccess;
 import 'package:table_panel/app/updater.dart' show availableUpdateProvider;
 import 'package:table_panel/data/models.dart' show PanelRestaurant;
 import 'package:table_panel/data/providers.dart';
-import 'package:table_panel/shared/side_panel.dart' show ChoiceCard, SheetField, SideSheetFrame;
+import 'package:table_panel/shared/side_panel.dart' show ChoiceCard, PanelCheck, SheetField, SideSheetFrame;
 
 Map<String, dynamic> _card(String id, String name, {bool verified = false, String? verification, bool pro = false}) => {
   'id': id,
@@ -215,7 +215,7 @@ class _FakeRepo extends DevRepository {
   }
 
   // Logowanie z hasłem tymczasowym i pracownicy zespołu (0118).
-  DevLogin login = DevLogin(member: true, position: 'Administrator', permissions: _allPermissions);
+  DevLogin login = DevLogin(member: true, position: 'CEO', permissions: _allPermissions);
 
   @override
   bool get signedIn => true;
@@ -229,7 +229,7 @@ class _FakeRepo extends DevRepository {
   @override
   Future<void> changePassword(String password) async {
     calls.add('password:$password');
-    login = DevLogin(member: true, position: 'Administrator', permissions: _allPermissions);
+    login = DevLogin(member: true, position: 'CEO', permissions: _allPermissions);
   }
 
   List<TeamMember> members = [
@@ -254,7 +254,7 @@ class _FakeRepo extends DevRepository {
 
   // Stanowiska zespołu (0119).
   List<DevPosition> positionList = [
-    DevPosition(id: 'p1', name: 'Administrator', system: true, permissions: _allPermissions, members: 2, mine: true),
+    DevPosition(id: 'p1', name: 'CEO', system: true, permissions: _allPermissions, members: 2, mine: true),
     const DevPosition(id: 'p2', name: 'Wsparcie', permissions: {'reports'}),
     const DevPosition(id: 'p3', name: 'Sprzedaż', permissions: {'restaurants', 'requests'}, members: 1),
   ];
@@ -301,13 +301,140 @@ class _FakeRepo extends DevRepository {
   }
 
   @override
-  Future<TeamAccount> addTeamMember(String email, String positionId) async {
-    calls.add('add:$email:$positionId');
+  Future<TeamAccount> addTeamMember(String email, String positionId, String fullName) async {
+    calls.add('add:$email:$positionId:$fullName');
     members = [
       ...members,
-      TeamMember(userId: 'u4', email: email, mustChangePassword: true, validUntil: DateTime(2099, 12, 23), positionId: positionId),
+      TeamMember(
+        userId: 'u4',
+        email: email,
+        fullName: fullName,
+        mustChangePassword: true,
+        validUntil: DateTime(2099, 12, 23),
+        positionId: positionId,
+      ),
     ];
     return TeamAccount(email: email, password: 'Kx7m-Pq3r-Zt9w', validUntil: DateTime(2099, 12, 23, 14, 5));
+  }
+
+  @override
+  Future<void> setTeamName(String userId, String fullName) async {
+    calls.add('name:$userId:$fullName');
+    members = [
+      for (final m in members)
+        m.userId == userId
+            ? TeamMember(
+                userId: m.userId,
+                email: m.email,
+                fullName: fullName.isEmpty ? null : fullName,
+                addedAt: m.addedAt,
+                me: m.me,
+                mustChangePassword: m.mustChangePassword,
+                validUntil: m.validUntil,
+                positionId: m.positionId,
+              )
+            : m,
+    ];
+  }
+
+  // Statystyki (0120): księga Table i wszystkie lokale.
+  List<FinanceEntry> financeEntries = [
+    FinanceEntry(
+      id: 'f1',
+      kind: FinanceKind.income,
+      category: 'Plan Pro',
+      title: 'Pro – REVE',
+      amount: 100000,
+      vatRate: 23,
+      occurredOn: DateTime(2026, 12, 1),
+      recurring: true,
+      restaurantId: 'r1',
+      restaurant: 'REVE Restaurant',
+      times: 1,
+      total: 100000,
+    ),
+    FinanceEntry(
+      id: 'f2',
+      kind: FinanceKind.expense,
+      category: 'Serwery i usługi',
+      title: 'Supabase Pro',
+      amount: 10000,
+      vatRate: 23,
+      occurredOn: DateTime(2026, 12, 5),
+      times: 1,
+      total: 10000,
+    ),
+  ];
+
+  @override
+  Future<DevFinances> finances(DateTime from, DateTime to) async {
+    calls.add('finances:${isoDay(from)}:${isoDay(to)}');
+    final income = financeEntries.where((e) => e.kind == FinanceKind.income).fold(0, (a, e) => a + e.total);
+    final expense = financeEntries.where((e) => e.kind == FinanceKind.expense).fold(0, (a, e) => a + e.total);
+    return DevFinances(
+      from: from,
+      to: to,
+      income: income,
+      expense: expense,
+      incomeCount: 1,
+      expenseCount: 1,
+      vatIncome: (income * 0.23).round(),
+      vatExpense: (expense * 0.23).round(),
+      categories: [
+        (kind: FinanceKind.income, category: 'Plan Pro', total: income, count: 1),
+        (kind: FinanceKind.expense, category: 'Serwery i usługi', total: expense, count: 1),
+      ],
+      monthly: [
+        for (var i = 11; i >= 0; i--)
+          (month: DateTime(to.year, to.month - i), income: i == 0 ? income : 0, expense: i == 0 ? expense : 0),
+      ],
+      recurringIncome: 100000,
+      entries: financeEntries,
+      categoryNames: const ['Plan Pro', 'Serwery i usługi'],
+      proRestaurants: 2,
+      restaurants: 14,
+      proPending: 1,
+      proPendingValue: 100000,
+    );
+  }
+
+  FinanceDraft? savedEntry;
+
+  @override
+  Future<String> saveFinanceEntry(FinanceDraft d) async {
+    calls.add('finance:save:${d.id}:${d.kind.key}:${d.title}:${d.category}:${d.amount}:${d.vatRate}:${d.recurring}');
+    savedEntry = d;
+    return d.id ?? 'f3';
+  }
+
+  @override
+  Future<void> deleteFinanceEntry(String id) async {
+    calls.add('finance:delete:$id');
+    financeEntries = [for (final e in financeEntries) if (e.id != id) e];
+  }
+
+  @override
+  Future<DevRestaurantStats> restaurantStats(int days, {bool examples = false}) async {
+    calls.add('stats:$days:$examples');
+    return DevRestaurantStats(
+      days: days,
+      restaurants: examples ? 16 : 2,
+      listed: 2,
+      verified: 2,
+      pro: 2,
+      examples: 14,
+      revenue: 294162,
+      orders: 24,
+      todayRevenue: 12500,
+      todayOrders: 3,
+      dineIn: 200000,
+      dineInOrders: 18,
+      deliveryRevenue: 94162,
+      deliveryOrders: 6,
+      daily: [for (var i = 6; i >= 0; i--) (day: DateTime(2026, 12, 17 - i), revenue: i * 1000, orders: i)],
+      top: const [(id: 'r1', name: 'REVE Restaurant', city: 'Białystok', pro: true, revenue: 294162, orders: 24)],
+      byCity: const [(city: 'Białystok', restaurants: 2, revenue: 294162)],
+    );
   }
 
   @override
@@ -495,7 +622,8 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Zapisz'), findsNothing);
 
     // Statystyki: Sprzedaż i Goście z ekranu Statystyk panelu, dane z `dev_*`.
-    await tester.tap(find.text('Statystyki'));
+    // Napis grupy „Statystyki” w górnym pasku też jest w drzewie (schowany), więc zakładka lokalu to ostatni.
+    await tester.tap(find.text('Statystyki').last);
     await tester.pumpAndSettle();
     expect(repo.calls, contains('dev_sales_stats:r1'));
     expect(find.text('Obrót'), findsOneWidget);
@@ -675,7 +803,7 @@ void main() {
     expect(find.text('nowy@table.test'), findsOneWidget);
     expect(find.text('Ty'), findsOneWidget);
     expect(find.text('Hasło tymczasowe'), findsOneWidget);
-    expect(find.text('Administrator'), findsWidgets);
+    expect(find.text('CEO'), findsWidgets);
     expect(find.text('Sprzedaż'), findsWidgets);
 
     // Filtr stanu: tylko osoba bez własnego hasła.
@@ -692,14 +820,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Nowy pracownik'), findsOneWidget);
     final email = find.widgetWithText(TextField, 'imie@firma.pl');
+    final name = find.widgetWithText(TextField, 'Jan Kowalski');
     final create = find.widgetWithText(FilledButton, 'Utwórz konto');
     await tester.enterText(email, 'kasia');
     await tester.tap(create);
     await tester.pumpAndSettle();
     expect(find.text('Wpisz poprawny adres e-mail.'), findsOneWidget);
+    // Imię i nazwisko jest wymagane (0120).
+    expect(find.text('Wpisz imię i nazwisko.'), findsOneWidget);
+    await tester.enterText(name, '  Kasia   Nowak ');
     await tester.enterText(email, ' kasia@table.test ');
     await tester.tap(create);
     await tester.pumpAndSettle();
+    expect(find.text('Wpisz imię i nazwisko.'), findsNothing);
     expect(find.text('Wybierz stanowisko.'), findsOneWidget);
     expect(repo.calls.where((c) => c.startsWith('add:')), isEmpty);
     await tester.tap(find.widgetWithText(ChoiceCard, 'Wsparcie'));
@@ -707,7 +840,7 @@ void main() {
     expect(find.text('Uprawnienia: Błędy i problemy'), findsOneWidget);
     await tester.tap(create);
     await tester.pumpAndSettle();
-    expect(repo.calls, contains('add:kasia@table.test:p2'));
+    expect(repo.calls, contains('add:kasia@table.test:p2:Kasia Nowak'));
     expect(find.text('Konto pracownika gotowe'), findsOneWidget);
     expect(find.text('Kx7m-Pq3r-Zt9w'), findsOneWidget);
     expect(find.textContaining('działa do 23.12.2099, 14:05'), findsOneWidget);
@@ -716,14 +849,26 @@ void main() {
     expect(find.text('Kx7m-Pq3r-Zt9w'), findsNothing);
     // Po założeniu konta otwiera się nowa osoba przy prawej krawędzi.
     expect(find.text('Osoba z zespołu'), findsOneWidget);
-    expect(find.text('kasia@table.test'), findsNWidgets(2));
+    // Imię i nazwisko w tabeli i w oknie, e-mail pod nim.
+    expect(find.text('Kasia Nowak'), findsWidgets);
+    expect(find.text('kasia@table.test'), findsWidgets);
     expect(find.text('BŁĘDY I PROBLEMY'), findsOneWidget);
 
-    // Siebie nie zmienię: bez „Edytuj”, z wyjaśnieniem.
+    // Siebie: samo imię i nazwisko, bez stanowiska.
     await tester.tap(find.text('dev@table.test').last);
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(OutlinedButton, 'Edytuj'), findsNothing);
-    expect(find.textContaining('To Ty. Swojego stanowiska nie zmienisz'), findsOneWidget);
+    expect(find.textContaining('To Ty. Zmienisz tu swoje imię i nazwisko'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Edytuj'));
+    await tester.pumpAndSettle();
+    expect(find.text('Swoje stanowisko zmieni ktoś inny z uprawnieniem „Pracownicy”.'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceCard, 'Wsparcie'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Usuń z zespołu'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Jan Kowalski'), 'Ola Dev');
+    await tester.tap(find.widgetWithText(FilledButton, 'Zapisz'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('name:u1:Ola Dev'));
+    expect(repo.calls.where((c) => c.startsWith('position:u1')), isEmpty);
+    expect(find.text('Ola Dev'), findsWidgets);
 
     // Osoba bez własnego hasła: zmiana stanowiska i nowe hasło tymczasowe.
     await tester.tap(find.text('nowy@table.test'));
@@ -759,15 +904,15 @@ void main() {
     expect(repo.calls, contains('remove:u3'));
     expect(find.text('stary@table.test'), findsNothing);
 
-    // Stanowiska: tabela, Administrator tylko do odczytu, nowe stanowisko.
+    // Stanowiska: tabela, CEO tylko do odczytu, nowe stanowisko.
     await tester.tap(find.text('Stanowiska'));
     await tester.pumpAndSettle();
     expect(find.text('Wszystkie uprawnienia, także te dodane w przyszłości'), findsOneWidget);
     expect(find.text('Lokale · Zgłoszenia ze strony'), findsOneWidget);
     expect(find.text('Twoje'), findsOneWidget);
-    await tester.tap(find.text('Administrator'));
+    await tester.tap(find.text('CEO'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Administrator ma zawsze wszystkie uprawnienia'), findsOneWidget);
+    expect(find.textContaining('CEO ma zawsze wszystkie uprawnienia'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Zapisz'), findsNothing);
     await tester.tap(find.text('Dodaj stanowisko'));
     await tester.pumpAndSettle();
@@ -790,7 +935,7 @@ void main() {
         const TeamMember(userId: 'u5', email: 'wsparcie@table.test', positionId: 'p2'),
       ]
       ..positionList = [
-        DevPosition(id: 'p1', name: 'Administrator', system: true, permissions: _allPermissions, members: 1),
+        DevPosition(id: 'p1', name: 'CEO', system: true, permissions: _allPermissions, members: 1),
         const DevPosition(id: 'p2', name: 'Wsparcie', permissions: {'reports'}, members: 1),
         const DevPosition(id: 'p3', name: 'Sprzedaż', permissions: {'restaurants', 'requests'}),
         const DevPosition(
@@ -820,7 +965,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Zespół'));
     await tester.pumpAndSettle();
-    // Administratora nie zmienię: mam mniej uprawnień.
+    // CEO nie zmienię: mam mniej uprawnień.
     await tester.tap(find.text('stary@table.test'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(OutlinedButton, 'Edytuj'), findsNothing);
@@ -830,7 +975,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ChoiceCard, 'Wsparcie'), findsOneWidget);
     expect(find.widgetWithText(ChoiceCard, 'Lider'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceCard, 'Administrator'), findsNothing);
+    expect(find.widgetWithText(ChoiceCard, 'CEO'), findsNothing);
     expect(find.widgetWithText(ChoiceCard, 'Sprzedaż'), findsNothing);
 
     // Stanowiska: Sprzedaż ma „Zgłoszenia ze strony”, których nie mam; swojego nie zmienię.
@@ -847,12 +992,110 @@ void main() {
     // Wsparcie mogę zmienić, ale uprawnień, których nie mam, nie zaznaczę (kłódka).
     await tester.tap(find.text('Wsparcie'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Nie masz tego uprawnienia, więc nie możesz go nadać'), findsNWidgets(4));
+    expect(find.byTooltip('Nie masz tego uprawnienia, więc nie możesz go nadać'), findsNWidgets(6));
     await tester.tap(find.text('Integracje'));
     await tester.tap(find.text('Lokale').last);
     await tester.tap(find.widgetWithText(FilledButton, 'Zapisz'));
     await tester.pumpAndSettle();
     expect(repo.calls, contains('save:p2:Wsparcie:reports,restaurants'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('statystyki: finanse Table z księgą wpisów i wszystkie lokale', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo), size: const Size(1600, 1100));
+    await tester.tap(find.byTooltip('Statystyki').first);
+    await tester.pumpAndSettle();
+    // Table: przychody, koszty, wynik i VAT z bazy, plan Pro, wpisy w okresie.
+    expect(repo.calls.where((c) => c.startsWith('finances:')), hasLength(1));
+    expect(find.text('Przychody'), findsWidgets);
+    expect(find.text('Wynik'), findsOneWidget);
+    expect(find.text(Fmt.price(90000)), findsWidgets);
+    expect(find.text('marża 90%'), findsOneWidget);
+    expect(find.text('VAT do zapłaty'), findsOneWidget);
+    expect(find.text('Plan Pro co miesiąc'), findsOneWidget);
+    expect(find.text(Fmt.price(200000)), findsWidgets);
+    expect(find.text('Ostatnie 12 miesięcy'), findsOneWidget);
+    expect(find.text('Supabase Pro'), findsOneWidget);
+    expect(find.text('REVE Restaurant'), findsOneWidget);
+
+    // Filtr „Koszty” liczy kafle tylko z kosztów.
+    await tester.tap(find.text('Koszty (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pro – REVE'), findsNothing);
+    expect(find.text('bez przychodów'), findsOneWidget);
+    await tester.tap(find.text('Koszty (1)'));
+    await tester.pumpAndSettle();
+
+    // Nowy wpis: bez nazwy i kwoty nie zapisze, kwota po polsku, kategoria z podpowiedzi.
+    await tester.tap(find.text('Dodaj wpis'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nowy wpis'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj wpis'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wpisz nazwę.'), findsOneWidget);
+    expect(repo.calls.where((c) => c.startsWith('finance:save')), isEmpty);
+    await tester.enterText(find.widgetWithText(TextField, 'np. Supabase Pro'), 'Figma');
+    await tester.tap(find.widgetWithText(ActionChip, 'Serwery i usługi'));
+    await tester.enterText(find.widgetWithText(TextField, '0,00'), '1 234,50');
+    await tester.pumpAndSettle();
+    expect(find.text('VAT ${Fmt.price(28394)} · brutto ${Fmt.price(151844)}'), findsOneWidget);
+    await tester.tap(find.byType(PanelCheck).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Do kiedy'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj wpis'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('finance:save:null:expense:Figma:Serwery i usługi:123450:23:true'));
+    expect(find.text('Nowy wpis'), findsNothing);
+    expect(repo.calls.where((c) => c.startsWith('finances:')), hasLength(2));
+
+    // Kliknięty wpis otwiera się do zmiany i usunięcia.
+    await tester.ensureVisible(find.text('Supabase Pro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supabase Pro'));
+    await tester.pumpAndSettle();
+    expect(find.text('dodał(a) dev@table.test'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Usuń'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Usuń'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('finance:delete:f2'));
+    expect(find.text('Supabase Pro'), findsNothing);
+
+    // Lokale: dziś, potem 30 dni z lokalami przykładowymi.
+    await tester.tap(find.text('Lokale').last);
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('stats:1:false'));
+    expect(find.text('Obrót dziś'), findsOneWidget);
+    expect(find.text(Fmt.price(12500)), findsWidgets);
+    expect(find.text('Najlepsze lokale (dziś)'), findsOneWidget);
+    await tester.tap(find.text('30 dni'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('stats:30:false'));
+    expect(find.text('Obrót w 30 dniach'), findsOneWidget);
+    await tester.tap(find.text('Licz lokale przykładowe (14)'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('stats:30:true'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('statystyki w najmniejszym oknie z otwartym wpisem: wszystko się mieści', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo), size: const Size(1100, 720));
+    await tester.tap(find.byTooltip('Statystyki').first);
+    await tester.pumpAndSettle();
+    Finder list(String anchor) =>
+        find.byWidget(tester.widget(find.ancestor(of: find.text(anchor), matching: find.byType(Scrollable)).first));
+    await tester.tap(find.text('Dodaj wpis'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Supabase Pro'), 300, scrollable: list('VAT do zapłaty'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Zamknij').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lokale').last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Miasta'), 300, scrollable: list('Obrót dziś'));
+    await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -38,6 +38,7 @@ import 'idle_logout.dart';
 import '../data/models.dart';
 import '../data/providers.dart';
 import '../shared/panel_widgets.dart';
+import 'panel_sync.dart';
 import 'panel_theme.dart';
 import 'report_problem.dart';
 import 'reservation_alerts.dart';
@@ -141,10 +142,13 @@ class _PanelAppState extends ConsumerState<PanelApp>
       // Automatyczne wylogowanie pracownika liczy ruch w całym oknie, także w oknach dialogowych.
       // Zrzut ekranu do „Zgłoś problem” obejmuje panel z oknami, bez powiadomień Table.
       builder: (context, child) {
-        final panel = IdleLogout(
-          location: () => _router.routerDelegate.currentConfiguration.uri.path,
-          navigators: [_rootNavigator, _shellNavigator],
-          child: RepaintBoundary(key: panelScreenKey, child: child ?? const SizedBox.shrink()),
+        // Zdalne sterowanie z TableDev (0120): zmiany zespołu Table odświeżają dane panelu w lokalu.
+        final panel = PanelSync(
+          child: IdleLogout(
+            location: () => _router.routerDelegate.currentConfiguration.uri.path,
+            navigators: [_rootNavigator, _shellNavigator],
+            child: RepaintBoundary(key: panelScreenKey, child: child ?? const SizedBox.shrink()),
+          ),
         );
         return remote ? panel : ToastHost(child: panel);
       },

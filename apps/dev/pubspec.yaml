@@ -21,6 +21,8 @@ dependencies:
   # Statystyki lokalu na ekranach panelu (Statystyki, Statystyki zespołu) z danymi z funkcji `dev_*`.
   flutter_riverpod: ^3.4.3
   intl: any
+  # Klient HTTP Supabase z sygnałem po zapisach zdalnego panelu (`remote_writes.dart`, 0120).
+  http: any
   package_info_plus: ^10.2.1
 
 dev_dependencies:

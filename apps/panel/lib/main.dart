@@ -8,6 +8,7 @@ import 'package:table_core/table_core.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
+import 'app/panel_sync.dart';
 import 'app/panel_theme.dart';
 import 'app/reservation_alerts.dart';
 import 'app/updater.dart';
@@ -64,6 +65,7 @@ Future<void> main() async {
 
   void startPanel() => runApp(
     ProviderScope(
+      observers: const [panelDataObserver],
       overrides: [
         themeSettingProvider.overrideWith(
           () => ThemeSettingNotifier(themeSetting),

@@ -15,8 +15,9 @@ import 'ui.dart';
 /// otwiera) to wyszukiwarka restauracji, pod wyszukiwarką są widżety: jeden pokazuje »Ostatnio wyszukiwane«, a drugi
 /// »Dodane przez ciebie«”). Wyszukiwarka szuka w bazie (`dev_search_restaurants`: nazwa, miasto, adres, firma, e-mail,
 /// NIP, telefon, bez polskich znaków). Bez wpisanego tekstu pod nią liczby lokali i dwa widżety
-/// (`dev_restaurants_home`): lokale otwarte ostatnio z wyszukiwarki i zweryfikowane przez zalogowaną osobę. Kliknięty
-/// lokal otwiera się na całym ekranie ([RestaurantPage], „‹ Wyszukiwarka” wraca z wpisanym tekstem) i trafia na
+/// (`dev_restaurants_home`): lokale otwarte ostatnio z wyszukiwarki i zweryfikowane przez zalogowaną osobę. Kafla
+/// „Plan Pro” już nie ma (17.12.2026, prośba użytkownika: „usuń z Wyszukiwarka Plan Pro”; liczba lokali z Pro jest
+/// w Statystyki → Lokale). Kliknięty lokal otwiera się na całym ekranie ([RestaurantPage], „‹ Wyszukiwarka” wraca z wpisanym tekstem) i trafia na
 /// początek „Ostatnio wyszukiwane”.
 class RestaurantsScreen extends StatefulWidget {
   const RestaurantsScreen({super.key, required this.repository, this.onChanged});
@@ -217,10 +218,6 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
                   icon: AppIcons.eye,
                   color: TileColors.green,
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: StatTile(label: 'Plan Pro', value: '${home.pro}', icon: AppIcons.starFill, color: TileColors.violet),
               ),
             ],
           ),

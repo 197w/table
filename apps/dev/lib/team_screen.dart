@@ -21,7 +21,7 @@ import 'ui.dart';
 /// stanowiska”. Układ jak zakładka Pracownicy w panelu (`staff_screen.dart`): po lewej panel z zakładkami Zespół /
 /// Stanowiska, wyszukiwaniem, „Dodaj pracownika” albo „Dodaj stanowisko” i filtrami Stanowisko i Stan; po prawej
 /// tabela. Kliknięta osoba albo stanowisko otwiera okno przy prawej krawędzi, a nowa osoba, zmiana osoby i nowe
-/// stanowisko okno obok panelu. Stanowiska (0119) mają uprawnienia [DevPermission]; Administrator ma wszystkie.
+/// stanowisko okno obok panelu. Stanowiska (0119) mają uprawnienia [DevPermission]; CEO ma wszystkie.
 /// Bez eskalacji, jak sprawdza baza: nadać, zmienić albo odebrać można tylko w granicach własnych uprawnień, swojego
 /// stanowiska nie zmienia się samemu.
 class TeamScreen extends StatefulWidget {
@@ -67,8 +67,13 @@ String _avatarName(String email) {
 /// Kolor kółka stały dla adresu (suma znaków, bez `hashCode`, który może się zmienić).
 Color _avatarColor(String email) => staffColors[email.codeUnits.fold(0, (a, b) => a + b) % staffColors.length];
 
-Widget _avatar(TeamMember m, double size) =>
-    StaffAvatar(name: _avatarName(m.email), color: _avatarColor(m.email), size: size, dimmed: m.expired);
+/// Inicjały z imienia i nazwiska (0120), a u osób bez niego z adresu.
+Widget _avatar(TeamMember m, double size) => StaffAvatar(
+  name: m.fullName ?? _avatarName(m.email),
+  color: _avatarColor(m.email),
+  size: size,
+  dimmed: m.expired,
+);
 
 /// Uprawnienia stanowiska po kolei jak w [DevPermission].
 String _permissionSummary(DevPosition p) => p.system
@@ -77,7 +82,7 @@ String _permissionSummary(DevPosition p) => p.system
     ? 'Bez uprawnień'
     : [for (final x in DevPermission.values) if (p.permissions.contains(x.key)) x.label].join(' · ');
 
-/// Stanowisko osoby; bez stanowiska (wpis dodany ręcznie) liczy się Administrator, jak w bazie.
+/// Stanowisko osoby; bez stanowiska (wpis dodany ręcznie) liczy się CEO, jak w bazie.
 DevPosition? _positionOf(TeamMember m, List<DevPosition> positions) => m.positionId == null
     ? positions.where((p) => p.system).firstOrNull
     : positions.where((p) => p.id == m.positionId).firstOrNull;
@@ -254,7 +259,7 @@ class _TeamScreenState extends State<TeamScreen> {
     final q = foldText(_search.text.trim());
     bool matches(TeamMember m) {
       final position = _positionOf(m, positions);
-      if (q.isNotEmpty && ![m.email, ?position?.name, ?m.addedBy].any((v) => foldText(v).contains(q))) return false;
+      if (q.isNotEmpty && ![m.email, ?m.fullName, ?position?.name, ?m.addedBy].any((v) => foldText(v).contains(q))) return false;
       if (_positionFilter.isNotEmpty && !_positionFilter.contains(position?.id ?? '')) return false;
       if (_stateFilter.isNotEmpty && !_stateFilter.contains(_State.of(m))) return false;
       return true;
@@ -379,6 +384,7 @@ class _TeamScreenState extends State<TeamScreen> {
           member: openMember,
           position: _positionOf(openMember, positions),
           canChange: canChange(openMember),
+          canEdit: canChange(openMember) || openMember.me,
           canTeam: canTeam,
           onClose: () => setState(() {
             _memberId = null;
@@ -445,19 +451,20 @@ class _TeamScreenState extends State<TeamScreen> {
           positions: assignable,
           member: editMember,
           currentPositionId: _positionOf(editMember, positions)?.id,
+          canChangePosition: canChange(editMember),
           selectPositionId: _selectPositionId,
-          onNewPosition: canPositions ? () => setState(() => _newPosition = true) : null,
+          onNewPosition: canPositions && canChange(editMember) ? () => setState(() => _newPosition = true) : null,
           onClose: () => setState(() {
             _editId = null;
             _newPosition = false;
           }),
           onSaved: () {
-            showMessage(context, 'Stanowisko ${editMember.email} zmienione.', tone: ToastTone.success);
+            showMessage(context, 'Zapisano zmiany: ${editMember.displayName}.', tone: ToastTone.success);
             setState(() => _editId = null);
             _load();
           },
-          onReset: () => _reset(editMember),
-          onRemove: () => _remove(editMember),
+          onReset: canChange(editMember) ? () => _reset(editMember) : null,
+          onRemove: canChange(editMember) ? () => _remove(editMember) : null,
         ),
       if (_newPosition)
         _PositionSheet(
@@ -590,15 +597,29 @@ class _TeamRow extends StatelessWidget {
                         children: [
                           _avatar(m, 30),
                           const SizedBox(width: 12),
+                          // Imię i nazwisko (0120), pod nim e-mail; bez imienia sam e-mail.
                           Flexible(
-                            child: Text(
-                              m.email,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.bodyMedium?.copyWith(
-                                color: m.expired ? AppColors.textMuted : AppColors.text,
-                                fontWeight: FontWeight.w500,
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  m.displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.bodyMedium?.copyWith(
+                                    color: m.expired ? AppColors.textMuted : AppColors.text,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                if (m.fullName != null)
+                                  Text(
+                                    m.email,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+                                  ),
+                              ],
                             ),
                           ),
                           if (badges) ...[
@@ -680,7 +701,7 @@ class _PositionChip extends StatelessWidget {
   }
 }
 
-/// Stanowiska jak w panelu: nazwa (Administrator z kłódką, swoje z „Twoje”), uprawnienia, liczba osób, „Szczegóły”.
+/// Stanowiska jak w panelu: nazwa (CEO z kłódką, swoje z „Twoje”), uprawnienia, liczba osób, „Szczegóły”.
 class _PositionsTable extends StatelessWidget {
   const _PositionsTable({
     required this.positions,
@@ -819,6 +840,7 @@ class _MemberDetails extends StatelessWidget {
     required this.member,
     required this.position,
     required this.canChange,
+    this.canEdit = false,
     required this.canTeam,
     required this.onClose,
     required this.onEdit,
@@ -829,6 +851,9 @@ class _MemberDetails extends StatelessWidget {
 
   /// Stanowisko, hasło i usunięcie w granicach uprawnień zalogowanej osoby (jak sprawdza baza).
   final bool canChange;
+
+  /// „Edytuj”: jak [canChange], a u siebie samo imię i nazwisko (0120).
+  final bool canEdit;
   final bool canTeam;
   final VoidCallback onClose;
   final VoidCallback onEdit;
@@ -842,8 +867,8 @@ class _MemberDetails extends StatelessWidget {
     final note = !canTeam
         ? null
         : m.me
-        ? 'To Ty. Swojego stanowiska nie zmienisz ani nie usuniesz siebie: zrobi to ktoś inny z uprawnieniem '
-              '„Pracownicy”.'
+        ? 'To Ty. Zmienisz tu swoje imię i nazwisko, ale nie stanowisko ani nie usuniesz siebie: zrobi to ktoś '
+              'inny z uprawnieniem „Pracownicy”.'
         : !canChange
         ? 'Ta osoba ma uprawnienia, których nie masz, więc nie możesz zmienić jej stanowiska, hasła ani jej usunąć.'
         : null;
@@ -864,20 +889,29 @@ class _MemberDetails extends StatelessWidget {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(m.email, style: text.titleLarge, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        child: Text(
+                          m.displayName,
+                          style: text.titleLarge,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       if (m.me) ...[const SizedBox(width: 10), const RowBadge('Ty', accent: true)],
                     ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    position?.name ?? 'Bez stanowiska',
+                    m.fullName == null
+                        ? (position?.name ?? 'Bez stanowiska')
+                        : '${m.email} · ${position?.name ?? 'Bez stanowiska'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 ],
               ),
             ),
-            if (canChange)
+            if (canEdit)
               OutlinedButton.icon(
                 onPressed: onEdit,
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
@@ -901,6 +935,8 @@ class _MemberDetails extends StatelessWidget {
         FactGroup(
           title: 'Konto',
           children: [
+            FactRow('Imię i nazwisko', m.fullName ?? 'nie wpisano'),
+            FactRow('E-mail', m.email),
             FactRow('Hasło', switch (state) {
               _State.active => 'Własne',
               _State.pending => 'Tymczasowe${until == null ? '' : ', działa do ${dateTimeText(until)}'}',
@@ -924,8 +960,10 @@ class _MemberDetails extends StatelessWidget {
 // Okna obok panelu: osoba i stanowisko
 // ---------------------------------------------------------------
 
-/// Nowa osoba (e-mail i stanowisko, „Utwórz konto”) albo zmiana osoby (stanowisko, nowe hasło tymczasowe,
-/// „Usuń z zespołu”), jak „Nowy pracownik” w panelu. Stanowiska tylko te, które zalogowana osoba może nadać.
+/// Nowa osoba (imię i nazwisko, e-mail i stanowisko, „Utwórz konto”) albo zmiana osoby (imię i nazwisko,
+/// stanowisko, nowe hasło tymczasowe, „Usuń z zespołu”), jak „Nowy pracownik” w panelu. Stanowiska tylko te, które
+/// zalogowana osoba może nadać. Imię i nazwisko (0120, prośba użytkownika: „dodaj możliwość wpisania imienia
+/// i nazwiska przy dodawaniu pracownika”) jest wymagane przy nowej osobie; swoje zmienia każdy (bez stanowiska).
 class _MemberSheet extends StatefulWidget {
   const _MemberSheet({
     super.key,
@@ -934,6 +972,7 @@ class _MemberSheet extends StatefulWidget {
     required this.onClose,
     this.member,
     this.currentPositionId,
+    this.canChangePosition = true,
     this.selectPositionId,
     this.onNewPosition,
     this.onCreated,
@@ -949,6 +988,9 @@ class _MemberSheet extends StatefulWidget {
   /// Null: nowa osoba.
   final TeamMember? member;
   final String? currentPositionId;
+
+  /// U siebie tylko imię i nazwisko: stanowiska się nie zmienia.
+  final bool canChangePosition;
 
   /// Stanowisko dodane przed chwilą z tego okna: zaznacza się samo.
   final String? selectPositionId;
@@ -966,9 +1008,11 @@ class _MemberSheet extends StatefulWidget {
 
 class _MemberSheetState extends State<_MemberSheet> {
   final _email = TextEditingController();
+  late final _name = TextEditingController(text: widget.member?.fullName ?? '');
   late String? _positionId = widget.currentPositionId;
   bool _busy = false;
   String? _emailError;
+  String? _nameError;
 
   /// „Wybierz stanowisko.” pod kartami, dopóki żadne nie jest wybrane.
   bool _noPosition = false;
@@ -988,26 +1032,36 @@ class _MemberSheetState extends State<_MemberSheet> {
   @override
   void dispose() {
     _email.dispose();
+    _name.dispose();
     super.dispose();
   }
+
+  /// Imię i nazwisko bez zbędnych spacji (tak zapisuje baza).
+  String get _fullName => _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  String? _checkName(String name) => name.isEmpty
+      ? 'Wpisz imię i nazwisko.'
+      : name.length > 80
+      ? 'Imię i nazwisko może mieć najwyżej 80 znaków.'
+      : null;
 
   Future<void> _submit() async {
     final member = widget.member;
     final positionId = _positionId;
+    final name = _fullName;
     if (member == null) {
       final email = _email.text.trim();
-      if (!_emailPattern.hasMatch(email)) {
-        setState(() => _emailError = 'Wpisz poprawny adres e-mail.');
-        return;
-      }
+      final nameError = _checkName(name);
+      final emailError = _emailPattern.hasMatch(email) ? null : 'Wpisz poprawny adres e-mail.';
       setState(() {
-        _emailError = null;
+        _nameError = nameError;
+        _emailError = emailError;
         _noPosition = positionId == null;
       });
-      if (positionId == null) return;
+      if (nameError != null || emailError != null || positionId == null) return;
       setState(() => _busy = true);
       try {
-        final account = await widget.repository.addTeamMember(email, positionId);
+        final account = await widget.repository.addTeamMember(email, positionId, name);
         if (mounted) widget.onCreated?.call(account);
       } catch (e) {
         if (mounted) showError(context, e);
@@ -1016,13 +1070,21 @@ class _MemberSheetState extends State<_MemberSheet> {
       }
       return;
     }
-    if (positionId == null || positionId == widget.currentPositionId) {
+    // Imię i nazwisko można też usunąć (puste pole), ale nie wpisać za długiego.
+    final nameError = name.isEmpty ? null : _checkName(name);
+    setState(() => _nameError = nameError);
+    if (nameError != null) return;
+    final nameChanged = name != (member.fullName ?? '');
+    final positionChanged =
+        widget.canChangePosition && positionId != null && positionId != widget.currentPositionId;
+    if (!nameChanged && !positionChanged) {
       widget.onClose();
       return;
     }
     setState(() => _busy = true);
     try {
-      await widget.repository.setTeamPosition(member.userId, positionId);
+      if (nameChanged) await widget.repository.setTeamName(member.userId, name);
+      if (positionChanged) await widget.repository.setTeamPosition(member.userId, positionId);
       if (mounted) widget.onSaved?.call();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -1039,8 +1101,8 @@ class _MemberSheetState extends State<_MemberSheet> {
     final chosen = widget.positions.where((p) => p.id == _positionId).firstOrNull;
     final until = member?.validUntil;
     return SideSheetFrame(
-      title: editing ? member.email : 'Nowy pracownik',
-      subtitle: editing ? 'Zmiana osoby z zespołu' : null,
+      title: editing ? member.displayName : 'Nowy pracownik',
+      subtitle: editing ? (member.fullName == null ? 'Zmiana osoby z zespołu' : member.email) : null,
       onClose: widget.onClose,
       footer: Row(
         children: [
@@ -1062,12 +1124,24 @@ class _MemberSheetState extends State<_MemberSheet> {
         ],
       ),
       children: [
+        SheetField(
+          label: 'Imię i nazwisko',
+          child: TextField(
+            controller: _name,
+            autofocus: true,
+            enabled: !_busy,
+            textCapitalization: TextCapitalization.words,
+            maxLength: 80,
+            decoration: sheetInput(hint: 'Jan Kowalski').copyWith(errorText: _nameError, counterText: ''),
+            onSubmitted: (_) => _submit(),
+          ),
+        ),
+        const SizedBox(height: 16),
         if (!editing) ...[
           SheetField(
             label: 'E-mail',
             child: TextField(
               controller: _email,
-              autofocus: true,
               enabled: !_busy,
               keyboardType: TextInputType.emailAddress,
               decoration: sheetInput(hint: 'imie@firma.pl').copyWith(errorText: _emailError),
@@ -1082,35 +1156,43 @@ class _MemberSheetState extends State<_MemberSheet> {
           ),
           const SizedBox(height: 24),
         ],
-        const SheetHeading('Stanowisko'),
-        const SizedBox(height: 10),
-        // Same nazwy, jak w panelu; uprawnienia wybranego pod kartami.
-        CardGrid(
-          children: [
-            for (final p in widget.positions)
-              ChoiceCard(
-                icon: p.system ? AppIcons.userGear : AppIcons.identification,
-                title: p.name,
-                selected: p.id == _positionId,
-                onTap: () => setState(() {
-                  _positionId = p.id;
-                  _noPosition = false;
-                }),
-              ),
-            if (widget.onNewPosition case final newPosition?)
-              ChoiceCard(icon: AppIcons.plus, title: 'Nowe stanowisko', onTap: newPosition),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          _noPosition
-              ? 'Wybierz stanowisko.'
-              : chosen == null
-              ? 'Stanowisko decyduje, które części TableDev ta osoba zobaczy. Widać tylko stanowiska, które możesz '
-                    'nadać.'
-              : 'Uprawnienia: ${_permissionSummary(chosen)}',
-          style: text.bodySmall?.copyWith(color: _noPosition ? AppColors.error : AppColors.textMuted),
-        ),
+        if (editing && !widget.canChangePosition) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Swoje stanowisko zmieni ktoś inny z uprawnieniem „Pracownicy”.',
+            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+          ),
+        ] else ...[
+          const SheetHeading('Stanowisko'),
+          const SizedBox(height: 10),
+          // Same nazwy, jak w panelu; uprawnienia wybranego pod kartami.
+          CardGrid(
+            children: [
+              for (final p in widget.positions)
+                ChoiceCard(
+                  icon: p.system ? AppIcons.userGear : AppIcons.identification,
+                  title: p.name,
+                  selected: p.id == _positionId,
+                  onTap: () => setState(() {
+                    _positionId = p.id;
+                    _noPosition = false;
+                  }),
+                ),
+              if (widget.onNewPosition case final newPosition?)
+                ChoiceCard(icon: AppIcons.plus, title: 'Nowe stanowisko', onTap: newPosition),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _noPosition
+                ? 'Wybierz stanowisko.'
+                : chosen == null
+                ? 'Stanowisko decyduje, które części TableDev ta osoba zobaczy. Widać tylko stanowiska, które możesz '
+                      'nadać.'
+                : 'Uprawnienia: ${_permissionSummary(chosen)}',
+            style: text.bodySmall?.copyWith(color: _noPosition ? AppColors.error : AppColors.textMuted),
+          ),
+        ],
         if (editing && member.mustChangePassword && widget.onReset != null) ...[
           const SizedBox(height: 24),
           const SheetHeading('Hasło tymczasowe'),
@@ -1140,7 +1222,7 @@ class _MemberSheetState extends State<_MemberSheet> {
 }
 
 /// Stanowisko: nazwa i uprawnienia w grupach (jak okno stanowiska w panelu), przy prawej krawędzi ([end]) także
-/// osoby na nim. Zmienić można tylko stanowisko w granicach własnych uprawnień, nie swoje i nie Administratora;
+/// osoby na nim. Zmienić można tylko stanowisko w granicach własnych uprawnień, nie swoje i nie CEO;
 /// uprawnień, których się nie ma, nie da się zaznaczyć (kłódka).
 class _PositionSheet extends StatefulWidget {
   const _PositionSheet({
@@ -1249,7 +1331,7 @@ class _PositionSheetState extends State<_PositionSheet> {
       groups.putIfAbsent(p.group, () => []).add(p);
     }
     final hint = system
-        ? 'Administrator ma zawsze wszystkie uprawnienia, także te dodane w przyszłości. Nie da się go zmienić ani '
+        ? 'CEO ma zawsze wszystkie uprawnienia, także te dodane w przyszłości. Nie da się go zmienić ani '
               'usunąć.'
         : !editable && position != null && position.mine
         ? 'To Twoje stanowisko. Zmienić je może ktoś inny z uprawnieniem „Stanowiska”.'

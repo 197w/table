@@ -11,6 +11,7 @@ import 'package:table_panel/data/models.dart';
 import 'package:table_panel/data/providers.dart';
 
 import 'data.dart';
+import 'remote_writes.dart';
 
 /// Zdalne sterowanie (16.12.2026, prośba użytkownika: „w tabledev w restauracjach dodaj przycisk »Zdalne sterowanie«
 /// po wciśnięciu pokazuje panel który jest w Table dodaj też jakiś przycisk żeby można było wyjść z tego panelu”).
@@ -20,6 +21,7 @@ import 'data.dart';
 /// (`dev_remote_start`, 0118): sesja trwa 30 minut od ostatniego sygnału, TableDev wysyła go co 5 minut, a wyjście ją
 /// kończy. Panel działa na koncie TableDev bez pracownika („Zespół Table”, pełny dostęp, bez wylogowania po bezczynności),
 /// bez aktualizacji panelu, z wyciszonym dźwiękiem nowych zamówień i zawsze w ciemnym motywie.
+/// Od 0120 każda zmiana zapisana tutaj ([RemoteWrites]) odświeża dane panelu otwartego w lokalu (`PanelSync`).
 class RemoteControlScreen extends StatefulWidget {
   const RemoteControlScreen({
     super.key,
@@ -81,6 +83,10 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
     setState(() => _error = null);
     try {
       final session = await _repo.startRemote(widget.restaurantId);
+      // Lista funkcji, które coś zmieniają; bez niej sygnał dają tylko zapisy do tabel i plików.
+      try {
+        RemoteWrites.writeFunctions = await _repo.panelWriteFunctions();
+      } catch (_) {}
       if (!mounted) {
         unawaited(_repo.endRemote(session.id).catchError((_) {}));
         return;
@@ -94,8 +100,10 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
           restaurant,
           onExit: _exit,
           reload: () async => PanelRestaurant.fromJson(await _repo.remoteRestaurant(widget.restaurantId)),
+          changes: RemoteWrites.stream,
         );
       });
+      RemoteWrites.active = true;
       _keepAlive = Timer.periodic(RemoteControlScreen.keepAliveEvery, (_) => _ping());
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -129,6 +137,7 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
 
   Future<void> _end() async {
     _keepAlive?.cancel();
+    RemoteWrites.active = false;
     final session = _session;
     if (session == null || _ended) return;
     _ended = true;
@@ -246,6 +255,7 @@ List<Override> remotePanelOverrides(
   PanelRestaurant restaurant, {
   required void Function() onExit,
   Future<PanelRestaurant> Function()? reload,
+  Stream<void>? changes,
 }) {
   var first = true;
   return [
@@ -260,7 +270,9 @@ List<Override> remotePanelOverrides(
     availableUpdateProvider.overrideWith(_NoUpdates.new),
     alertsMutedProvider.overrideWith(_MutedAlerts.new),
     themeSettingProvider.overrideWith(_DarkTheme.new),
-    remoteControlProvider.overrideWithValue(RemoteControl(restaurantName: restaurant.name, exit: onExit)),
+    remoteControlProvider.overrideWithValue(
+      RemoteControl(restaurantName: restaurant.name, exit: onExit, changes: changes),
+    ),
   ];
 }
 
