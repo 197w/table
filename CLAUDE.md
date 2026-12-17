@@ -1730,8 +1730,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   w zdalnym panelu wysyła po 600 ms ciszy jedną wiadomość `changed`, a w panelu lokalu po wiadomości pobiera od nowa
   wszystkie otwarte `FutureProvider` (liczy je `PanelDataObserver` w `ProviderScope(observers:)` w `main.dart`
   i `tablet.dart`, bo Riverpod 3 nie podaje listy; bez wersji panelu, drukarek, logo etykiet i planu sali)
-  i pokazuje najwyżej raz na minutę „Zespół Table zmienił dane w panelu zdalnie”. Działa dopiero w wydanym panelu
-  z tą zmianą (starszy zainstalowany panel nie słucha kanału). Testy: `apps/panel/test/panel_sync_test.dart`,
+  i pokazuje najwyżej raz na minutę „Zespół Table zmienił dane w panelu zdalnie”. Działa od panelu 0.62.0
+  (wydany na Windows 17.12.2026; starszy zainstalowany panel nie słucha kanału). Testy: `apps/panel/test/panel_sync_test.dart`,
   `apps/dev/test/remote_writes_test.dart`.
   Statystyki (`stats_screen.dart`, `TableStatsScreen`, grupa i zakładka „Statystyki”, układ jak Statystyki panelu):
   zakładka Table (uprawnienie `finances`): Table nie ma płatności online, więc pieniądze to księga wpisów zespołu
