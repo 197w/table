@@ -19,13 +19,25 @@ const panelSyncEvent = 'changed';
 
 /// Połączenie z kanałem lokalu. Domyślnie Supabase Realtime; testy podają własne.
 abstract class PanelSyncChannel {
-  /// Zaczyna słuchać kanału lokalu. [onChanged] dostaje sygnały od innych (własnych nie).
-  void open(String restaurantId, void Function() onChanged);
+  /// Zaczyna słuchać kanału lokalu. [onChanged] dostaje sygnały od innych (własnych nie). [onRejoined] przychodzi,
+  /// gdy kanał połączył się ponownie po przerwie (sygnały z tego czasu przepadły).
+  void open(String restaurantId, void Function() onChanged, {void Function()? onRejoined});
 
   /// Wysyła sygnał „zmieniono” do innych paneli tego lokalu.
   Future<void> announce();
 
   void close();
+}
+
+/// Wysyła na kanale [channel] sygnał „zmieniono”.
+///
+/// Wiadomość musi być nową, zmienialną mapą: `sendBroadcastMessage` dopisuje do niej `type` i `event`. Do 20.12.2026
+/// szła tu stała mapa (`const {…}`), zapis do niej rzucał wyjątek, który ginął w `catchError`, i panel w lokalu nigdy
+/// nie dostawał sygnału (zgłoszenie użytkownika: „Zdalne sterowanie ma działać na bieżąco, a nie w momencie wyłączenia
+/// i włączenia Table”). Błąd wysyłki leci dalej, żeby było go widać.
+Future<void> sendPanelSyncSignal(RealtimeChannel channel) async {
+  final response = await channel.sendBroadcastMessage(event: panelSyncEvent, payload: <String, dynamic>{'by': 'tabledev'});
+  if (response != ChannelResponse.ok) throw StateError('Kanał panelu nie przyjął sygnału: ${response.name}.');
 }
 
 class SupabasePanelSyncChannel implements PanelSyncChannel {
@@ -34,19 +46,27 @@ class SupabasePanelSyncChannel implements PanelSyncChannel {
   SupabaseClient get _db => Supabase.instance.client;
 
   @override
-  void open(String restaurantId, void Function() onChanged) {
+  void open(String restaurantId, void Function() onChanged, {void Function()? onRejoined}) {
     close();
-    _channel = _db
+    var joined = false;
+    late final RealtimeChannel channel;
+    channel = _db
         .channel(panelSyncTopic(restaurantId), opts: const RealtimeChannelConfig(private: true))
         .onBroadcast(event: panelSyncEvent, callback: (_) => onChanged())
-        .subscribe();
+        .subscribe((status, _) {
+          // Klient Realtime sam łączy się ponownie po zerwaniu połączenia i znów zgłasza `subscribed`.
+          if (status != RealtimeSubscribeStatus.subscribed || !identical(channel, _channel)) return;
+          if (joined) onRejoined?.call();
+          joined = true;
+        });
+    _channel = channel;
   }
 
   @override
   Future<void> announce() async {
     final channel = _channel;
     if (channel == null) return;
-    await channel.sendBroadcastMessage(event: panelSyncEvent, payload: const {'by': 'tabledev'});
+    await sendPanelSyncSignal(channel);
   }
 
   @override
@@ -152,10 +172,20 @@ class _PanelSyncState extends ConsumerState<PanelSync> {
     if (restaurantId == _restaurantId) return;
     _restaurantId = restaurantId;
     _channel.close();
-    if (restaurantId != null) _channel.open(restaurantId, _onChanged);
+    if (restaurantId != null) _channel.open(restaurantId, _onChanged, onRejoined: _onRejoined);
   }
 
   bool get _remote => ref.read(remoteControlProvider) != null;
+
+  /// Kanał wrócił po przerwie w połączeniu: zmiany z TableDev z tego czasu nie przyszły, więc dane pobierają się od
+  /// nowa po cichu (bez powiadomienia, bo nie wiadomo, czy coś się zmieniło).
+  void _onRejoined() {
+    if (!mounted || _remote) return;
+    _refresh?.cancel();
+    _refresh = Timer(PanelSync.settle, () {
+      if (mounted) refreshPanelData(ProviderScope.containerOf(context, listen: false));
+    });
+  }
 
   void _onChanged() {
     if (!mounted || _remote) return;
@@ -177,7 +207,15 @@ class _PanelSyncState extends ConsumerState<PanelSync> {
 
   void _scheduleAnnounce() {
     _announce?.cancel();
-    _announce = Timer(PanelSync.settle, () => unawaited(_channel.announce().catchError((Object _) {})));
+    _announce = Timer(PanelSync.settle, () {
+      unawaited(
+        _channel.announce().catchError((Object e, StackTrace s) {
+          // Panel w lokalu i tak dostanie dane przy następnej zmianie albo po ponownym połączeniu; błąd trafia do
+          // dziennika i zgłoszeń, żeby nie ginął po cichu jak do 20.12.2026.
+          AppLog.add('Zdalne sterowanie: sygnał do panelu w lokalu nie wyszedł ($e)');
+        }),
+      );
+    });
   }
 
   @override

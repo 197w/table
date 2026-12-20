@@ -217,7 +217,8 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               tableHead(context, 'Lokal', 4),
               tableHead(context, 'Stan', 3),
               tableHead(context, 'Właściciel', 3),
-              tableHead(context, 'Dodany', 2),
+              // „Kto dodał” z datą (20.12.2026, prośba użytkownika: „dodaj widoczność »Kto dodał« w lokalach”).
+              tableHead(context, 'Kto dodał', 3),
             ],
             rows: [
               for (final r in results)
@@ -230,7 +231,12 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
                       child: Wrap(spacing: 6, runSpacing: 4, children: restaurantBadges(r)),
                     ),
                     devCell(context, r.ownerEmail ?? '—', sub: r.nip == null ? null : 'NIP ${r.nip}', flex: 3),
-                    devCell(context, DateFormat('d MMM y', 'pl_PL').format(r.createdAt), flex: 2),
+                    devCell(
+                      context,
+                      r.addedBy?.who ?? '—',
+                      sub: [?r.addedBy?.how, DateFormat('d MMM y', 'pl_PL').format(r.createdAt)].join(' · '),
+                      flex: 3,
+                    ),
                   ],
                 ),
             ],
@@ -277,10 +283,10 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               icon: AppIcons.userCheck,
               title: 'Dodane przez ciebie',
               count: home.addedCount,
-              empty: 'Lokale, które zweryfikujesz w „Zgłoszenia ze strony”, pojawią się tutaj.',
+              empty: 'Lokale, które dodasz albo zweryfikujesz, pojawią się tutaj.',
               items: [
                 for (final r in home.added.take(_widgetItems))
-                  (r, r.at == null ? null : 'zweryfikowany ${whenText(r.at!)}'),
+                  (r, r.at == null ? null : '${r.addedKind == 'added' ? 'dodany' : 'zweryfikowany'} ${whenText(r.at!)}'),
               ],
               onOpen: _open,
             );

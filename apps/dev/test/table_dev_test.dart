@@ -17,7 +17,17 @@ import 'package:table_panel/data/models.dart' show PanelRestaurant;
 import 'package:table_panel/data/providers.dart';
 import 'package:table_panel/shared/side_panel.dart' show ChoiceCard, PanelCheck, SheetField, SideSheetFrame;
 
-Map<String, dynamic> _card(String id, String name, {bool verified = false, String? verification, bool pro = false}) => {
+/// Kto dodał lokal r3 („Dodaj lokal” w TableDev, 0125).
+const _addedByTeam = {'via': 'tabledev', 'name': 'Ola Zespołowa', 'email': 'ola@table.pl', 'at': '2026-12-09T10:00:00Z'};
+
+Map<String, dynamic> _card(
+  String id,
+  String name, {
+  bool verified = false,
+  String? verification,
+  bool pro = false,
+  Map<String, dynamic>? addedBy,
+}) => {
   'id': id,
   'name': name,
   'created_at': '2026-12-09T10:00:00Z',
@@ -31,6 +41,7 @@ Map<String, dynamic> _card(String id, String name, {bool verified = false, Strin
   'nip': '5420000000',
   'owner_email': 'wlasciciel@lokal.test',
   'verification': verification,
+  'added_by': ?addedBy,
 };
 
 final _allPermissions = {for (final p in DevPermission.values) p.key};
@@ -149,7 +160,7 @@ class _FakeRepo extends DevRepository {
       for (var i = 1; i < recentCount; i++) {..._card('rr$i', 'Lokal $i', verified: true), 'at': '2026-12-11T08:00:00Z'},
     ],
     'added': [
-      {..._card('r2', 'Gruzińska Chata', verified: true), 'at': '2026-12-10T09:00:00Z'},
+      {..._card('r2', 'Gruzińska Chata', verified: true), 'at': '2026-12-10T09:00:00Z', 'added_kind': 'added'},
     ],
     'added_count': 4,
     'restaurants': 12,
@@ -160,7 +171,7 @@ class _FakeRepo extends DevRepository {
   @override
   Future<List<DevRestaurant>> searchRestaurants(String query) async {
     calls.add('search:$query');
-    return [DevRestaurant.fromJson(_card('r3', 'Bistro Nowe', verified: verified))];
+    return [DevRestaurant.fromJson(_card('r3', 'Bistro Nowe', verified: verified, addedBy: _addedByTeam))];
   }
 
   @override
@@ -183,7 +194,12 @@ class _FakeRepo extends DevRepository {
   @override
   Future<DevRestaurantDetails> restaurant(String id) async => DevRestaurantDetails.fromJson({
     // `dev_restaurant`: karta lokalu i szczegóły w jednym obiekcie.
-    ..._card(id, id == 'r3' ? 'Bistro Nowe' : 'Pierogarnia Na Mostku', verified: verified || id != 'r3'),
+    ..._card(
+      id,
+      id == 'r3' ? 'Bistro Nowe' : 'Pierogarnia Na Mostku',
+      verified: verified || id != 'r3',
+      addedBy: id == 'r3' ? _addedByTeam : const {'via': 'owner', 'email': 'wlasciciel@lokal.test'},
+    ),
     'lat': 53.13,
     'lng': 23.16,
     'owner': {...owner, 'updated_at': '2026-12-09T10:00:00Z'},
@@ -1242,6 +1258,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Bistro Nowe'), findsOneWidget);
     expect(tester.getTopLeft(input).dy, lessThan(centered), reason: 'z wynikami wyszukiwarka idzie do góry');
+  });
+
+  testWidgets('wyszukiwarka: kto dodał lokal w wynikach, na stronie lokalu i w „Dodane przez ciebie”', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo));
+    // „Dodane przez ciebie”: lokal dodany ręcznie ma „dodany”, nie „zweryfikowany”.
+    expect(find.textContaining('dodany '), findsOneWidget);
+    expect(find.textContaining('zweryfikowany '), findsNothing);
+    expect(find.text('Lokale, które dodasz albo zweryfikujesz, pojawią się tutaj.'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).first, 'bistro');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Kto dodał'), findsOneWidget);
+    expect(find.text('Ola Zespołowa'), findsOneWidget);
+    expect(find.text('w TableDev · 9 gru 2026'), findsOneWidget);
+
+    await tester.tap(find.text('Bistro Nowe'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kto dodał'), findsOneWidget);
+    expect(find.text('Ola Zespołowa (ola@table.pl) w TableDev'), findsOneWidget);
+
+    // Lokal założony z konta właściciela.
+    await tester.tap(find.text('Wyszukiwarka'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pierogarnia Na Mostku'));
+    await tester.pumpAndSettle();
+    expect(find.text('Właściciel lokalu z konta wlasciciel@lokal.test'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('kto dodał: opis dla każdego źródła i starsza baza bez danych', () {
+    RestaurantAuthor? author(Map<String, dynamic> j) => RestaurantAuthor.fromJson(j);
+    expect(author({'via': 'tabledev', 'email': 'ola@table.pl'})!.description, 'ola@table.pl w TableDev');
+    expect(author({'via': 'owner'})!.who, 'Właściciel lokalu');
+    expect(author({'via': 'example'})!.how, isNull);
+    expect(author({'via': 'team'})!.description, 'Zespół Table w bazie');
+    expect(RestaurantAuthor.fromJson(null), isNull);
+    expect(author({'via': 'coś nowego'}), isNull);
+    expect(DevRestaurant.fromJson(_card('r9', 'Bez autora')).addedBy, isNull);
   });
 
   testWidgets('stanowisko bez zakładek: komunikat zamiast TableDev', (tester) async {

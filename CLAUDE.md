@@ -170,7 +170,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0124, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0125, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1601,7 +1601,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (lokale, widoczne w aplikacji; kafel „Plan Pro” usunięty 17.12.2026 na prośbę użytkownika, liczba jest
   w Statystyki → Lokale) i dwa widżety z `dev_restaurants_home`: „Ostatnio wyszukiwane” (lokale
   otwarte z wyszukiwarki przez zalogowaną osobę, `dev_remember_restaurant`, `private.table_dev_recent`) i „Dodane
-  przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`); widżety pokazują po 5 lokali
+  przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`, a od 0125 też dodane przez nią
+  ręcznie, z „dodany” albo „zweryfikowany” przy dacie); widżety pokazują po 5 lokali
   (`_widgetItems`, 20.12.2026, prośba użytkownika: „w widżetach ma się wyświetlać max 5 rzeczy”; baza daje do 10,
   liczba przy „Dodane przez ciebie” to wszystkie). Bez tekstu całość stoi na środku okna, także w pionie (ta sama
   prośba: „w zakładce Lokale wszystko ma być na środku”), a z wpisanym tekstem płynnie idzie do góry, bo wyniki rosną
@@ -1736,8 +1737,15 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   w zdalnym panelu wysyła po 600 ms ciszy jedną wiadomość `changed`, a w panelu lokalu po wiadomości pobiera od nowa
   wszystkie otwarte `FutureProvider` (liczy je `PanelDataObserver` w `ProviderScope(observers:)` w `main.dart`
   i `tablet.dart`, bo Riverpod 3 nie podaje listy; bez wersji panelu, drukarek, logo etykiet i planu sali)
-  i pokazuje najwyżej raz na minutę „Zespół Table zmienił dane w panelu zdalnie”. Działa od panelu 0.62.0
-  (wydany na Windows 17.12.2026; starszy zainstalowany panel nie słucha kanału). Testy: `apps/panel/test/panel_sync_test.dart`,
+  i pokazuje najwyżej raz na minutę „Zespół Table zmienił dane w panelu zdalnie”. Panel w lokalu słucha od 0.62.0
+  (wydany na Windows 17.12.2026; starszy zainstalowany panel nie słucha kanału), ale do 20.12.2026 TableDev nic nie
+  wysyłał (zgłoszenie użytkownika: „Zdalne sterowanie ma działać na bieżąco, a nie w momencie wyłączenia i włączenia
+  Table”): wiadomość była stałą mapą (`const {'by': 'tabledev'}`), a `sendBroadcastMessage` w realtime_client 2.13
+  dopisuje do niej `type` i `event`, więc wysyłka rzucała „Cannot modify unmodifiable map”, który ginął w
+  `catchError`. Teraz wysyła `sendPanelSyncSignal` z nową mapą, błąd trafia do `AppLog`, a test na prawdziwym
+  `RealtimeClient` z udawanym HTTP („sygnał z TableDev naprawdę wychodzi…”) sprawdza wiadomość na kanale. Od panelu
+  0.63.0 kanał po ponownym połączeniu (zgłasza znów `subscribed`) pobiera dane od nowa po cichu, bo sygnały z czasu
+  przerwy przepadają. Uprawnienia kanału w bazie sprawdzone 20.12.2026 (konto lokalu wstawia i czyta wiadomość). Testy: `apps/panel/test/panel_sync_test.dart`,
   `apps/dev/test/remote_writes_test.dart`.
   Statystyki (`stats_screen.dart`, `TableStatsScreen`, grupa i zakładka „Statystyki”, układ jak Statystyki panelu):
   zakładka Table (uprawnienie `finances`): Table nie ma płatności online, więc pieniądze to księga wpisów zespołu
@@ -1807,6 +1815,16 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   okna nad treścią w „statystyki: finanse…” i „wyszukiwarka: dodaj lokal…”); rollback w bazie przed zapisem
   migracji (nakładające się sesje, przerwa ponad 3 minuty, przycięty okres, wylogowanie, odmowy dla osób spoza
   zespołu, autor dodanego lokalu).
+- „Kto dodał” w lokalach (20.12.2026, prośba użytkownika: „dodaj widoczność »Kto dodał« w lokalach”; migracja 0125).
+  `private.dev_restaurant_author(lokal)` daje `added_by` w karcie lokalu (`private.dev_restaurant_card`, więc
+  Wyszukiwarka, widżety, zgłoszenia i strona lokalu): `tabledev` (osoba z zespołu z `dev_added_restaurants`, imię
+  i nazwisko albo e-mail), `example` (dane przykładowe), `owner` (lokal założony razem z kontem właściciela:
+  `panel_create_restaurant` zapisuje lokal i właściciela w jednej transakcji, więc mają ten sam `created_at`; tak jest
+  z Domino's i REVE), `team` (reszta: wpisany przez zespół w bazie). Nic nowego się nie zapisuje. TableDev:
+  `RestaurantAuthor` w `data.dart` (`who`, `how`, `description`), w wynikach Wyszukiwarki kolumna „Kto dodał”
+  zamiast „Dodany” (osoba, pod nią „w TableDev · 9 gru 2026”), na stronie lokalu wiersz „Kto dodał” pod „Dodany”.
+  Test: `apps/dev/test/table_dev_test.dart` („wyszukiwarka: kto dodał lokal…”, „kto dodał: opis…”); rollback w bazie
+  przed wdrożeniem (TableDev, strona Table, w bazie, przykładowe, widżet, wyszukiwarka).
 
 ## Zasady projektu
 

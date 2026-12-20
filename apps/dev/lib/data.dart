@@ -273,11 +273,19 @@ class DevRestaurant {
     this.verification,
     this.proPending = false,
     this.at,
+    this.addedBy,
+    this.addedKind,
   });
 
   final String id;
   final String name;
   final DateTime createdAt;
+
+  /// Kto dodał lokal (0125). Null u starszej bazy.
+  final RestaurantAuthor? addedBy;
+
+  /// W „Dodane przez ciebie”: `added` (dodany ręcznie) albo `verified` (zweryfikowany).
+  final String? addedKind;
   final String? city;
   final String? address;
   final String? cuisine;
@@ -340,7 +348,78 @@ class DevRestaurant {
     verification: _str(j['verification']),
     proPending: j['pro_pending'] == true,
     at: _date(j['at']),
+    addedBy: RestaurantAuthor.fromJson(j['added_by']),
+    addedKind: _str(j['added_kind']),
   );
+}
+
+/// Skąd lokal jest w Table (`private.dev_restaurant_author`, 0125).
+enum RestaurantAddedVia {
+  /// Osoba z zespołu ręcznie w Wyszukiwarce TableDev („Dodaj lokal”).
+  tabledev,
+
+  /// Założony razem z kontem właściciela: strona Table (wcześniej panel).
+  owner,
+
+  /// Dane przykładowe z plików seed.
+  example,
+
+  /// Wpisany przez zespół Table wprost w bazie.
+  team,
+}
+
+/// „Kto dodał” lokal (20.12.2026, prośba użytkownika: „dodaj widoczność »Kto dodał« w lokalach”).
+class RestaurantAuthor {
+  const RestaurantAuthor({required this.via, this.name, this.email, this.at});
+
+  final RestaurantAddedVia via;
+
+  /// Imię i nazwisko osoby z zespołu (tylko [RestaurantAddedVia.tabledev]).
+  final String? name;
+
+  /// E-mail osoby z zespołu albo konta właściciela.
+  final String? email;
+  final DateTime? at;
+
+  /// Krótko, do tabeli: osoba z zespołu, „Właściciel lokalu”, „Dane przykładowe” albo „Zespół Table”.
+  String get who => switch (via) {
+    RestaurantAddedVia.tabledev => name ?? email ?? 'Zespół Table',
+    RestaurantAddedVia.owner => 'Właściciel lokalu',
+    RestaurantAddedVia.example => 'Dane przykładowe',
+    RestaurantAddedVia.team => 'Zespół Table',
+  };
+
+  /// Skąd, pod [who]: „w TableDev”, „z konta właściciela”, „w bazie”; przy danych przykładowych nic.
+  String? get how => switch (via) {
+    RestaurantAddedVia.tabledev => 'w TableDev',
+    RestaurantAddedVia.owner => 'z konta właściciela',
+    RestaurantAddedVia.example => null,
+    RestaurantAddedVia.team => 'w bazie',
+  };
+
+  /// Całe zdanie na stronie lokalu: „Wiktor Godlewski (wiktor@table.pl) w TableDev”.
+  String get description => switch (via) {
+    RestaurantAddedVia.tabledev => [
+      name ?? email ?? 'Zespół Table',
+      if (name != null && email != null) '($email)',
+      'w TableDev',
+    ].join(' '),
+    RestaurantAddedVia.owner => email == null ? 'Właściciel lokalu' : 'Właściciel lokalu z konta $email',
+    RestaurantAddedVia.example => 'Dane przykładowe',
+    RestaurantAddedVia.team => 'Zespół Table w bazie',
+  };
+
+  static RestaurantAuthor? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final via = RestaurantAddedVia.values.where((v) => v.name == json['via']).firstOrNull;
+    if (via == null) return null;
+    return RestaurantAuthor(
+      via: via,
+      name: _str(json['name']),
+      email: _str(json['email']),
+      at: _date(json['at']),
+    );
+  }
 }
 
 /// Widżety pod wyszukiwarką (`dev_restaurants_home`).
@@ -357,7 +436,7 @@ class RestaurantsHome {
   /// Ostatnio otwarte z wyszukiwarki.
   final List<DevRestaurant> recent;
 
-  /// Zweryfikowane przez zalogowaną osobę.
+  /// Dodane ręcznie albo zweryfikowane przez zalogowaną osobę (`DevRestaurant.addedKind`).
   final List<DevRestaurant> added;
   final int addedCount;
 

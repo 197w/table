@@ -472,6 +472,7 @@ class _InfoTab extends StatelessWidget {
           if (d.removedExtensions.isNotEmpty)
             FactRow('Odinstalowane', [for (final e in d.removedExtensions) _extensionLabels[e] ?? e].join(', ')),
           FactRow('Dodany', _date(r.createdAt)),
+          if (r.addedBy != null) FactRow('Kto dodał', r.addedBy!.description),
           if (r.firstListedAt != null)
             FactRow(
               'Zweryfikowany',
