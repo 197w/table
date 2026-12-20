@@ -170,7 +170,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0123, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0124, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1789,7 +1789,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `dev_session_start`, co minutę `dev_session_ping`; wylogowanie (`DevRepository.signOut`) i zamknięcie kończą sesję
   `dev_session_end`. Bez znaku przez 3 minuty (`private.dev_session_grace`: awaria, uśpiony komputer, brak sieci)
   sesja liczy się do ostatniego znaku, a następny znak zaczyna nową (`private.dev_session_end_at`), więc uśpiony
-  komputer nie nabija godzin. Sesje na kilku komputerach naraz liczą się raz (`range_agg`).
+  komputer nie nabija godzin. Sesje na kilku komputerach naraz liczą się raz (`range_agg`). Obie funkcje
+  pomocnicze mają stałą ścieżkę wyszukiwania (0124, ostrzeżenie Supabase `function_search_path_mutable`).
   Statystyki zespołu: grupa Zespół → zakładka „Statystyki zespołu” (`team_stats_screen.dart`, `TeamStatsScreen`,
   `DevTab.teamStats`, uprawnienie `team`), układ jak „Statystyki zespołu” w panelu: okres Dzisiaj / 7 dni / 14 dni /
   W tym miesiącu, kafle (godziny pracy ze średnią na osobę, teraz w pracy, logowania, zweryfikowane lokale
