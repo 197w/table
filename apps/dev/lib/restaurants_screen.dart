@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
+import 'package:table_panel/shared/panel_select.dart';
 import 'package:table_panel/shared/panel_widgets.dart';
 import 'package:table_panel/shared/side_panel.dart';
 
@@ -41,6 +44,9 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
   Object? _homeError;
   Object? _searchError;
   DevRestaurant? _openRestaurant;
+
+  /// Okno „Nowy lokal” przy prawej krawędzi.
+  bool _adding = false;
 
   @override
   void initState() {
@@ -104,7 +110,10 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
   }
 
   Future<void> _open(DevRestaurant r) async {
-    setState(() => _openRestaurant = r);
+    setState(() {
+      _openRestaurant = r;
+      _adding = false;
+    });
     try {
       await widget.repository.rememberRestaurant(r.id);
       await _loadHome();
@@ -113,30 +122,13 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
     }
   }
 
-  /// Ręczne dodanie lokalu (0121): okno z danymi, potem wyszukiwanie po nazwie, żeby lokal był od razu na liście.
-  Future<void> _addRestaurant() async {
-    final draft = await showDialog<AddRestaurantDraft>(
-      context: context,
-      builder: (_) => const AddRestaurantDialog(),
-    );
-    if (draft == null || !mounted) return;
-    try {
-      await widget.repository.addRestaurant(
-        name: draft.name,
-        city: draft.city,
-        address: draft.address,
-        phone: draft.phone,
-        cuisine: draft.cuisine,
-        nip: draft.nip,
-        ownerEmail: draft.ownerEmail,
-      );
-      if (!mounted) return;
-      showMessage(context, 'Dodano lokal „${draft.name}”. Zweryfikuj go, żeby był widoczny w aplikacji.', tone: ToastTone.success);
-      _query.text = draft.name;
-      _changed();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
+  /// Po zapisie w oknie „Nowy lokal” (0121, 0122): okno się zamyka, a wyszukiwarka szuka po nazwie, żeby lokal był
+  /// od razu na liście.
+  void _added(String name) {
+    showMessage(context, 'Dodano lokal „$name”. Zweryfikuj go, żeby był widoczny w aplikacji.', tone: ToastTone.success);
+    setState(() => _adding = false);
+    _query.text = name;
+    _changed();
   }
 
   void _changed() {
@@ -182,11 +174,19 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
       children: [
         Expanded(child: field),
         const SizedBox(width: 12),
-        OutlinedButton(
-          // Motyw daje przyciskom nieskończoną szerokość, a w wierszu to psuje układ, więc własny minimalny rozmiar.
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
-          onPressed: _addRestaurant,
-          child: const Text('Dodaj lokal'),
+        // Jak `PanelAction` w panelach po lewej (obrys w kolorze akcentu, tło przy otwartym oknie), ale z własnym
+        // minimalnym rozmiarem: motyw daje przyciskom nieskończoną szerokość, a w wierszu to psuje układ.
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            foregroundColor: AppColors.accent,
+            backgroundColor: _adding ? AppColors.accentTint : null,
+            side: BorderSide(color: AppColors.accent.withValues(alpha: 0.7)),
+          ),
+          onPressed: () => setState(() => _adding = !_adding),
+          icon: const Glyph(AppIcons.plus, size: 16),
+          label: const Text('Dodaj lokal'),
         ),
       ],
     );
@@ -269,7 +269,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               title: 'Ostatnio wyszukiwane',
               empty: 'Lokale otwarte z wyszukiwarki pojawią się tutaj.',
               items: [
-                for (final r in home.recent) (r, r.at == null ? null : whenText(r.at!)),
+                for (final r in home.recent.take(_widgetItems)) (r, r.at == null ? null : whenText(r.at!)),
               ],
               onOpen: _open,
             );
@@ -279,7 +279,8 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               count: home.addedCount,
               empty: 'Lokale, które zweryfikujesz w „Zgłoszenia ze strony”, pojawią się tutaj.',
               items: [
-                for (final r in home.added) (r, r.at == null ? null : 'zweryfikowany ${whenText(r.at!)}'),
+                for (final r in home.added.take(_widgetItems))
+                  (r, r.at == null ? null : 'zweryfikowany ${whenText(r.at!)}'),
               ],
               onOpen: _open,
             );
@@ -296,8 +297,9 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
     }
 
     final open = _openRestaurant;
+    final motion = MediaQuery.disableAnimationsOf(context) ? Duration.zero : PanelMotion.tab;
     return AnimatedSwitcher(
-      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : PanelMotion.tab,
+      duration: motion,
       transitionBuilder: PanelMotion.tabTransition,
       child: open != null
           ? RestaurantPage(
@@ -309,17 +311,63 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               onClose: () => setState(() => _openRestaurant = null),
               onChanged: _changed,
             )
-          : ListView(
+          : Stack(
               key: const ValueKey('search'),
-              padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
               children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1040),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [search, const SizedBox(height: 18), ...below],
+                // Treść na środku okna, w pionie też (20.12.2026, prośba użytkownika: „w zakładce Lokale wszystko ma
+                // być na środku”); wyniki wyszukiwania zaczynają się od góry, bo lista rośnie w dół. Otwarte okno
+                // „Nowy lokal” zabiera prawą część, a treść wyśrodkowuje się w tym, co zostało.
+                Positioned.fill(
+                  child: AnimatedPadding(
+                    duration: motion,
+                    curve: AppMotion.easeOut,
+                    padding: EdgeInsets.only(right: _adding ? addRestaurantSheetWidth : 0),
+                    child: LayoutBuilder(
+                      builder: (context, box) => SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - 60)),
+                          child: AnimatedAlign(
+                            duration: motion,
+                            curve: AppMotion.easeOut,
+                            alignment: searching ? Alignment.topCenter : Alignment.center,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1040),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [search, const SizedBox(height: 18), ...below],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  child: AnimatedSwitcher(
+                    duration: motion,
+                    transitionBuilder: (child, animation) => SlideTransition(
+                      position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(
+                        CurvedAnimation(parent: animation, curve: AppMotion.easeOut),
+                      ),
+                      child: child,
+                    ),
+                    child: _adding
+                        ? SizedBox(
+                            key: const ValueKey('nowy lokal'),
+                            width: addRestaurantSheetWidth,
+                            child: AddRestaurantSheet(
+                              repository: widget.repository,
+                              onClose: () => setState(() => _adding = false),
+                              onAdded: _added,
+                            ),
+                          )
+                        : const SizedBox.shrink(key: ValueKey('bez okna')),
                   ),
                 ),
               ],
@@ -327,6 +375,10 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
     );
   }
 }
+
+/// Ile lokali pokazują widżety pod wyszukiwarką (20.12.2026, prośba użytkownika: „w widżetach ma się wyświetlać max
+/// 5 rzeczy”; baza zwraca do 10, liczba przy „Dodane przez ciebie” to wszystkie).
+const _widgetItems = 5;
 
 String _lokale(int n) {
   if (n == 1) return 'lokal';
@@ -434,133 +486,221 @@ class _RestaurantWidget extends StatelessWidget {
   }
 }
 
-/// Dane z okna „Dodaj lokal” (17.12.2026): wymagane nazwa, miasto, adres i telefon; reszta opcjonalna.
-class AddRestaurantDraft {
-  const AddRestaurantDraft({
-    required this.name,
-    required this.city,
-    required this.address,
-    required this.phone,
-    this.cuisine,
-    this.nip,
-    this.ownerEmail,
-  });
+/// Szerokość okna „Nowy lokal” przy prawej krawędzi.
+const addRestaurantSheetWidth = 440.0;
 
-  final String name;
-  final String city;
-  final String address;
-  final String phone;
-  final String? cuisine;
-  final String? nip;
-  final String? ownerEmail;
-}
+final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-/// Okno „Dodaj lokal” z wyszukiwarki. Sprawdza tylko to, co wymagane; resztę (NIP, e-mail, format telefonu)
-/// sprawdza baza, a jej polski komunikat pokazuje się w oknie zespołu.
-class AddRestaurantDialog extends StatefulWidget {
-  const AddRestaurantDialog({super.key});
+/// Okno „Nowy lokal” przy prawej krawędzi Wyszukiwarki (20.12.2026, prośba użytkownika: „popraw wygląd dodawania
+/// lokalu”; wcześniej okno na środku z polami jedno pod drugim, 17.12.2026). Wygląda jak „Nowy pracownik”
+/// (`SideSheetFrame`, napisy nad polami, części z nagłówkami, przycisk na dole). Kuchnia z tej samej listy co
+/// w panelu (`cuisineNames`), bo `restaurants.cuisine` to klucz, a nie nazwa (0122). Błędy stoją pod polami; zapis
+/// idzie z okna, więc przy błędzie z bazy wpisane dane zostają.
+class AddRestaurantSheet extends StatefulWidget {
+  const AddRestaurantSheet({super.key, required this.repository, required this.onClose, required this.onAdded});
+
+  final DevRepository repository;
+  final VoidCallback onClose;
+
+  /// Po zapisie, z nazwą lokalu.
+  final ValueChanged<String> onAdded;
 
   @override
-  State<AddRestaurantDialog> createState() => _AddRestaurantDialogState();
+  State<AddRestaurantSheet> createState() => _AddRestaurantSheetState();
 }
 
-class _AddRestaurantDialogState extends State<AddRestaurantDialog> {
+class _AddRestaurantSheetState extends State<AddRestaurantSheet> {
   final _name = TextEditingController();
+  final _phone = TextEditingController();
   final _city = TextEditingController();
   final _address = TextEditingController();
-  final _phone = TextEditingController();
-  final _cuisine = TextEditingController();
   final _nip = TextEditingController();
   final _email = TextEditingController();
-  String? _error;
+  String _cuisine = 'inna';
+  final _errors = <String, String>{};
+  bool _busy = false;
 
   @override
   void dispose() {
-    for (final c in [_name, _city, _address, _phone, _cuisine, _nip, _email]) {
+    for (final c in [_name, _phone, _city, _address, _nip, _email]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  static String? _optional(TextEditingController c) {
-    final t = c.text.trim();
-    return t.isEmpty ? null : t;
-  }
+  static String _digits(String s) => s.replaceAll(RegExp(r'[^0-9]'), '');
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_busy) return;
     final name = _name.text.trim();
+    final phone = _phone.text.trim();
     final city = _city.text.trim();
     final address = _address.text.trim();
-    final phone = _phone.text.trim();
-    if (name.isEmpty || city.isEmpty || address.isEmpty) {
-      setState(() => _error = 'Wpisz nazwę, miasto i adres lokalu.');
-      return;
-    }
-    if (phone.replaceAll(RegExp(r'[^0-9]'), '').length < 9) {
-      setState(() => _error = 'Wpisz telefon lokalu, co najmniej 9 cyfr.');
-      return;
-    }
-    Navigator.pop<AddRestaurantDraft>(
-      context,
-      AddRestaurantDraft(
+    final nip = _nip.text.trim();
+    final email = _email.text.trim();
+    final errors = {
+      if (name.isEmpty) 'name': 'Wpisz nazwę lokalu.',
+      if (_digits(phone).length < 9) 'phone': 'Wpisz telefon lokalu, co najmniej 9 cyfr.',
+      if (city.isEmpty) 'city': 'Wpisz miasto.',
+      if (address.isEmpty) 'address': 'Wpisz ulicę i numer.',
+      if (nip.isNotEmpty && _digits(nip).length != 10) 'nip': 'NIP ma 10 cyfr.',
+      if (email.isNotEmpty && !_emailPattern.hasMatch(email)) 'email': 'Wpisz poprawny adres e-mail.',
+    };
+    setState(() {
+      _errors
+        ..clear()
+        ..addAll(errors);
+    });
+    if (errors.isNotEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.addRestaurant(
         name: name,
         city: city,
         address: address,
         phone: phone,
-        cuisine: _optional(_cuisine),
-        nip: _optional(_nip),
-        ownerEmail: _optional(_email),
-      ),
-    );
+        cuisine: _cuisine,
+        nip: nip.isEmpty ? null : nip,
+        ownerEmail: email.isEmpty ? null : email,
+      );
+      if (mounted) widget.onAdded(name);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  Widget _field(TextEditingController c, String label, {String? hint, TextInputType? type, bool autofocus = false}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: c,
-        autofocus: autofocus,
-        keyboardType: type,
-        decoration: InputDecoration(labelText: label, hintText: hint),
-      ),
+  Widget _input(
+    String key,
+    TextEditingController controller, {
+    String? hint,
+    int? maxLength,
+    TextInputType? type,
+    List<TextInputFormatter>? formatters,
+    bool autofocus = false,
+    TextCapitalization capitalization = TextCapitalization.none,
+  }) {
+    return TextField(
+      controller: controller,
+      autofocus: autofocus,
+      enabled: !_busy,
+      maxLength: maxLength,
+      keyboardType: type,
+      inputFormatters: formatters,
+      textCapitalization: capitalization,
+      decoration: sheetInput(hint: hint).copyWith(errorText: _errors[key]),
+      // Poprawiane pole traci swój błąd od razu, nie dopiero przy następnym „Dodaj lokal”.
+      onChanged: (_) {
+        if (_errors.containsKey(key)) setState(() => _errors.remove(key));
+      },
+      onSubmitted: (_) => _submit(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return AlertDialog(
-      title: const Text('Dodaj lokal'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    final muted = text.bodySmall?.copyWith(color: AppColors.textMuted);
+    final phoneChars = [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))];
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): widget.onClose},
+      child: SideSheetFrame(
+        title: 'Nowy lokal',
+        subtitle: 'Plan Free · czeka na weryfikację',
+        end: true,
+        onClose: widget.onClose,
+        footer: FilledButton(
+          onPressed: _busy ? null : _submit,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+          child: Text(_busy ? 'Dodaję…' : 'Dodaj lokal'),
+        ),
+        children: [
+          const SheetHeading('Lokal'),
+          const SizedBox(height: 10),
+          SheetField(
+            label: 'Nazwa',
+            child: _input(
+              'name',
+              _name,
+              hint: 'Pierogarnia Na Mostku',
+              maxLength: 120,
+              autofocus: true,
+              capitalization: TextCapitalization.words,
+            ),
+          ),
+          const SizedBox(height: 14),
+          SheetField(
+            label: 'Kuchnia',
+            child: PanelSelect<String>(
+              initialValue: _cuisine,
+              decoration: sheetInput(),
+              onChanged: _busy ? null : (v) => setState(() => _cuisine = v ?? 'inna'),
+              items: [for (final e in cuisineNames.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+            ),
+          ),
+          const SizedBox(height: 14),
+          SheetField(
+            label: 'Telefon lokalu',
+            child: _input('phone', _phone, hint: '85 123 45 67', type: TextInputType.phone, formatters: phoneChars),
+          ),
+          const SizedBox(height: 24),
+          const SheetHeading('Adres'),
+          const SizedBox(height: 10),
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Lokal trafi do wyszukiwarki i będzie czekał na weryfikację. Dopóki go nie zweryfikujesz, nie jest '
-                'widoczny w aplikacji.',
-                style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+              Expanded(
+                flex: 2,
+                child: SheetField(
+                  label: 'Miasto',
+                  child: _input(
+                    'city',
+                    _city,
+                    hint: 'Białystok',
+                    maxLength: 80,
+                    capitalization: TextCapitalization.words,
+                  ),
+                ),
               ),
-              const SizedBox(height: 16),
-              _field(_name, 'Nazwa lokalu', autofocus: true),
-              _field(_city, 'Miasto'),
-              _field(_address, 'Adres', hint: 'ulica i numer'),
-              _field(_phone, 'Telefon lokalu', type: TextInputType.phone),
-              _field(_cuisine, 'Kuchnia', hint: 'puste = Inna'),
-              _field(_nip, 'NIP', hint: 'opcjonalnie, 10 cyfr', type: TextInputType.number),
-              _field(_email, 'E-mail właściciela', hint: 'opcjonalnie', type: TextInputType.emailAddress),
-              if (_error != null)
-                Text(_error!, style: text.bodySmall?.copyWith(color: AppColors.error)),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 3,
+                child: SheetField(
+                  label: 'Ulica i numer',
+                  child: _input('address', _address, hint: 'Lipowa 5', maxLength: 200),
+                ),
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: 6),
+          Text('Dokładne położenie na mapie ustawisz przy weryfikacji.', style: muted),
+          const SizedBox(height: 24),
+          const SheetHeading('Właściciel', optional: true),
+          const SizedBox(height: 10),
+          SheetField(
+            label: 'NIP',
+            child: _input(
+              'nip',
+              _nip,
+              hint: '10 cyfr',
+              maxLength: 13,
+              type: TextInputType.number,
+              formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 -]'))],
+            ),
+          ),
+          const SizedBox(height: 14),
+          SheetField(
+            label: 'E-mail',
+            child: _input('email', _email, hint: 'wlasciciel@firma.pl', type: TextInputType.emailAddress),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Trafią do „Dane właściciela” na stronie lokalu. Konta właściciela w panelu to nie zakłada.',
+            style: muted,
+          ),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Anuluj')),
-        FilledButton(onPressed: _submit, child: const Text('Dodaj lokal')),
-      ],
     );
   }
 }

@@ -40,6 +40,9 @@ class _FakeRepo extends DevRepository {
   final calls = <String>[];
   ReportStatus status = ReportStatus.open;
 
+  /// Ile lokali zwraca „Ostatnio wyszukiwane” (baza daje do 10, widżet pokazuje 5).
+  int recentCount = 1;
+
   DevReport _error({bool full = false}) => DevReport.fromJson({
     'id': 41,
     'app': 'panel',
@@ -141,6 +144,7 @@ class _FakeRepo extends DevRepository {
   Future<RestaurantsHome> restaurantsHome() async => RestaurantsHome.fromJson({
     'recent': [
       {..._card('r1', 'Pierogarnia Na Mostku', verified: true, pro: true), 'at': '2026-12-11T09:00:00Z'},
+      for (var i = 1; i < recentCount; i++) {..._card('rr$i', 'Lokal $i', verified: true), 'at': '2026-12-11T08:00:00Z'},
     ],
     'added': [
       {..._card('r2', 'Gruzińska Chata', verified: true), 'at': '2026-12-10T09:00:00Z'},
@@ -1113,39 +1117,68 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('wyszukiwarka: dodaj lokal ręcznie, wymagane pola i zapis', (tester) async {
+  testWidgets('wyszukiwarka: dodaj lokal w oknie z prawej, błędy przy polach i zapis', (tester) async {
     final repo = _FakeRepo();
     await _boot(tester, DevShell(repository: repo));
-    Finder field(String label) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
+    Finder field(String label) =>
+        find.descendant(of: find.widgetWithText(SheetField, label), matching: find.byType(TextField));
+    final save = find.widgetWithText(FilledButton, 'Dodaj lokal');
     await tester.tap(find.text('Dodaj lokal'));
     await tester.pumpAndSettle();
-    // Bez nazwy, miasta i adresu okno nie wysyła.
-    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj lokal'));
+    expect(find.text('Nowy lokal'), findsOneWidget);
+    expect(find.text('Inna'), findsOneWidget, reason: 'kuchnia bez wyboru to „Inna”');
+
+    // Puste wymagane pola: błąd pod każdym, nic nie idzie do bazy.
+    await tester.tap(save);
     await tester.pumpAndSettle();
-    expect(find.text('Wpisz nazwę, miasto i adres lokalu.'), findsOneWidget);
+    expect(find.text('Wpisz nazwę lokalu.'), findsOneWidget);
+    expect(find.text('Wpisz telefon lokalu, co najmniej 9 cyfr.'), findsOneWidget);
+    expect(find.text('Wpisz miasto.'), findsOneWidget);
+    expect(find.text('Wpisz ulicę i numer.'), findsOneWidget);
     expect(repo.calls.where((c) => c.startsWith('restaurant:add')), isEmpty);
 
-    await tester.enterText(field('Nazwa lokalu'), 'Pierogi u Ani');
-    await tester.enterText(field('Miasto'), 'Białystok');
-    await tester.enterText(field('Adres'), 'Lipowa 5');
-    // Telefon lokalu musi mieć co najmniej 9 cyfr.
+    await tester.enterText(field('Nazwa'), 'Pierogi u Ani');
+    await tester.pump();
+    expect(find.text('Wpisz nazwę lokalu.'), findsNothing, reason: 'poprawione pole traci błąd od razu');
     await tester.enterText(field('Telefon lokalu'), '12 34');
-    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj lokal'));
+    await tester.enterText(field('Miasto'), 'Białystok');
+    await tester.enterText(field('Ulica i numer'), 'Lipowa 5');
+    await tester.enterText(field('NIP'), '542-000');
+    await tester.enterText(field('E-mail'), 'ania@');
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.text('Wpisz telefon lokalu, co najmniej 9 cyfr.'), findsOneWidget);
+    expect(find.text('NIP ma 10 cyfr.'), findsOneWidget);
+    expect(find.text('Wpisz poprawny adres e-mail.'), findsOneWidget);
     expect(repo.calls.where((c) => c.startsWith('restaurant:add')), isEmpty);
 
     await tester.enterText(field('Telefon lokalu'), '85 111 22 33');
     await tester.enterText(field('NIP'), '542-000-00-00');
-    await tester.enterText(field('E-mail właściciela'), 'ania@example.pl');
-    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj lokal'));
+    await tester.enterText(field('E-mail'), 'ania@example.pl');
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(
       repo.calls,
-      contains('restaurant:add:Pierogi u Ani|Białystok|Lipowa 5|85 111 22 33|-|542-000-00-00|ania@example.pl'),
+      contains('restaurant:add:Pierogi u Ani|Białystok|Lipowa 5|85 111 22 33|inna|542-000-00-00|ania@example.pl'),
     );
-    // Po zapisie lokal jest od razu na liście wyszukiwania.
+    // Po zapisie okno się zamyka, a lokal jest od razu na liście wyszukiwania.
+    expect(find.text('Nowy lokal'), findsNothing);
     expect(repo.calls, contains('search:Pierogi u Ani'));
+  });
+
+  testWidgets('wyszukiwarka: na środku okna, widżety po 5 lokali, wyniki od góry', (tester) async {
+    final repo = _FakeRepo()..recentCount = 8;
+    await _boot(tester, DevShell(repository: repo));
+    expect(find.text('Lokal 4'), findsOneWidget);
+    expect(find.text('Lokal 5'), findsNothing);
+    final input = find.byType(TextField).first;
+    final centered = tester.getTopLeft(input).dy;
+    expect(centered, greaterThan(150), reason: 'bez wpisanego tekstu wyszukiwarka stoi na środku okna');
+    await tester.enterText(input, 'bistro');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Bistro Nowe'), findsOneWidget);
+    expect(tester.getTopLeft(input).dy, lessThan(centered), reason: 'z wynikami wyszukiwarka idzie do góry');
   });
 
   testWidgets('stanowisko bez zakładek: komunikat zamiast TableDev', (tester) async {

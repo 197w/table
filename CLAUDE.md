@@ -170,7 +170,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0120, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0122, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1599,7 +1599,11 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (lokale, widoczne w aplikacji; kafel „Plan Pro” usunięty 17.12.2026 na prośbę użytkownika, liczba jest
   w Statystyki → Lokale) i dwa widżety z `dev_restaurants_home`: „Ostatnio wyszukiwane” (lokale
   otwarte z wyszukiwarki przez zalogowaną osobę, `dev_remember_restaurant`, `private.table_dev_recent`) i „Dodane
-  przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`). Kliknięty lokal otwiera stronę
+  przez ciebie” (lokale zweryfikowane przez nią, `private.restaurant_verifications`); widżety pokazują po 5 lokali
+  (`_widgetItems`, 20.12.2026, prośba użytkownika: „w widżetach ma się wyświetlać max 5 rzeczy”; baza daje do 10,
+  liczba przy „Dodane przez ciebie” to wszystkie). Bez tekstu całość stoi na środku okna, także w pionie (ta sama
+  prośba: „w zakładce Lokale wszystko ma być na środku”), a z wpisanym tekstem płynnie idzie do góry, bo wyniki rosną
+  w dół (`AnimatedAlign`; test „wyszukiwarka: na środku okna…”). Kliknięty lokal otwiera stronę
   lokalu (`dev_restaurant`; od 11.12.2026 na całym ekranie, niżej, wcześniej okno przy prawej krawędzi): stan i plan,
   dane lokalu z położeniem i bannerem, właściciel i konta, aktywność z 30 dni, zamówienia Pro; „Zweryfikuj” (z położeniem wklejonym z mapy,
   `parseCoordinates`, i notatką; `dev_verify_restaurant` ustawia weryfikację, widoczność włącza potem sam lokal
@@ -1751,13 +1755,20 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   po zaznaczeniu „Licz lokale przykładowe”. Test: `apps/dev/test/table_dev_test.dart` („statystyki: …”
   i „statystyki w najmniejszym oknie…”).
 - Ręczne dodanie lokalu w TableDev (17.12.2026, prośba użytkownika: „w tabledev dodaj możliwość ręcznego dodania
-  lokalu”; migracja 0121): w Wyszukiwarce przycisk „Dodaj lokal” (`restaurants_screen.dart`, `AddRestaurantDialog`)
-  z nazwą, miastem, adresem i telefonem (wymagane; telefon co najmniej 9 cyfr, bo kolumna `restaurants.phone` nie
-  przyjmuje null), kuchnią (puste = „Inna”, bo kolumna `cuisine` też nie przyjmuje null), NIP i e-mailem właściciela
-  (opcjonalne; zapisują się w `restaurant_owner_details`). `dev_add_restaurant` (uprawnienie `restaurants`) zakłada
-  lokal jak `panel_create_restaurant`: plan Free, nieukryty, bez wiersza w `restaurant_staff`, z położeniem ze środka
-  lokali z tego miasta (albo Białystok). Weryfikacja i położenie dalej przez „Zweryfikuj”. Test:
-  `apps/dev/test/table_dev_test.dart` („wyszukiwarka: dodaj lokal ręcznie…”), rollback w bazie przed zapisem migracji.
+  lokalu”; migracje 0121 i 0122): w Wyszukiwarce przycisk „Dodaj lokal” obok pola szukania otwiera okno „Nowy lokal”
+  przy prawej krawędzi (`AddRestaurantSheet` w `restaurants_screen.dart`, `SideSheetFrame(end: true)`, 440 px; treść
+  wyśrodkowuje się w pozostałym miejscu; Esc i ponowne kliknięcie przycisku zamykają). Od 20.12.2026 (prośba
+  użytkownika: „popraw wygląd dodawania lokalu po innym modelu”; wcześniej okno na środku z polami jedno pod drugim)
+  wygląda jak „Nowy pracownik”: części Lokal (nazwa, kuchnia z listy `cuisineNames` w `PanelSelect`, domyślnie
+  „Inna”, telefon), Adres (miasto, ulica i numer) i Właściciel (opcjonalnie: NIP i e-mail do
+  `restaurant_owner_details`, bez konta w panelu), błąd pod każdym polem, zapis z okna (przy błędzie z bazy wpisane
+  dane zostają), potem wyszukiwanie po nazwie. Telefon co najmniej 9 cyfr, bo `restaurants.phone` nie przyjmuje null.
+  `restaurants.cuisine` to klucz kuchni (`inna`, `wloska`), nie nazwa: 0121 wpisywała domyślnie „Inna” i przyjmowała
+  dowolny tekst, 0122 wpisuje `inna` i przyjmuje tylko klucz (żaden lokal nie powstał przez 0121). `dev_add_restaurant`
+  (uprawnienie `restaurants`) zakłada lokal jak `panel_create_restaurant`: plan Free, ukryty (`listed = false`), bez
+  wiersza w `restaurant_staff`, z położeniem ze środka widocznych lokali z tego miasta (bez nich środek Polski).
+  Weryfikacja i dokładne położenie przez „Zweryfikuj”. Test: `apps/dev/test/table_dev_test.dart` („wyszukiwarka:
+  dodaj lokal w oknie z prawej…”), rollback w bazie przed zapisem migracji.
 
 ## Zasady projektu
 
