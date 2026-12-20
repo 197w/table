@@ -739,6 +739,115 @@ class TeamMember {
   );
 }
 
+/// Osoba w Statystykach zespołu (`dev_team_stats`, 0123): czas pracy od zalogowania do wylogowania i co zrobiła
+/// w okresie, jak `TeamStat` w panelu.
+class DevTeamStat {
+  const DevTeamStat({
+    required this.userId,
+    required this.email,
+    this.fullName,
+    this.position,
+    this.me = false,
+    this.seconds = 0,
+    this.sessions = 0,
+    this.days = 0,
+    this.onlineSince,
+    this.lastSeenAt,
+    this.verified = 0,
+    this.rejected = 0,
+    this.pro = 0,
+    this.remote = 0,
+    this.added = 0,
+  });
+
+  final String userId;
+  final String email;
+  final String? fullName;
+  final String? position;
+  final bool me;
+
+  /// Czas zalogowania w okresie; sesje na kilku komputerach naraz liczą się raz.
+  final int seconds;
+
+  /// Zalogowania w okresie i dni z zalogowaniem.
+  final int sessions;
+  final int days;
+
+  /// Teraz zalogowana od tej chwili (null: nie ma jej teraz w TableDev).
+  final DateTime? onlineSince;
+
+  /// Ostatnia chwila w TableDev (wylogowanie albo ostatni znak życia).
+  final DateTime? lastSeenAt;
+
+  /// Lokale zweryfikowane i odrzucone, decyzje o Pro, zdalne sterowanie, lokale dodane ręcznie.
+  final int verified;
+  final int rejected;
+  final int pro;
+  final int remote;
+  final int added;
+
+  String get displayName => fullName ?? email;
+  bool get online => onlineSince != null;
+  int get actions => verified + rejected + pro + remote + added;
+
+  factory DevTeamStat.fromJson(Map<String, dynamic> j) => DevTeamStat(
+    userId: j['user_id'] as String,
+    email: j['email'] as String? ?? '',
+    fullName: _str(j['full_name']),
+    position: _str(j['position']),
+    me: j['me'] == true,
+    seconds: _int(j['seconds']),
+    sessions: _int(j['sessions']),
+    days: _int(j['days']),
+    onlineSince: _date(j['online_since']),
+    lastSeenAt: _date(j['last_seen_at']),
+    verified: _int(j['verified']),
+    rejected: _int(j['rejected']),
+    pro: _int(j['pro']),
+    remote: _int(j['remote']),
+    added: _int(j['added']),
+  );
+}
+
+/// Jak skończyło się zalogowanie (`table_dev_sessions.end_reason`).
+enum WorkSessionEnd {
+  logout('logout', 'Wylogowanie'),
+  close('close', 'Zamknięcie TableDev'),
+  timeout('timeout', 'Brak połączenia');
+
+  const WorkSessionEnd(this.key, this.label);
+
+  final String key;
+  final String label;
+
+  static WorkSessionEnd? of(Object? key) => values.where((e) => e.key == key).firstOrNull;
+}
+
+/// Jedno zalogowanie w TableDev (`dev_team_sessions`, 0123): od zalogowania do wylogowania, zamknięcia albo ostatniego
+/// znaku życia; trwające ma koniec „teraz”.
+class WorkSession {
+  const WorkSession({required this.id, required this.startedAt, required this.endedAt, this.live = false, this.end});
+
+  final int id;
+  final DateTime startedAt;
+  final DateTime endedAt;
+  final bool live;
+  final WorkSessionEnd? end;
+
+  int get seconds => endedAt.difference(startedAt).inSeconds;
+
+  factory WorkSession.fromJson(Map<String, dynamic> j) {
+    final start = _date(j['started_at']) ?? DateTime.now();
+    return WorkSession(
+      id: _int(j['id']),
+      startedAt: start,
+      endedAt: _date(j['ended_at']) ?? start,
+      live: j['live'] == true,
+      end: WorkSessionEnd.of(j['end_reason']),
+    );
+  }
+}
+
 /// Wynik dodania pracownika albo nowego hasła tymczasowego (funkcja Edge `tabledev-team`). [password] widać tylko
 /// teraz; null, gdy konto już istniało i ma własne hasło ([existing]).
 class TeamAccount {
@@ -1260,7 +1369,70 @@ class DevRepository {
   Future<void> signIn(String email, String password) =>
       _db.auth.signInWithPassword(email: email.trim(), password: password);
 
-  Future<void> signOut() => _db.auth.signOut();
+  /// Wylogowanie kończy sesję pracy (0123), zanim zniknie zalogowanie potrzebne bazie.
+  Future<void> signOut() async {
+    await endWorkSession('logout');
+    await _db.auth.signOut();
+  }
+
+  // ---------------------------------------------------------------
+  // Czas pracy (0123, 20.12.2026): od zalogowania do wylogowania albo zamknięcia TableDev.
+  // ---------------------------------------------------------------
+
+  int? _workSession;
+
+  /// Zalogowany w TableDev: początek sesji pracy. Drugi raz (np. po zmianie hasła) to tylko znak życia.
+  Future<void> startWorkSession() async {
+    if (_workSession != null) return pingWorkSession();
+    _workSession = _int(await _db.rpc<dynamic>('dev_session_start'));
+  }
+
+  /// Znak życia co minutę; po dłuższej przerwie (uśpiony komputer) baza zaczyna nową sesję i zwraca jej numer.
+  Future<void> pingWorkSession() async {
+    final id = _workSession;
+    if (id == null) return startWorkSession();
+    _workSession = _int(await _db.rpc<dynamic>('dev_session_ping', params: {'p_id': id}));
+  }
+
+  /// Koniec sesji pracy: `logout` albo `close`. Bez sieci sesja i tak skończy się na ostatnim znaku życia.
+  Future<void> endWorkSession(String reason) async {
+    final id = _workSession;
+    _workSession = null;
+    if (id == null || _client == null) return;
+    try {
+      await _db.rpc<void>('dev_session_end', params: {'p_id': id, 'p_reason': reason}).timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Bez sieci: baza liczy sesję do ostatniego znaku życia.
+    }
+  }
+
+  /// Zamknięcie okna TableDev (20.12.2026, prośba użytkownika: zamknięcie aplikacji wylogowuje): koniec sesji pracy
+  /// i wylogowanie. Sesja nie jest zapisana w komputerze (`main.dart`), więc bez sieci też nic po niej nie zostaje.
+  Future<void> closeApp() async {
+    await endWorkSession('close');
+    if (_client == null || !signedIn) return;
+    try {
+      await _db.auth.signOut().timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
+  /// Statystyki zespołu za okres (0123): godziny od zalogowania do wylogowania i co kto zrobił.
+  Future<List<DevTeamStat>> teamStats(DateTime from, DateTime to) async {
+    final rows = await _db.rpc<dynamic>(
+      'dev_team_stats',
+      params: {'p_from': from.toUtc().toIso8601String(), 'p_to': to.toUtc().toIso8601String()},
+    );
+    return [for (final r in rows as List? ?? const []) DevTeamStat.fromJson((r as Map).cast())];
+  }
+
+  /// Zalogowania osoby w okresie, najnowsze pierwsze.
+  Future<List<WorkSession>> teamSessions(String userId, DateTime from, DateTime to) async {
+    final rows = await _db.rpc<dynamic>(
+      'dev_team_sessions',
+      params: {'p_user_id': userId, 'p_from': from.toUtc().toIso8601String(), 'p_to': to.toUtc().toIso8601String()},
+    );
+    return [for (final r in rows as List? ?? const []) WorkSession.fromJson((r as Map).cast())];
+  }
 
   Future<bool> isDev() async => await _db.rpc<dynamic>('dev_me') == true;
 

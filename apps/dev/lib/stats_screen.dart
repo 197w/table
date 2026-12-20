@@ -335,6 +335,8 @@ class _TableStatsScreenState extends State<TableStatsScreen> {
       onToggle: () => setState(() => _panelOpen = !_panelOpen),
       panel: panel,
       sheet: sheet,
+      // „Dodaj wpis” leży nad statystykami, a nie ściska ich w bok (20.12.2026, prośba użytkownika).
+      sheetOverContent: true,
       content: TabContent(tab: view, child: content),
     );
   }

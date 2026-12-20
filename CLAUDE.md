@@ -170,7 +170,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0122, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0123, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -208,6 +208,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `GlowButton(primary)`, wyglądał jak kafelek; nie pobierać ich od nowa z better-icons). Tak samo duotone
   `clock-counter-clockwise` (Logi w pasku bocznym, 5.11.2026): bez zielonego koła w środku, sama linia.
   Tak samo duotone `arrows-clockwise` (kafel „Powracający” w Klientach, 8.11.2026): sam zielony obrys, bez tła.
+  Duotone `chart-line-up` (Statystyki w TableDev, 20.12.2026, „ta ikonka jest zepsuta”): wypełnienie pod linią
+  wykresu zamiast kwadratu w tle.
   Własne ikony do drukarek i edytora etykiet (6.11.2026, rysowane ręcznie w stylu Phosphor): `printer`, `text-t`,
   `text-b`, `text-align-left/center/right`, `line-segment`, `image`.
 - `apps/guest/lib`: `app` (router, dolne menu, preferencje), `core` (mapy, lokalizacja), `data`, `features`
@@ -1756,8 +1758,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   i „statystyki w najmniejszym oknie…”).
 - Ręczne dodanie lokalu w TableDev (17.12.2026, prośba użytkownika: „w tabledev dodaj możliwość ręcznego dodania
   lokalu”; migracje 0121 i 0122): w Wyszukiwarce przycisk „Dodaj lokal” obok pola szukania otwiera okno „Nowy lokal”
-  przy prawej krawędzi (`AddRestaurantSheet` w `restaurants_screen.dart`, `SideSheetFrame(end: true)`, 440 px; treść
-  wyśrodkowuje się w pozostałym miejscu; Esc i ponowne kliknięcie przycisku zamykają). Od 20.12.2026 (prośba
+  przy prawej krawędzi (`AddRestaurantSheet` w `restaurants_screen.dart`, `SideSheetFrame(end: true)`, 440 px; od
+  20.12.2026 leży nad treścią z cieniem i jej nie przesuwa; Esc i ponowne kliknięcie przycisku zamykają). Od 20.12.2026 (prośba
   użytkownika: „popraw wygląd dodawania lokalu po innym modelu”; wcześniej okno na środku z polami jedno pod drugim)
   wygląda jak „Nowy pracownik”: części Lokal (nazwa, kuchnia z listy `cuisineNames` w `PanelSelect`, domyślnie
   „Inna”, telefon), Adres (miasto, ulica i numer) i Właściciel (opcjonalnie: NIP i e-mail do
@@ -1769,6 +1771,41 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   wiersza w `restaurant_staff`, z położeniem ze środka widocznych lokali z tego miasta (bez nich środek Polski).
   Weryfikacja i dokładne położenie przez „Zweryfikuj”. Test: `apps/dev/test/table_dev_test.dart` („wyszukiwarka:
   dodaj lokal w oknie z prawej…”), rollback w bazie przed zapisem migracji.
+- Czas pracy, wylogowanie przy zamknięciu, Statystyki zespołu i okna nad treścią w TableDev (20.12.2026, prośby
+  użytkownika: „okna, które mają się nakładać na wszystko inne, czyli »Dodaj wpis« i »Dodaj lokal«, nie nakładają
+  się”, „gdy wyłączy się aplikację, wylogowuje z konta”, „dodaj liczenie godzin od zalogowania się do wylogowania”,
+  „dodaj takie same statystyki pracowników co w Table”; migracja 0123).
+  Okna: „Dodaj wpis” w Statystykach to dalej okno obok panelu, ale nad treścią z cieniem
+  (`SidePanelLayout(sheetOverContent: true)` w `apps/panel/lib/shared/side_panel.dart`; panel restauracji bez tej
+  opcji dalej przesuwa treść), „Nowy lokal” też leży nad Wyszukiwarką.
+  Zamknięcie TableDev wylogowuje: sesja logowania jest tylko w pamięci
+  (`FlutterAuthClientOptions(persistSession: false)` w `apps/dev/lib/main.dart`; sesja zapisana przez starsze wersje
+  w `shared_preferences` pod `sb-<projekt>-auth-token` jest usuwana przy starcie), a zamknięcie okna
+  (`window_manager`, `setPreventClose`, `_SignOutOnClose`) najpierw kończy sesję pracy i wylogowuje
+  (`DevRepository.closeApp`, najwyżej 7 s), potem zamyka okno. Interpretacja prośby: użytkownik pisał to jako
+  nowe zachowanie (wcześniej TableDev pamiętał logowanie); do odwrócenia na prośbę.
+  Czas pracy: `private.table_dev_sessions` (osoba, początek, ostatni znak życia, koniec, powód `logout`, `close`,
+  `timeout`). Wejście do TableDev (`WorkClock` nad `DevShell` w `_AuthGate`, po zmianie hasła tymczasowego) woła
+  `dev_session_start`, co minutę `dev_session_ping`; wylogowanie (`DevRepository.signOut`) i zamknięcie kończą sesję
+  `dev_session_end`. Bez znaku przez 3 minuty (`private.dev_session_grace`: awaria, uśpiony komputer, brak sieci)
+  sesja liczy się do ostatniego znaku, a następny znak zaczyna nową (`private.dev_session_end_at`), więc uśpiony
+  komputer nie nabija godzin. Sesje na kilku komputerach naraz liczą się raz (`range_agg`).
+  Statystyki zespołu: grupa Zespół → zakładka „Statystyki zespołu” (`team_stats_screen.dart`, `TeamStatsScreen`,
+  `DevTab.teamStats`, uprawnienie `team`), układ jak „Statystyki zespołu” w panelu: okres Dzisiaj / 7 dni / 14 dni /
+  W tym miesiącu, kafle (godziny pracy ze średnią na osobę, teraz w pracy, logowania, zweryfikowane lokale
+  z odrzuconymi, zamówienia Pro, zdalne sterowanie, dodane lokale) i tabela osób (Teraz: „w pracy od 9:12” albo
+  „ostatnio …”, logowania, dni, weryfikacje, Pro, zdalnie, dodane, godziny z paskiem). Odświeża się co minutę.
+  Kliknięta osoba otwiera okno przy prawej krawędzi nad tabelą (`WorkSessionsSheet`): zalogowania dzień po dniu
+  („09:00 – 17:30”, po północy z dniem, trwające „teraz”), godziny dnia (`mergedSeconds`, nakładające się raz)
+  i jak się skończyło (Wylogowanie, Zamknięcie TableDev, Brak połączenia); Esc zamyka. Baza: `dev_team_stats(od,
+  do)` (uprawnienie `team`; okres przycina sesje, najwyżej 400 dni) i `dev_team_sessions(osoba, od, do)` (swoje
+  każdy, cudze z `team`). Kto dodał lokal ręcznie, zapisuje od 0123 `private.dev_added_restaurants`
+  (`dev_add_restaurant`); weryfikacje z `restaurant_verifications.dev_id`, Pro z `pro_orders.handled_by`
+  (`active` i `rejected`), zdalne sterowanie z `dev_remote_sessions`. Zgłoszenia błędów nie mają autora zmiany, więc
+  ich nie liczymy. Testy: `apps/dev/test/table_dev_test.dart` („statystyki zespołu: …”, czas pracy w „logowanie: …”,
+  okna nad treścią w „statystyki: finanse…” i „wyszukiwarka: dodaj lokal…”); rollback w bazie przed zapisem
+  migracji (nakładające się sesje, przerwa ponad 3 minuty, przycięty okres, wylogowanie, odmowy dla osób spoza
+  zespołu, autor dodanego lokalu).
 
 ## Zasady projektu
 

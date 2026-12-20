@@ -9,6 +9,8 @@ import 'package:table_dev/app.dart';
 import 'package:table_dev/integrations_screen.dart';
 import 'package:table_dev/remote_control.dart';
 import 'package:table_dev/reports_screen.dart';
+import 'package:table_dev/restaurants_screen.dart' show AddRestaurantSheet;
+import 'package:table_dev/team_stats_screen.dart';
 import 'package:table_dev/ui.dart' show DevAccess;
 import 'package:table_panel/app/updater.dart' show availableUpdateProvider;
 import 'package:table_panel/data/models.dart' show PanelRestaurant;
@@ -243,6 +245,55 @@ class _FakeRepo extends DevRepository {
 
   @override
   Future<DevLogin> account() async => login;
+
+  @override
+  Future<void> startWorkSession() async => calls.add('session:start');
+
+  @override
+  Future<void> pingWorkSession() async => calls.add('session:ping');
+
+  @override
+  Future<void> endWorkSession(String reason) async => calls.add('session:end:$reason');
+
+  /// Statystyki zespołu: Ania w pracy od 8:00 (dwie sesje na dwóch komputerach naraz), Bartek bez logowań.
+  @override
+  Future<List<DevTeamStat>> teamStats(DateTime from, DateTime to) async {
+    calls.add('team-stats:${from.day}.${from.month}');
+    final now = DateTime.now();
+    return [
+      DevTeamStat.fromJson({
+        'user_id': 'u1',
+        'email': 'ania@table.pl',
+        'full_name': 'Ania Nowak',
+        'position': 'CEO',
+        'me': true,
+        'seconds': 3 * 3600 + 30 * 60,
+        'sessions': 3,
+        'days': 2,
+        'online_since': DateTime(now.year, now.month, now.day, 8).toUtc().toIso8601String(),
+        'last_seen_at': now.toUtc().toIso8601String(),
+        'verified': 4,
+        'rejected': 1,
+        'pro': 2,
+        'remote': 5,
+        'added': 1,
+      }),
+      DevTeamStat.fromJson({'user_id': 'u2', 'email': 'bartek@table.pl', 'position': 'Wsparcie'}),
+    ];
+  }
+
+  @override
+  Future<List<WorkSession>> teamSessions(String userId, DateTime from, DateTime to) async {
+    calls.add('team-sessions:$userId');
+    String at(int day, int h, int m) => DateTime(2026, 12, day, h, m).toUtc().toIso8601String();
+    return [
+      // 19.12: dwa komputery naraz, 9:00–11:00 i 10:00–12:30 = 3:30 razem.
+      WorkSession.fromJson({'id': 3, 'started_at': at(19, 10, 0), 'ended_at': at(19, 12, 30), 'end_reason': 'close'}),
+      WorkSession.fromJson({'id': 2, 'started_at': at(19, 9, 0), 'ended_at': at(19, 11, 0), 'end_reason': 'logout'}),
+      // 18.12: przez północ, urwana.
+      WorkSession.fromJson({'id': 1, 'started_at': at(18, 22, 0), 'ended_at': at(19, 1, 15), 'end_reason': 'timeout'}),
+    ];
+  }
 
   @override
   Future<void> changePassword(String password) async {
@@ -768,6 +819,7 @@ void main() {
     expect(find.text('Ustaw własne hasło'), findsOneWidget);
     expect(find.textContaining('działa do 22.12.2099, 14:05'), findsOneWidget);
     expect(find.text('Ostatnio wyszukiwane'), findsNothing);
+    expect(repo.calls, isNot(contains('session:start')), reason: 'czas pracy liczy się od wejścia do TableDev');
 
     Finder field(String label) => find.widgetWithText(TextField, label);
     final save = find.widgetWithText(FilledButton, 'Ustaw hasło i wejdź');
@@ -785,8 +837,11 @@ void main() {
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(repo.calls, contains('password:MojeNoweHaslo7'));
-    // Po zmianie od razu TableDev.
+    // Po zmianie od razu TableDev, a z nim początek sesji pracy (0123) i znak życia co minutę.
     expect(find.text('Ostatnio wyszukiwane'), findsOneWidget);
+    expect(repo.calls.where((c) => c == 'session:start'), hasLength(1));
+    await tester.pump(const Duration(minutes: 1));
+    expect(repo.calls, contains('session:ping'));
     await tester.pumpWidget(const SizedBox());
 
     // Hasło tymczasowe po terminie: wejść się nie da.
@@ -1046,9 +1101,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // Nowy wpis: bez nazwy i kwoty nie zapisze, kwota po polsku, kategoria z podpowiedzi.
+    final tableBefore = tester.getRect(find.text('Supabase Pro'));
     await tester.tap(find.text('Dodaj wpis'));
     await tester.pumpAndSettle();
     expect(find.text('Nowy wpis'), findsOneWidget);
+    // Okno leży nad statystykami (20.12.2026), a nie ściska ich w bok.
+    expect(tester.getRect(find.text('Supabase Pro')), tableBefore);
     await tester.tap(find.widgetWithText(FilledButton, 'Dodaj wpis'));
     await tester.pumpAndSettle();
     expect(find.text('Wpisz nazwę.'), findsOneWidget);
@@ -1123,9 +1181,14 @@ void main() {
     Finder field(String label) =>
         find.descendant(of: find.widgetWithText(SheetField, label), matching: find.byType(TextField));
     final save = find.widgetWithText(FilledButton, 'Dodaj lokal');
+    final searchField = find.widgetWithText(TextField, 'Szukaj lokalu: nazwa, miasto, adres, NIP, telefon albo e-mail właściciela');
+    final searchBefore = tester.getRect(searchField);
     await tester.tap(find.text('Dodaj lokal'));
     await tester.pumpAndSettle();
     expect(find.text('Nowy lokal'), findsOneWidget);
+    // Okno leży nad treścią (20.12.2026): wyszukiwarka zostaje na miejscu, okno ją przykrywa.
+    expect(tester.getRect(searchField), searchBefore);
+    expect(tester.getRect(find.byType(AddRestaurantSheet)).left, lessThan(searchBefore.right));
     expect(find.text('Inna'), findsOneWidget, reason: 'kuchnia bez wyboru to „Inna”');
 
     // Puste wymagane pola: błąd pod każdym, nic nie idzie do bazy.
@@ -1263,5 +1326,47 @@ void main() {
     expect(container.read(remoteControlProvider)?.restaurantName, 'Pierogarnia Na Mostku');
     container.read(remoteControlProvider)!.exit();
     expect(exited, isTrue);
+  });
+
+  testWidgets('statystyki zespołu: godziny od zalogowania, kto teraz w pracy i zalogowania osoby', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo, initial: DevTab.teamStats));
+    final month = DateTime.now();
+    expect(repo.calls, contains('team-stats:1.${month.month}'), reason: 'na start bieżący miesiąc');
+
+    // Kafle i tabela jak w panelu.
+    expect(find.text('Godziny pracy'), findsOneWidget);
+    expect(find.text('średnio 3:30 h na osobę'), findsOneWidget);
+    expect(find.text('Teraz w pracy'), findsOneWidget);
+    expect(find.text('Ania Nowak (Ty)'), findsOneWidget);
+    expect(find.text('w pracy od 08:00'), findsOneWidget);
+    expect(find.text('jeszcze bez logowania'), findsOneWidget);
+    expect(find.text('Wsparcie'), findsOneWidget);
+    expect(find.text('odrzucone: 1'), findsWidgets);
+
+    await tester.tap(find.text('7 dni'));
+    await tester.pumpAndSettle();
+    final week = DateTime(month.year, month.month, month.day - 6);
+    expect(repo.calls.last, 'team-stats:${week.day}.${week.month}');
+
+    // Kliknięta osoba: zalogowania dzień po dniu, sesje z dwóch komputerów naraz liczą się raz.
+    await tester.tap(find.text('Ania Nowak (Ty)'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('team-sessions:u1'));
+    final sheet = find.byType(WorkSessionsSheet);
+    Finder inSheet(String text) => find.descendant(of: sheet, matching: find.text(text));
+    expect(inSheet('sobota, 19 grudnia'), findsOneWidget);
+    expect(inSheet('3:30 h'), findsOneWidget, reason: '9:00–11:00 i 10:00–12:30 to 3,5 h, nie 4,5');
+    expect(inSheet('09:00 – 11:00'), findsOneWidget);
+    expect(inSheet('Wylogowanie'), findsOneWidget);
+    expect(inSheet('Zamknięcie TableDev'), findsOneWidget);
+    expect(inSheet('piątek, 18 grudnia'), findsOneWidget);
+    expect(inSheet('22:00 – 01:15 (19.12)'), findsOneWidget);
+    expect(inSheet('Brak połączenia'), findsOneWidget);
+    // Okno leży nad tabelą, Esc je zamyka.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 }

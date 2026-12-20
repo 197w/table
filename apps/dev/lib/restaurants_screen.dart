@@ -315,29 +315,25 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               key: const ValueKey('search'),
               children: [
                 // Treść na środku okna, w pionie też (20.12.2026, prośba użytkownika: „w zakładce Lokale wszystko ma
-                // być na środku”); wyniki wyszukiwania zaczynają się od góry, bo lista rośnie w dół. Otwarte okno
-                // „Nowy lokal” zabiera prawą część, a treść wyśrodkowuje się w tym, co zostało.
+                // być na środku”); wyniki wyszukiwania zaczynają się od góry, bo lista rośnie w dół. Okno „Nowy lokal”
+                // leży nad treścią i jej nie przesuwa (ten sam dzień: „okna, które mają się nakładać na wszystko
+                // inne, nie nakładają się”).
                 Positioned.fill(
-                  child: AnimatedPadding(
-                    duration: motion,
-                    curve: AppMotion.easeOut,
-                    padding: EdgeInsets.only(right: _adding ? addRestaurantSheetWidth : 0),
-                    child: LayoutBuilder(
-                      builder: (context, box) => SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - 60)),
-                          child: AnimatedAlign(
-                            duration: motion,
-                            curve: AppMotion.easeOut,
-                            alignment: searching ? Alignment.topCenter : Alignment.center,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 1040),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [search, const SizedBox(height: 18), ...below],
-                              ),
+                  child: LayoutBuilder(
+                    builder: (context, box) => SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - 60)),
+                        child: AnimatedAlign(
+                          duration: motion,
+                          curve: AppMotion.easeOut,
+                          alignment: searching ? Alignment.topCenter : Alignment.center,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1040),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [search, const SizedBox(height: 18), ...below],
                             ),
                           ),
                         ),

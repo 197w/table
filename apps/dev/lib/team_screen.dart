@@ -68,12 +68,12 @@ String _avatarName(String email) {
 Color _avatarColor(String email) => staffColors[email.codeUnits.fold(0, (a, b) => a + b) % staffColors.length];
 
 /// Inicjały z imienia i nazwiska (0120), a u osób bez niego z adresu.
-Widget _avatar(TeamMember m, double size) => StaffAvatar(
-  name: m.fullName ?? _avatarName(m.email),
-  color: _avatarColor(m.email),
-  size: size,
-  dimmed: m.expired,
-);
+Widget _avatar(TeamMember m, double size) =>
+    teamAvatar(email: m.email, fullName: m.fullName, size: size, dimmed: m.expired);
+
+/// Kółko osoby z zespołu, to samo w Pracownikach i Statystykach zespołu.
+Widget teamAvatar({required String email, String? fullName, double size = 30, bool dimmed = false}) =>
+    StaffAvatar(name: fullName ?? _avatarName(email), color: _avatarColor(email), size: size, dimmed: dimmed);
 
 /// Uprawnienia stanowiska po kolei jak w [DevPermission].
 String _permissionSummary(DevPosition p) => p.system

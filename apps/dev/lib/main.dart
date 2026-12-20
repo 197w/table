@@ -1,9 +1,12 @@
+import 'dart:io' show Platform;
+
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:table_core/table_core.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'remote_writes.dart';
@@ -21,18 +24,52 @@ Future<void> main() async {
     runApp(const _MissingConfigApp());
     return;
   }
+  // Sesja logowania tylko w pamięci (20.12.2026, prośba użytkownika: zamknięcie TableDev wylogowuje z konta, a czas
+  // pracy liczy się od zalogowania do wylogowania, 0123). Sesja zapisana w komputerze przez starsze wersje znika.
+  try {
+    final saved = SharedPreferencesLocalStorage(
+      persistSessionKey: 'sb-${Uri.parse(Env.supabaseUrl).host.split('.').first}-auth-token',
+    );
+    await saved.initialize();
+    await saved.removePersistedSession();
+  } catch (_) {}
   // Klient z sygnałem po zapisach zdalnego panelu: panel w lokalu odświeża wtedy dane (0120).
   await Supabase.initialize(
     url: Env.supabaseUrl,
     publishableKey: Env.supabasePublishableKey,
     httpClient: RemoteWrites.client,
+    authOptions: const FlutterAuthClientOptions(persistSession: false),
   );
   String? version;
   try {
     version = (await PackageInfo.fromPlatform()).version;
   } catch (_) {}
   AppReporter.install(app: 'dev', version: version);
-  runApp(TableDevApp(repository: DevRepository.fromSupabase()));
+  final repository = DevRepository.fromSupabase();
+  // Zamknięcie okna najpierw kończy sesję pracy i wylogowuje, potem zamyka TableDev.
+  if (Platform.isWindows || Platform.isMacOS) {
+    await windowManager.ensureInitialized();
+    await windowManager.setPreventClose(true);
+    windowManager.addListener(_SignOutOnClose(repository));
+  }
+  runApp(TableDevApp(repository: repository));
+}
+
+class _SignOutOnClose with WindowListener {
+  _SignOutOnClose(this.repository);
+
+  final DevRepository repository;
+  bool _closing = false;
+
+  @override
+  Future<void> onWindowClose() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      await repository.closeApp().timeout(const Duration(seconds: 7));
+    } catch (_) {}
+    await windowManager.destroy();
+  }
 }
 
 class _MissingConfigApp extends StatelessWidget {

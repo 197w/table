@@ -23,6 +23,7 @@ class SidePanelLayout extends StatelessWidget {
     required this.content,
     this.sheet,
     this.endSheet,
+    this.sheetOverContent = false,
   });
 
   final bool open;
@@ -30,6 +31,11 @@ class SidePanelLayout extends StatelessWidget {
   final Widget panel;
   final Widget content;
   final Widget? sheet;
+
+  /// Okno obok panelu leży nad treścią z cieniem zamiast ją przesuwać (TableDev, 20.12.2026, prośba użytkownika:
+  /// „okna, które mają się nakładać na wszystko inne, np. »Dodaj wpis«, nie nakładają się”). Panel restauracji
+  /// zostaje przy przesuwaniu.
+  final bool sheetOverContent;
 
   /// Okno przy prawej krawędzi, nad treścią (może ją zakryć), np. „Przebieg i zdjęcia” we Flocie (25.11.2026).
   /// Wysuwa się z prawej; ma własną szerokość.
@@ -45,6 +51,27 @@ class SidePanelLayout extends StatelessWidget {
       curve: Curves.easeInOutCubic,
       builder: (context, t, _) {
         final width = sidePanelCollapsedWidth + (sidePanelWidth - sidePanelCollapsedWidth) * t;
+        // Okno dodawania wysuwa się zza panelu.
+        final sideSheet = AnimatedSwitcher(
+          duration: PanelMotion.tab,
+          transitionBuilder: (child, animation) => SizeTransition(
+            axis: Axis.horizontal,
+            alignment: Alignment.centerLeft,
+            sizeFactor: CurvedAnimation(parent: animation, curve: AppMotion.easeOut),
+            child: child,
+          ),
+          child: sheet == null
+              ? const SizedBox.shrink(key: ValueKey('bez okna'))
+              : sheetOverContent
+              ? DecoratedBox(
+                  key: sheet!.key,
+                  decoration: const BoxDecoration(
+                    boxShadow: [BoxShadow(color: Color(0x55000000), blurRadius: 24, offset: Offset(6, 0))],
+                  ),
+                  child: sheet,
+                )
+              : sheet!,
+        );
         return Stack(
           children: [
             Positioned.fill(
@@ -65,21 +92,12 @@ class SidePanelLayout extends StatelessWidget {
                             ),
                           ),
                   ),
-                  // Okno dodawania wysuwa się zza panelu.
-                  AnimatedSwitcher(
-                    duration: PanelMotion.tab,
-                    transitionBuilder: (child, animation) => SizeTransition(
-                      axis: Axis.horizontal,
-                      alignment: Alignment.centerLeft,
-                      sizeFactor: CurvedAnimation(parent: animation, curve: AppMotion.easeOut),
-                      child: child,
-                    ),
-                    child: sheet ?? const SizedBox.shrink(key: ValueKey('bez okna')),
-                  ),
+                  if (!sheetOverContent) sideSheet,
                   Expanded(child: content),
                 ],
               ),
             ),
+            if (sheetOverContent) Positioned(left: width, top: 0, bottom: 0, child: sideSheet),
             Positioned(
               left: width - 10,
               top: 18,

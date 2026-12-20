@@ -15,6 +15,7 @@ import 'restaurants_screen.dart';
 import 'site_requests_screen.dart';
 import 'stats_screen.dart';
 import 'team_screen.dart';
+import 'team_stats_screen.dart';
 import 'ui.dart' show DevAccess;
 
 export 'data.dart';
@@ -105,11 +106,54 @@ class _AuthGateState extends State<_AuthGate> {
         }
         return DevAccess(
           permissions: account.permissions,
-          child: DevShell(repository: repo, permissions: account.permissions, onAccountChanged: _reload),
+          child: WorkClock(
+            repository: repo,
+            child: DevShell(repository: repo, permissions: account.permissions, onAccountChanged: _reload),
+          ),
         );
       },
     );
   }
+}
+
+/// Czas pracy (0123, 20.12.2026, prośba użytkownika: „liczenie godzin od zalogowania się do wylogowania”): wejście do
+/// TableDev zaczyna sesję pracy, a co minutę idzie znak życia. Wylogowanie i zamknięcie okna kończą ją
+/// (`DevRepository.signOut`, `closeApp`); bez znaku przez 3 minuty baza liczy sesję do ostatniego znaku.
+class WorkClock extends StatefulWidget {
+  const WorkClock({super.key, required this.repository, required this.child});
+
+  final DevRepository repository;
+  final Widget child;
+
+  @override
+  State<WorkClock> createState() => _WorkClockState();
+}
+
+class _WorkClockState extends State<WorkClock> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _beat(widget.repository.startWorkSession);
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _beat(widget.repository.pingWorkSession));
+  }
+
+  /// Bez sieci albo po usunięciu z zespołu znak się nie uda: następny spróbuje znowu.
+  Future<void> _beat(Future<void> Function() call) async {
+    try {
+      await call();
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class LoginScreen extends StatefulWidget {
@@ -443,6 +487,8 @@ enum DevTab {
   reports(DevGroup.apps, 'Błędy i problemy', AppIcons.bug, [DevPermission.reports]),
   integrations(DevGroup.apps, 'Integracje', AppIcons.robot, [DevPermission.integrations]),
   team(DevGroup.team, 'Pracownicy', AppIcons.users, [DevPermission.team, DevPermission.positions]),
+  // Jak „Statystyki zespołu” w panelu (0123, 20.12.2026, prośba użytkownika).
+  teamStats(DevGroup.team, 'Statystyki zespołu', AppIcons.clockUser, [DevPermission.team]),
   stats(DevGroup.stats, 'Statystyki', AppIcons.chartLineUp, [DevPermission.finances, DevPermission.stats]);
 
   const DevTab(this.group, this.label, this.icon, this.permissions);
@@ -551,6 +597,7 @@ class _DevShellState extends State<DevShell> {
       DevTab.reports => ReportsScreen(repository: repo, onChanged: _loadBadges),
       DevTab.integrations => IntegrationsScreen(repository: repo),
       DevTab.team => TeamScreen(repository: repo),
+      DevTab.teamStats => TeamStatsScreen(repository: repo),
       DevTab.stats => TableStatsScreen(repository: repo),
     };
     return Scaffold(
