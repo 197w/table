@@ -1491,6 +1491,32 @@ class DevRepository {
     params: {'p_restaurant_id': id, 'p_lat': lat, 'p_lng': lng, 'p_note': note},
   );
 
+  /// Ręczne dodanie lokalu (0121, 17.12.2026): plan Free, nieukryty, czeka na weryfikację. Kuchnia pusta = „Inna”,
+  /// NIP i e-mail właściciela opcjonalne (zapisują się w danych właściciela).
+  Future<String> addRestaurant({
+    required String name,
+    required String city,
+    required String address,
+    required String phone,
+    String? cuisine,
+    String? nip,
+    String? ownerEmail,
+  }) async {
+    final id = await _db.rpc<dynamic>(
+      'dev_add_restaurant',
+      params: {
+        'p_name': name,
+        'p_cuisine': cuisine,
+        'p_city': city,
+        'p_address': address,
+        'p_phone': phone,
+        'p_nip': nip,
+        'p_owner_email': ownerEmail,
+      },
+    );
+    return id as String;
+  }
+
   Future<void> rejectRestaurant(String id, {String? note}) =>
       _db.rpc<void>('dev_reject_restaurant', params: {'p_restaurant_id': id, 'p_note': note});
 

@@ -1750,6 +1750,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   rezerwacje, opinie, wykres dzień po dniu, 10 najlepszych lokali, miasta. Lokale przykładowe (`is_example`) tylko
   po zaznaczeniu „Licz lokale przykładowe”. Test: `apps/dev/test/table_dev_test.dart` („statystyki: …”
   i „statystyki w najmniejszym oknie…”).
+- Ręczne dodanie lokalu w TableDev (17.12.2026, prośba użytkownika: „w tabledev dodaj możliwość ręcznego dodania
+  lokalu”; migracja 0121): w Wyszukiwarce przycisk „Dodaj lokal” (`restaurants_screen.dart`, `AddRestaurantDialog`)
+  z nazwą, miastem, adresem i telefonem (wymagane; telefon co najmniej 9 cyfr, bo kolumna `restaurants.phone` nie
+  przyjmuje null), kuchnią (puste = „Inna”, bo kolumna `cuisine` też nie przyjmuje null), NIP i e-mailem właściciela
+  (opcjonalne; zapisują się w `restaurant_owner_details`). `dev_add_restaurant` (uprawnienie `restaurants`) zakłada
+  lokal jak `panel_create_restaurant`: plan Free, nieukryty, bez wiersza w `restaurant_staff`, z położeniem ze środka
+  lokali z tego miasta (albo Białystok). Weryfikacja i położenie dalej przez „Zweryfikuj”. Test:
+  `apps/dev/test/table_dev_test.dart` („wyszukiwarka: dodaj lokal ręcznie…”), rollback w bazie przed zapisem migracji.
 
 ## Zasady projektu
 

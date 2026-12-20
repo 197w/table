@@ -158,6 +158,20 @@ class _FakeRepo extends DevRepository {
   }
 
   @override
+  Future<String> addRestaurant({
+    required String name,
+    required String city,
+    required String address,
+    required String phone,
+    String? cuisine,
+    String? nip,
+    String? ownerEmail,
+  }) async {
+    calls.add('restaurant:add:$name|$city|$address|$phone|${cuisine ?? '-'}|${nip ?? '-'}|${ownerEmail ?? '-'}');
+    return 'r9';
+  }
+
+  @override
   Future<void> rememberRestaurant(String id) async => calls.add('remember:$id');
 
   @override
@@ -1097,6 +1111,41 @@ void main() {
     await tester.scrollUntilVisible(find.text('Miasta'), 300, scrollable: list('Obrót dziś'));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('wyszukiwarka: dodaj lokal ręcznie, wymagane pola i zapis', (tester) async {
+    final repo = _FakeRepo();
+    await _boot(tester, DevShell(repository: repo));
+    Finder field(String label) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
+    await tester.tap(find.text('Dodaj lokal'));
+    await tester.pumpAndSettle();
+    // Bez nazwy, miasta i adresu okno nie wysyła.
+    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj lokal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wpisz nazwę, miasto i adres lokalu.'), findsOneWidget);
+    expect(repo.calls.where((c) => c.startsWith('restaurant:add')), isEmpty);
+
+    await tester.enterText(field('Nazwa lokalu'), 'Pierogi u Ani');
+    await tester.enterText(field('Miasto'), 'Białystok');
+    await tester.enterText(field('Adres'), 'Lipowa 5');
+    // Telefon lokalu musi mieć co najmniej 9 cyfr.
+    await tester.enterText(field('Telefon lokalu'), '12 34');
+    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj lokal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wpisz telefon lokalu, co najmniej 9 cyfr.'), findsOneWidget);
+    expect(repo.calls.where((c) => c.startsWith('restaurant:add')), isEmpty);
+
+    await tester.enterText(field('Telefon lokalu'), '85 111 22 33');
+    await tester.enterText(field('NIP'), '542-000-00-00');
+    await tester.enterText(field('E-mail właściciela'), 'ania@example.pl');
+    await tester.tap(find.widgetWithText(FilledButton, 'Dodaj lokal'));
+    await tester.pumpAndSettle();
+    expect(
+      repo.calls,
+      contains('restaurant:add:Pierogi u Ani|Białystok|Lipowa 5|85 111 22 33|-|542-000-00-00|ania@example.pl'),
+    );
+    // Po zapisie lokal jest od razu na liście wyszukiwania.
+    expect(repo.calls, contains('search:Pierogi u Ani'));
   });
 
   testWidgets('stanowisko bez zakładek: komunikat zamiast TableDev', (tester) async {

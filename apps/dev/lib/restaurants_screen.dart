@@ -113,6 +113,32 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
     }
   }
 
+  /// Ręczne dodanie lokalu (0121): okno z danymi, potem wyszukiwanie po nazwie, żeby lokal był od razu na liście.
+  Future<void> _addRestaurant() async {
+    final draft = await showDialog<AddRestaurantDraft>(
+      context: context,
+      builder: (_) => const AddRestaurantDialog(),
+    );
+    if (draft == null || !mounted) return;
+    try {
+      await widget.repository.addRestaurant(
+        name: draft.name,
+        city: draft.city,
+        address: draft.address,
+        phone: draft.phone,
+        cuisine: draft.cuisine,
+        nip: draft.nip,
+        ownerEmail: draft.ownerEmail,
+      );
+      if (!mounted) return;
+      showMessage(context, 'Dodano lokal „${draft.name}”. Zweryfikuj go, żeby był widoczny w aplikacji.', tone: ToastTone.success);
+      _query.text = draft.name;
+      _changed();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   void _changed() {
     _loadHome();
     if (_query.text.trim().isNotEmpty) _search();
@@ -125,7 +151,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
     final home = _home;
     final searching = _query.text.trim().isNotEmpty;
 
-    final search = SizedBox(
+    final field = SizedBox(
       height: 52,
       child: TextField(
         controller: _query,
@@ -150,6 +176,19 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               : null,
         ),
       ),
+    );
+
+    final search = Row(
+      children: [
+        Expanded(child: field),
+        const SizedBox(width: 12),
+        OutlinedButton(
+          // Motyw daje przyciskom nieskończoną szerokość, a w wierszu to psuje układ, więc własny minimalny rozmiar.
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+          onPressed: _addRestaurant,
+          child: const Text('Dodaj lokal'),
+        ),
+      ],
     );
 
     final List<Widget> below;
@@ -391,6 +430,137 @@ class _RestaurantWidget extends StatelessWidget {
             ],
         ],
       ),
+    );
+  }
+}
+
+/// Dane z okna „Dodaj lokal” (17.12.2026): wymagane nazwa, miasto, adres i telefon; reszta opcjonalna.
+class AddRestaurantDraft {
+  const AddRestaurantDraft({
+    required this.name,
+    required this.city,
+    required this.address,
+    required this.phone,
+    this.cuisine,
+    this.nip,
+    this.ownerEmail,
+  });
+
+  final String name;
+  final String city;
+  final String address;
+  final String phone;
+  final String? cuisine;
+  final String? nip;
+  final String? ownerEmail;
+}
+
+/// Okno „Dodaj lokal” z wyszukiwarki. Sprawdza tylko to, co wymagane; resztę (NIP, e-mail, format telefonu)
+/// sprawdza baza, a jej polski komunikat pokazuje się w oknie zespołu.
+class AddRestaurantDialog extends StatefulWidget {
+  const AddRestaurantDialog({super.key});
+
+  @override
+  State<AddRestaurantDialog> createState() => _AddRestaurantDialogState();
+}
+
+class _AddRestaurantDialogState extends State<AddRestaurantDialog> {
+  final _name = TextEditingController();
+  final _city = TextEditingController();
+  final _address = TextEditingController();
+  final _phone = TextEditingController();
+  final _cuisine = TextEditingController();
+  final _nip = TextEditingController();
+  final _email = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _city, _address, _phone, _cuisine, _nip, _email]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  static String? _optional(TextEditingController c) {
+    final t = c.text.trim();
+    return t.isEmpty ? null : t;
+  }
+
+  void _submit() {
+    final name = _name.text.trim();
+    final city = _city.text.trim();
+    final address = _address.text.trim();
+    final phone = _phone.text.trim();
+    if (name.isEmpty || city.isEmpty || address.isEmpty) {
+      setState(() => _error = 'Wpisz nazwę, miasto i adres lokalu.');
+      return;
+    }
+    if (phone.replaceAll(RegExp(r'[^0-9]'), '').length < 9) {
+      setState(() => _error = 'Wpisz telefon lokalu, co najmniej 9 cyfr.');
+      return;
+    }
+    Navigator.pop<AddRestaurantDraft>(
+      context,
+      AddRestaurantDraft(
+        name: name,
+        city: city,
+        address: address,
+        phone: phone,
+        cuisine: _optional(_cuisine),
+        nip: _optional(_nip),
+        ownerEmail: _optional(_email),
+      ),
+    );
+  }
+
+  Widget _field(TextEditingController c, String label, {String? hint, TextInputType? type, bool autofocus = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: c,
+        autofocus: autofocus,
+        keyboardType: type,
+        decoration: InputDecoration(labelText: label, hintText: hint),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: const Text('Dodaj lokal'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Lokal trafi do wyszukiwarki i będzie czekał na weryfikację. Dopóki go nie zweryfikujesz, nie jest '
+                'widoczny w aplikacji.',
+                style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 16),
+              _field(_name, 'Nazwa lokalu', autofocus: true),
+              _field(_city, 'Miasto'),
+              _field(_address, 'Adres', hint: 'ulica i numer'),
+              _field(_phone, 'Telefon lokalu', type: TextInputType.phone),
+              _field(_cuisine, 'Kuchnia', hint: 'puste = Inna'),
+              _field(_nip, 'NIP', hint: 'opcjonalnie, 10 cyfr', type: TextInputType.number),
+              _field(_email, 'E-mail właściciela', hint: 'opcjonalnie', type: TextInputType.emailAddress),
+              if (_error != null)
+                Text(_error!, style: text.bodySmall?.copyWith(color: AppColors.error)),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Anuluj')),
+        FilledButton(onPressed: _submit, child: const Text('Dodaj lokal')),
+      ],
     );
   }
 }
