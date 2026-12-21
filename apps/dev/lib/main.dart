@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:intl/date_symbol_data_local.dart';
@@ -10,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'remote_writes.dart';
+import 'updates.dart';
 
 /// TableDev: narzędzie zespołu Table (Windows i macOS), w wyglądzie panelu restauracji. Lokale (wyszukiwarka,
 /// weryfikacja lokali i zamówienia Pro ze strony Table, 0112), zgłoszenia błędów i problemów ze wszystkich aplikacji
@@ -46,13 +48,24 @@ Future<void> main() async {
   } catch (_) {}
   AppReporter.install(app: 'dev', version: version);
   final repository = DevRepository.fromSupabase();
-  // Zamknięcie okna najpierw kończy sesję pracy i wylogowuje, potem zamyka TableDev.
-  if (Platform.isWindows || Platform.isMacOS) {
-    await windowManager.ensureInitialized();
-    await windowManager.setPreventClose(true);
-    windowManager.addListener(_SignOutOnClose(repository));
+  Future<void> start() async {
+    // Zamknięcie okna najpierw kończy sesję pracy i wylogowuje, potem zamyka TableDev.
+    if (Platform.isWindows || Platform.isMacOS) {
+      await windowManager.ensureInitialized();
+      await windowManager.setPreventClose(true);
+      windowManager.addListener(_SignOutOnClose(repository));
+    }
+    runApp(TableDevApp(repository: repository));
   }
-  runApp(TableDevApp(repository: repository));
+
+  // Zainstalowany TableDev (Windows) przy starcie sprawdza nową wersję i od razu ją instaluje: nikt nie jest jeszcze
+  // zalogowany, więc nie przerywa pracy ani sesji czasu pracy.
+  final pending = await tableDevUpdater.check(timeout: const Duration(seconds: 4));
+  if (pending != null) {
+    runApp(UpdatingApp(release: pending, onSkip: () => unawaited(start())));
+    return;
+  }
+  await start();
 }
 
 class _SignOutOnClose with WindowListener {

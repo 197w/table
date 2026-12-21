@@ -142,6 +142,25 @@ Z użytkownikiem rozmawiamy po polsku. Teksty w aplikacjach i komentarze w kodzi
   serwisowym; baza nie pozwala usuwać plików SQL-em, trigger `storage.protect_delete`), a ręcznie robi to workflow
   „Sprzątanie wydań panelu” (z próbą bez kasowania). Wrócić da się więc najwyżej do poprzedniej wersji.
 
+## Wydawanie TableDev na Windows
+
+- Od 21.12.2026 (prośba użytkownika: instalator TableDev z linkiem do pobrania, jak dla panelu; powód: poprawka
+  zdalnego sterowania siedzi w TableDev, więc musi trafić do każdego komputera zespołu). Tak samo jak panel:
+  tag `tabledev-vX.Y.Z` albo ręcznie workflow „Wydanie TableDev na Windows”
+  (`.github/workflows/tabledev-windows-release.yml`), instalator Inno Setup `apps/dev/windows/installer/table_dev.iss`
+  (instalacja w `%LOCALAPPDATA%\Programs\TableDev`, bez administratora), pliki w tym samym publicznym zasobniku
+  w folderze `panel-releases/tabledev` (`TableDevSetup-X.Y.Z.exe`, `TableDevSetup.exe`, `latest.json`), zostają dwa
+  najnowsze (ten sam skrypt sprzątania z `FOLDER=tabledev`, `SETUP=TableDevSetup`).
+- Link do pierwszej instalacji: `<SUPABASE_URL>/storage/v1/object/public/panel-releases/tabledev/TableDevSetup.exe`.
+  Link jest publiczny jak link panelu; TableDev i tak wpuszcza tylko konta z `private.table_devs`.
+- Zainstalowany TableDev sprawdza `latest.json` przy starcie (przed logowaniem, więc bez przerywania pracy i sesji
+  czasu pracy) i od razu instaluje nową wersję (`apps/dev/lib/updates.dart`: `tableDevUpdater`, ekran `UpdatingApp`
+  z „Spróbuj ponownie” i „Uruchom bez aktualizacji”). W trakcie pracy nie sprawdza (logowanie i tak jest tylko do
+  zamknięcia). Wspólny kod aktualizacji panelu i TableDev: `WindowsAppUpdater` w `apps/panel/lib/app/updater.dart`
+  (folder instalacji, folder wydań, nazwa instalatora; `PanelUpdater` to panel). TableDev zbudowany w folderze
+  projektu nigdy się sam nie podmienia. Testy: `apps/dev/test/updates_test.dart`, `apps/panel/test/updater_test.dart`.
+- Wydanie TableDev tylko na prośbę użytkownika, jak wydanie panelu.
+
 ## Uruchamianie
 
 `env.json` leży w katalogu głównym repozytorium i nie trafia do Gita. Poza `SUPABASE_URL` i `SUPABASE_PUBLISHABLE_KEY`

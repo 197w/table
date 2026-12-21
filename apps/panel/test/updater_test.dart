@@ -19,4 +19,18 @@ void main() {
   test('panel uruchomiony z folderu projektu się nie aktualizuje', () {
     expect(PanelUpdater.enabled, isFalse);
   });
+
+  test('każdy program rozpoznaje tylko swój folder instalacji', () {
+    const dev = WindowsAppUpdater(installFolder: 'TableDev', releasesFolder: 'tabledev', setupName: 'TableDevSetup');
+    const panelExe = r'C:\Users\jan\AppData\Local\Programs\Table Panel\table_panel.exe';
+    const devExe = r'C:\Users\jan\AppData\Local\Programs\TableDev\table_dev.exe';
+    expect(PanelUpdater.windows.installedAt(panelExe), isTrue);
+    expect(PanelUpdater.windows.installedAt(devExe), isFalse);
+    expect(dev.installedAt(devExe), isTrue);
+    expect(dev.installedAt(panelExe), isFalse);
+    // Wielkość liter w ścieżce Windowsa nie ma znaczenia.
+    expect(dev.installedAt(r'C:\USERS\JAN\APPDATA\LOCAL\PROGRAMS\TABLEDEV\TABLE_DEV.EXE'), isTrue);
+    // TableDev zbudowany w folderze projektu się nie podmienia.
+    expect(dev.installedAt(r'C:\projects\table\apps\dev\build\windows\x64\runner\Release\table_dev.exe'), isFalse);
+  });
 }

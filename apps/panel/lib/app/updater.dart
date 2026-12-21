@@ -30,25 +30,36 @@ class PanelRelease {
   );
 }
 
-/// Aktualizacje panelu na Windowsie. GitHub Actions buduje instalator i wrzuca go
-/// razem z opisem wersji do publicznego katalogu `panel-releases` w Supabase.
-/// Panel sprawdza ten opis przy starcie i co kilka godzin, a instalator podmienia
-/// program po cichu i uruchamia go ponownie.
-abstract final class PanelUpdater {
-  /// Działa tylko w zainstalowanym panelu na Windowsie. Panel uruchomiony z folderu
-  /// projektu (w trakcie pracy nad kodem) nigdy się sam nie podmienia.
-  static bool get enabled {
-    if (!kReleaseMode || !Platform.isWindows) return false;
-    final exe = Platform.resolvedExecutable.toLowerCase();
-    return exe.contains(r'\programs\table panel\');
-  }
+/// Aktualizacje programu Table na Windowsie (panel, od 21.12.2026 też TableDev). GitHub Actions buduje instalator
+/// i wrzuca go razem z opisem wersji (`latest.json`) do publicznego katalogu `panel-releases` w Supabase, każdy
+/// program do swojego folderu. Program sprawdza opis przy starcie, a instalator podmienia go po cichu i uruchamia
+/// ponownie.
+class WindowsAppUpdater {
+  const WindowsAppUpdater({required this.installFolder, required this.releasesFolder, required this.setupName});
 
-  static Uri get _manifest => Uri.parse(
-    '${Env.supabaseUrl}/storage/v1/object/public/panel-releases/windows/latest.json',
+  /// Folder instalacji w `%LOCALAPPDATA%\Programs`, np. `Table Panel`.
+  final String installFolder;
+
+  /// Folder w `panel-releases`, np. `windows` (panel) albo `tabledev`.
+  final String releasesFolder;
+
+  /// Początek nazwy instalatora, np. `TablePanelSetup`.
+  final String setupName;
+
+  /// Działa tylko w zainstalowanym programie na Windowsie. Program uruchomiony z folderu
+  /// projektu (w trakcie pracy nad kodem) nigdy się sam nie podmienia.
+  bool get enabled => kReleaseMode && Platform.isWindows && installedAt(Platform.resolvedExecutable);
+
+  /// Czy plik programu [exe] leży w folderze instalacji (`...\Programs\<installFolder>\`).
+  bool installedAt(String exe) =>
+      exe.toLowerCase().contains('\\programs\\${installFolder.toLowerCase()}\\');
+
+  Uri get _manifest => Uri.parse(
+    '${Env.supabaseUrl}/storage/v1/object/public/panel-releases/$releasesFolder/latest.json',
   );
 
-  /// Nowsza wersja albo null, gdy panel jest aktualny, serwer milczy albo nie ma internetu.
-  static Future<PanelRelease?> check({Duration timeout = const Duration(seconds: 6)}) async {
+  /// Nowsza wersja albo null, gdy program jest aktualny, serwer milczy albo nie ma internetu.
+  Future<PanelRelease?> check({Duration timeout = const Duration(seconds: 6)}) async {
     if (!enabled) return null;
     final client = HttpClient()..connectionTimeout = timeout;
     try {
@@ -82,15 +93,15 @@ abstract final class PanelUpdater {
     return false;
   }
 
-  /// Pobiera instalator, sprawdza jego sumę kontrolną, uruchamia go po cichu i zamyka panel.
+  /// Pobiera instalator, sprawdza jego sumę kontrolną, uruchamia go po cichu i zamyka program.
   /// Instalator na końcu sam uruchamia nową wersję. [onProgress] dostaje 0–1.
-  static Future<void> install(
+  Future<void> install(
     PanelRelease release, {
     void Function(double progress)? onProgress,
   }) async {
     final client = HttpClient();
     final file = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}TablePanelSetup-${release.version}.exe',
+      '${Directory.systemTemp.path}${Platform.pathSeparator}$setupName-${release.version}.exe',
     );
     try {
       final request = await client.getUrl(Uri.parse(release.url));
@@ -125,6 +136,25 @@ abstract final class PanelUpdater {
     );
     exit(0);
   }
+}
+
+/// Aktualizacje panelu: `%LOCALAPPDATA%\Programs\Table Panel`, wydania w `panel-releases/windows`.
+abstract final class PanelUpdater {
+  static const windows = WindowsAppUpdater(
+    installFolder: 'Table Panel',
+    releasesFolder: 'windows',
+    setupName: 'TablePanelSetup',
+  );
+
+  static bool get enabled => windows.enabled;
+
+  static Future<PanelRelease?> check({Duration timeout = const Duration(seconds: 6)}) =>
+      windows.check(timeout: timeout);
+
+  static bool isNewer(String candidate, String current) => WindowsAppUpdater.isNewer(candidate, current);
+
+  static Future<void> install(PanelRelease release, {void Function(double progress)? onProgress}) =>
+      windows.install(release, onProgress: onProgress);
 }
 
 /// Nowsza wersja znaleziona w trakcie pracy panelu. Boczne menu pokazuje ją jako wiersz
