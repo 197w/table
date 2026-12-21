@@ -53,7 +53,6 @@ const _summary = DaySummary(
   ordersNet: 50,
   discountsGrosze: 7300,
   kaucjaGrosze: 500,
-  cashFloatGrosze: 50000,
   report: DayReport(
     fiscalGrosze: 400000,
     fiscalTaxGrosze: 30000,
@@ -61,7 +60,7 @@ const _summary = DaySummary(
     onlineGrosze: 143800,
     platforms: [TerminalReport('Glovo', 100000), TerminalReport('Wolt', 40000)],
     salesCorrectionGrosze: 2500,
-    cashCountedGrosze: 118000,
+    cashCountedGrosze: 68000,
     note: 'Awaria pieca',
   ),
 );
@@ -79,10 +78,11 @@ void main() {
     expect(rows['Terminale razem'], '1700,00');
     expect(rows['Platformy dostaw razem'], '1400,00');
     expect(rows['Różnica (płatności online minus platformy)'], '38,00');
-    // 4000 − 1700 − 1438 − 50 = 812; 812 − korekta 25 − zasilenie 100 − kaucja 5 = 682; + 500 = 1182.
+    // 4000 − 1700 − 1438 − 50 = 812; 812 − korekta 25 − zasilenie 100 − kaucja 5 = 682; tyle samo w kasie.
     expect(rows['Płatności gotówką'], '812,00');
     expect(rows['Do koperty'], '682,00');
-    expect(rows['Powinno być w kasie'], '1182,00');
+    expect(rows['Powinno być w kasie'], '682,00');
+    expect(rows.containsKey('Na następny dzień'), isFalse);
     expect(rows['Różnica w kasie'], '-2,00');
 
     // Dzień bez raportu: kwot, których nie da się policzyć, nie ma.

@@ -374,7 +374,7 @@ class _TableOrderScreenState extends ConsumerState<TableOrderScreen> {
     // Arkusz sam zamyka rachunek: całość, równo na osoby albo za wybrane pozycje.
     final closed = await showTableSheet<bool>(
       context: context,
-      builder: (context) => _SettleSheet(restaurantId: _rid, orderId: order.id, memberId: widget.job.memberId),
+      builder: (context) => SettleSheet(restaurantId: _rid, orderId: order.id, memberId: widget.job.memberId),
     );
     ref.invalidate(openOrdersProvider(_rid));
     if (closed == true && mounted) Navigator.pop(context);
@@ -686,20 +686,22 @@ enum _SettleMode {
   final String label;
 }
 
-/// Zamknięcie rachunku: rabat (kod wpisany przy rachunku albo z rezerwacji), napiwek i płatność całości, równy podział na osoby
+/// Zamknięcie rachunku: rabat (kod wpisany przy rachunku albo z rezerwacji), płatność całości, równy podział na osoby
 /// albo płatność za wybrane pozycje (reszta zostaje na stoliku). Zwraca true, gdy rachunek jest zamknięty.
-class _SettleSheet extends ConsumerStatefulWidget {
-  const _SettleSheet({required this.restaurantId, required this.orderId, required this.memberId});
+/// Od 21.12.2026 (prośba użytkownika): przy gotówce najpierw „Otrzymano” (bez kwoty albo z za małą rachunek się nie
+/// zamknie), pod nim napiwek; karta nie ma napiwku.
+class SettleSheet extends ConsumerStatefulWidget {
+  const SettleSheet({super.key, required this.restaurantId, required this.orderId, required this.memberId});
 
   final String restaurantId;
   final String orderId;
   final String memberId;
 
   @override
-  ConsumerState<_SettleSheet> createState() => _SettleSheetState();
+  ConsumerState<SettleSheet> createState() => _SettleSheetState();
 }
 
-class _SettleSheetState extends ConsumerState<_SettleSheet> {
+class _SettleSheetState extends ConsumerState<SettleSheet> {
   var _mode = _SettleMode.whole;
   var _method = WPayment.cash;
   final _tip = TextEditingController();
@@ -707,6 +709,7 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
   int _people = 2;
   final _personMethods = <int, WPayment>{};
   final _personTips = <int, TextEditingController>{};
+  final _personReceived = <int, TextEditingController>{};
   final _picked = <String, int>{};
   bool _busy = false;
 
@@ -714,16 +717,19 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
   void dispose() {
     _tip.dispose();
     _received.dispose();
-    for (final c in _personTips.values) {
+    for (final c in [..._personTips.values, ..._personReceived.values]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  static int _money(TextEditingController c) {
+  /// Kwota z pola w groszach. Null: puste pole albo nie liczba.
+  static int? _amount(TextEditingController c) {
     final v = double.tryParse(c.text.trim().replaceAll(',', '.'));
-    return v == null || v < 0 ? 0 : (v * 100).round();
+    return v == null || v < 0 ? null : (v * 100).round();
   }
+
+  static int _money(TextEditingController c) => _amount(c) ?? 0;
 
   static String _text(int grosze) {
     final zl = grosze ~/ 100;
@@ -732,6 +738,41 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
   }
 
   TextEditingController _personTip(int i) => _personTips.putIfAbsent(i, TextEditingController.new);
+
+  TextEditingController _personMoney(int i) => _personReceived.putIfAbsent(i, TextEditingController.new);
+
+  WPayment _personMethod(int i) => _personMethods[i] ?? WPayment.cash;
+
+  /// Płatność z pól: przy gotówce z kwotą, którą dał gość; karta nie ma napiwku.
+  static WPart _part(WPayment method, int amount, TextEditingController tip, TextEditingController received) => WPart(
+    method,
+    amount,
+    tip: method == WPayment.card ? 0 : _money(tip),
+    received: method == WPayment.cash ? _amount(received) : null,
+  );
+
+  /// Zatrzymuje zamknięcie z komunikatem, gdy przy gotówce nie ma kwoty albo jest za mała.
+  bool _stopped(List<WPart> parts) {
+    for (final (i, p) in parts.indexed) {
+      if (p.method != WPayment.cash) continue;
+      final problem = receivedProblem(received: p.received, due: p.amount, tip: p.tip);
+      if (problem == null) continue;
+      HapticFeedback.heavyImpact();
+      showMessage(context, parts.length > 1 ? 'Osoba ${i + 1}: $problem' : problem, tone: ToastTone.warning);
+      return true;
+    }
+    return false;
+  }
+
+  bool _allPicked(WOrder order) =>
+      order.lines.where((l) => l.status != LineStatus.cancelled).every((l) => (_picked[l.id] ?? 0) == l.quantity);
+
+  /// Rabat i kwota za wybrane pozycje; wszystkie wybrane to cały rachunek (z zadatkiem i rabatem kwotowym).
+  (int, int) _itemsDue(WOrder order, WDue? due) {
+    final part = _partTotal(order);
+    if (due == null) return (0, part);
+    return part > 0 && _allPicked(order) ? (due.discount, due.due) : due.forPart(part);
+  }
 
   int _partTotal(WOrder order) => [
     for (final l in order.lines)
@@ -778,6 +819,7 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
         setState(() {
           _picked.clear();
           _tip.clear();
+          _received.clear();
         });
       }
     } catch (e) {
@@ -791,42 +833,107 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
     final repo = ref.read(waiterRepositoryProvider);
     switch (_mode) {
       case _SettleMode.whole:
-        final tip = _money(_tip);
+        final part = _part(_method, due.due, _tip, _received);
+        if (_stopped([part])) return;
         _run(
-          () => repo.settle(widget.orderId, [WPart(_method, due.due, tip: tip)], widget.memberId),
+          () => repo.settle(widget.orderId, [part], widget.memberId),
           closes: true,
           message: 'Rachunek zamknięty: ${Fmt.price(due.due)}, ${_method.label.toLowerCase()}'
-              '${tip > 0 ? ', napiwek ${Fmt.price(tip)}' : ''}.',
+              '${part.tip > 0 ? ', napiwek ${Fmt.price(part.tip)}' : ''}.',
         );
       case _SettleMode.equal:
-        final parts = splitEqually(due.due, _people);
+        final parts = [
+          for (final (i, amount) in splitEqually(due.due, _people).indexed)
+            _part(_personMethod(i), amount, _personTip(i), _personMoney(i)),
+        ];
+        if (_stopped(parts)) return;
         _run(
-          () => repo.settle(
-            widget.orderId,
-            [
-              for (final (i, amount) in parts.indexed)
-                WPart(_personMethods[i] ?? WPayment.cash, amount, tip: _money(_personTip(i))),
-            ],
-            widget.memberId,
-          ),
+          () => repo.settle(widget.orderId, parts, widget.memberId),
           closes: true,
           message: 'Rachunek zamknięty: ${Fmt.price(due.due)} na $_people osoby.',
         );
       case _SettleMode.items:
-        final part = _partTotal(order);
-        final (_, partDue) = due.forPart(part);
-        final all = order.lines.where((l) => l.status != LineStatus.cancelled).every((l) => (_picked[l.id] ?? 0) == l.quantity);
+        final (_, partDue) = _itemsDue(order, due);
+        final all = _allPicked(order);
+        final part = _part(_method, partDue, _tip, _received);
+        if (_stopped([part])) return;
         _run(
-          () => repo.payItems(
-            widget.orderId,
-            Map.of(_picked),
-            [WPart(_method, all ? due.due : partDue, tip: _money(_tip))],
-            widget.memberId,
-          ),
+          () => repo.payItems(widget.orderId, Map.of(_picked), [part], widget.memberId),
           closes: all,
           message: all ? 'Rachunek zamknięty: ${Fmt.price(due.due)}.' : 'Opłacono część: ${Fmt.price(partDue)}.',
         );
     }
+  }
+
+  static final _digits = [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))];
+
+  Widget _moneyField(TextEditingController c, String label) => TextField(
+    controller: c,
+    onChanged: (_) => setState(() {}),
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    inputFormatters: _digits,
+    decoration: InputDecoration(labelText: label, suffixText: 'zł', isDense: true),
+  );
+
+  /// Pod „Otrzymano”: reszta (z „Bez reszty”, które wpisuje ją do napiwku) albo co się nie zgadza.
+  Widget _receivedNote(TextEditingController received, TextEditingController tip, int base) {
+    final text = Theme.of(context).textTheme;
+    final amount = _amount(received);
+    final tips = _money(tip);
+    final problem = receivedProblem(received: amount, due: base, tip: tips);
+    if (problem != null) {
+      // Puste pole to podpowiedź, za mała kwota to błąd: ikona i napis, nie sam kolor.
+      final low = amount != null;
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Glyph(
+              low ? AppIcons.warning : AppIcons.info,
+              size: 18,
+              color: low ? AppColors.error : AppColors.textMuted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                problem,
+                style: text.bodyMedium?.copyWith(
+                  color: low ? AppColors.error : AppColors.textMuted,
+                  fontWeight: low ? FontWeight.w600 : null,
+                  fontFeatures: _tabular,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final change = (amount ?? 0) - base - tips;
+    if (amount == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Glyph(AppIcons.handCoins, size: 18, color: AppColors.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Reszta ${Fmt.price(change)}',
+              style: text.titleMedium?.copyWith(color: AppColors.accent, fontFeatures: _tabular),
+            ),
+          ),
+          // Gość zostawia resztę: idzie do Twojego napiwku.
+          if (change > 0)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+              onPressed: () => setState(() => tip.text = _text(amount - base)),
+              icon: const Glyph(AppIcons.handCoins, size: 16),
+              label: const Text('Bez reszty'),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _methods(WPayment value, ValueChanged<WPayment> onChanged) => Row(
@@ -846,15 +953,7 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
 
   Widget _tipRow(int base) => Row(
     children: [
-      Expanded(
-        child: TextField(
-          controller: _tip,
-          onChanged: (_) => setState(() {}),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
-          decoration: const InputDecoration(labelText: 'Napiwek', suffixText: 'zł', isDense: true),
-        ),
-      ),
+      Expanded(child: _moneyField(_tip, 'Napiwek')),
       for (final pct in const [5, 10, 15]) ...[
         const SizedBox(width: 6),
         OutlinedButton(
@@ -879,11 +978,8 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
     }
     final active = [for (final l in order.lines) if (l.status != LineStatus.cancelled) l];
     final part = _partTotal(order);
-    final (partDiscount, partDue) = due?.forPart(part) ?? (0, part);
+    final (partDiscount, partDue) = _itemsDue(order, due);
     final payDue = _mode == _SettleMode.items ? partDue : (due?.due ?? order.total);
-    final tip = _money(_tip);
-    final received = _money(_received);
-    final change = _received.text.trim().isEmpty ? null : received - payDue - tip;
 
     Widget money(String label, int value, {TextStyle? style, Color? color}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -1030,77 +1126,52 @@ class _SettleSheetState extends ConsumerState<_SettleSheet> {
               ),
               for (final (i, amount) in splitEqually(due?.due ?? order.total, _people).indexed)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Text(
-                          'Osoba ${i + 1}\n${Fmt.price(amount)}',
-                          style: text.bodyMedium?.copyWith(fontFeatures: _tabular),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Osoba ${i + 1} · ${Fmt.price(amount)}',
+                              style: text.titleSmall?.copyWith(fontFeatures: _tabular),
+                            ),
+                          ),
+                          DropdownButton<WPayment>(
+                            value: _personMethod(i),
+                            underline: const SizedBox.shrink(),
+                            items: [for (final m in WPayment.values) DropdownMenuItem(value: m, child: Text(m.label))],
+                            onChanged: (m) => setState(() => _personMethods[i] = m!),
+                          ),
+                        ],
+                      ),
+                      if (_personMethod(i) != WPayment.card) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            if (_personMethod(i) == WPayment.cash) ...[
+                              Expanded(child: _moneyField(_personMoney(i), 'Otrzymano')),
+                              const SizedBox(width: 8),
+                            ],
+                            Expanded(child: _moneyField(_personTip(i), 'Napiwek')),
+                          ],
                         ),
-                      ),
-                      DropdownButton<WPayment>(
-                        value: _personMethods[i] ?? WPayment.cash,
-                        underline: const SizedBox.shrink(),
-                        items: [for (final m in WPayment.values) DropdownMenuItem(value: m, child: Text(m.label))],
-                        onChanged: (m) => setState(() => _personMethods[i] = m!),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 92,
-                        child: TextField(
-                          controller: _personTip(i),
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
-                          decoration: const InputDecoration(labelText: 'Napiwek', isDense: true),
-                        ),
-                      ),
+                      ],
+                      if (_personMethod(i) == WPayment.cash) _receivedNote(_personMoney(i), _personTip(i), amount),
                     ],
                   ),
                 ),
             ] else ...[
               _methods(_method, (m) => setState(() => _method = m)),
-              const SizedBox(height: 12),
-              _tipRow(payDue),
               if (_method == WPayment.cash) ...[
                 const SizedBox(height: 12),
-                TextField(
-                  controller: _received,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
-                  decoration: const InputDecoration(labelText: 'Otrzymano', suffixText: 'zł'),
-                  onChanged: (_) => setState(() {}),
-                ),
-                if (change != null) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Glyph(
-                        change >= 0 ? AppIcons.handCoins : AppIcons.warning,
-                        size: 18,
-                        color: change >= 0 ? AppColors.accent : AppColors.error,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          change >= 0 ? 'Reszta ${Fmt.price(change)}' : 'Brakuje ${Fmt.price(-change)}',
-                          style: text.titleMedium?.copyWith(
-                            color: change >= 0 ? AppColors.accent : AppColors.error,
-                            fontFeatures: _tabular,
-                          ),
-                        ),
-                      ),
-                      // Gość zostawia resztę: idzie do Twojego napiwku.
-                      if (change > 0)
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                          onPressed: () => setState(() => _tip.text = _text(received - payDue)),
-                          icon: const Glyph(AppIcons.handCoins, size: 16),
-                          label: const Text('Bez reszty'),
-                        ),
-                    ],
-                  ),
-                ],
+                _moneyField(_received, 'Otrzymano'),
+                _receivedNote(_received, _tip, payDue),
+              ],
+              if (_method != WPayment.card) ...[
+                const SizedBox(height: 12),
+                _tipRow(payDue),
               ],
             ],
             const SizedBox(height: 16),

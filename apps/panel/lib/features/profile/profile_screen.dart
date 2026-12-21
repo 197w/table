@@ -9,11 +9,11 @@ import '../../shared/menu_photo.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
-import 'cash_float_card.dart';
 import 'delivery_fee_card.dart';
 import 'extensions_section.dart';
 import 'schedule_conflicts.dart';
 import 'settings_categories.dart';
+import 'waiter_settlement_card.dart';
 
 export 'settings_categories.dart';
 
@@ -172,7 +172,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _ExceptionsCard(profile: profile, editable: manage),
         _DayCloseCard(profile: profile, editable: manage),
       ],
-      SettingsCategory.daySummary => [CashFloatCard(restaurantId: profile.id, editable: manage)],
+      SettingsCategory.settlements => [WaiterSettlementCard(restaurantId: profile.id, editable: manage)],
       SettingsCategory.reservations => [
         _ReservationSettingsCard(key: ValueKey('rezerwacje-${profile.id}'), profile: profile, editable: manage),
         _DepositCard(key: ValueKey('zadatek-${profile.id}'), profile: profile, editable: manage),

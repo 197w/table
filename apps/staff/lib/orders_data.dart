@@ -211,15 +211,18 @@ enum WPayment {
   final String label;
 }
 
-/// Jedna płatność rachunku: forma, kwota bez napiwku i napiwek.
+/// Jedna płatność rachunku: forma, kwota bez napiwku, napiwek i przy gotówce kwota, którą dał gość.
 class WPart {
-  const WPart(this.method, this.amount, {this.tip = 0});
+  const WPart(this.method, this.amount, {this.tip = 0, this.received});
 
   final WPayment method;
   final int amount;
   final int tip;
 
-  Map<String, dynamic> toJson() => {'method': method.db, 'amount': amount, 'tip': tip};
+  /// „Otrzymano” (0126). Null: karta i inne, gdzie kwota wynika z rachunku.
+  final int? received;
+
+  Map<String, dynamic> toJson() => {'method': method.db, 'amount': amount, 'tip': tip, 'received': ?received};
 }
 
 /// Ile do zapłaty: suma, rabat z kodu rezerwacji i kwota po rabacie.

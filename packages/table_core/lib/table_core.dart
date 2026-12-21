@@ -18,6 +18,7 @@ export 'src/liquid_glass.dart';
 export 'src/menu_season.dart';
 export 'src/option_sheet.dart';
 export 'src/overlay_glass_button.dart';
+export 'src/settle.dart';
 export 'src/theme.dart';
 export 'src/theme_fade.dart';
 export 'src/theme_setting.dart';

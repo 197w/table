@@ -1561,15 +1561,23 @@ enum OrderItemStatus {
       values.firstWhere((s) => s.db == value, orElse: () => fresh);
 }
 
-/// Jedna płatność rachunku: forma, kwota (bez napiwku) i napiwek.
+/// Jedna płatność rachunku: forma, kwota (bez napiwku), napiwek i przy gotówce kwota, którą dał gość.
 class PaymentPart {
-  const PaymentPart(this.method, this.amountGrosze, {this.tipGrosze = 0});
+  const PaymentPart(this.method, this.amountGrosze, {this.tipGrosze = 0, this.receivedGrosze});
 
   final PaymentMethod method;
   final int amountGrosze;
   final int tipGrosze;
 
-  Map<String, dynamic> toJson() => {'method': method.db, 'amount': amountGrosze, 'tip': tipGrosze};
+  /// „Otrzymano” (0126). Null: karta i inne, gdzie kwota wynika z rachunku.
+  final int? receivedGrosze;
+
+  Map<String, dynamic> toJson() => {
+    'method': method.db,
+    'amount': amountGrosze,
+    'tip': tipGrosze,
+    'received': ?receivedGrosze,
+  };
 
   factory PaymentPart.fromJson(Map<String, dynamic> json) => PaymentPart(
     PaymentMethod.fromDb(json['method']) ?? PaymentMethod.other,
@@ -3094,7 +3102,7 @@ class InventoryInvoice {
   );
 }
 
-/// Zamówienie z dostawą w rozliczeniach dostawców (Management → Rozliczenia dostawców, `panel_courier_settlements`).
+/// Zamówienie z dostawą w rozliczeniach dostawców (Management → Rozliczenia → Dostawcy, `panel_courier_settlements`).
 class SettlementOrder {
   const SettlementOrder({
     required this.id,
@@ -3725,6 +3733,18 @@ class KitchenStats {
   }
 }
 
+/// Stanowisko do wyboru przy rozpoczęciu zmiany (0126). [planned]: to z przyjętego grafiku na ten dzień.
+class ShiftPosition {
+  const ShiftPosition(this.id, this.name, {this.planned = false});
+
+  final String id;
+  final String name;
+  final bool planned;
+
+  factory ShiftPosition.fromJson(Map<String, dynamic> json) =>
+      ShiftPosition(json['id'] as String, json['name'] as String, planned: json['planned'] as bool? ?? false);
+}
+
 /// Pracownik zalogowany w zakładce panelu kodem QR z aplikacji Table for employees albo loginem i hasłem.
 /// Panel pokazuje wtedy tylko zakładki z jego uprawnień.
 class ActingMember {
@@ -3736,7 +3756,13 @@ class ActingMember {
     this.shiftStartedAt,
     this.endedShiftStartedAt,
     this.shiftEndedAt,
+    this.positions = const [],
+    this.choosePosition = false,
   });
+
+  /// Stanowiska pracownika i pytanie, na którym dziś pracuje: tylko raz, na początku zmiany (kilka stanowisk).
+  final List<ShiftPosition> positions;
+  final bool choosePosition;
 
   final String memberId;
   final String name;
@@ -3769,6 +3795,10 @@ class ActingMember {
     shiftStartedAt: _toDateOrNull(json['shift_started_at']),
     endedShiftStartedAt: _toDateOrNull(json['ended_shift_started_at']),
     shiftEndedAt: _toDateOrNull(json['ended_at']),
+    positions: [
+      for (final p in json['positions'] as List? ?? const []) ShiftPosition.fromJson(p as Map<String, dynamic>),
+    ],
+    choosePosition: json['choose_position'] as bool? ?? false,
   );
 }
 
@@ -4064,10 +4094,14 @@ class StaffShift {
     this.originalStartedAt,
     this.originalEndedAt,
     this.editedAt,
+    this.positionId,
   });
 
   final String id;
   final String memberId;
+
+  /// Stanowisko wybrane przy rozpoczęciu zmiany (0126). Null: pracownik ma jedno albo nie wybrał.
+  final String? positionId;
   final DateTime startedAt;
   final DateTime? endedAt;
 
@@ -4101,6 +4135,7 @@ class StaffShift {
     originalStartedAt: _toDateOrNull(json['original_started_at']),
     originalEndedAt: _toDateOrNull(json['original_ended_at']),
     editedAt: _toDateOrNull(json['edited_at']),
+    positionId: json['position_id'] as String?,
   );
 }
 
@@ -5037,7 +5072,6 @@ class DaySummary {
     this.openDay,
     this.takeawayOnlineGrosze = 0,
     this.takeawayOnlineCount = 0,
-    this.cashFloatGrosze = 0,
   });
 
   /// Bieżący dzień lokalu (0114); null: starsza baza.
@@ -5046,9 +5080,6 @@ class DaySummary {
   /// Zamówienia na wynos opłacone online w aplikacji Table: kwota i liczba (część karty online).
   final int takeawayOnlineGrosze;
   final int takeawayOnlineCount;
-
-  /// Gotówka zostawiana w kasie na następny dzień (ustawienie lokalu, a w zakończonym dniu ta z chwili zakończenia).
-  final int cashFloatGrosze;
 
   /// Zadatki z rezerwacji odjęte od rachunków (w karcie online).
   final int depositsGrosze;
@@ -5122,7 +5153,6 @@ class DaySummary {
     openDay: json['open_day'] == null ? null : DateTime.parse(json['open_day'] as String),
     takeawayOnlineGrosze: _toInt(json['takeaway_online']),
     takeawayOnlineCount: _toInt(json['takeaway_online_count']),
-    cashFloatGrosze: _toInt(json['cash_float']),
     petty: [for (final e in (json['petty'] as List? ?? const [])) PettyEntry.fromJson(e as Map<String, dynamic>)],
     report: json['report'] == null ? null : DayReport.fromJson(json['report'] as Map<String, dynamic>),
   );
@@ -5172,10 +5202,6 @@ EnvelopeCash? envelopeCash(
     total: cash - correction - s.pettyInGrosze - s.kaucjaGrosze,
   );
 }
-
-/// Ile gotówki powinno być w kasie (11.12.2026, prośba użytkownika): „Do koperty” plus gotówka zostawiana na
-/// następny dzień. Null: bez raportu dobowego nie ma „Do koperty”.
-int? cashShouldBe(DaySummary s, EnvelopeCash? envelope) => envelope == null ? null : envelope.total + s.cashFloatGrosze;
 
 /// „Netto (fiskalny)”: raport dobowy minus podatek (pole „Netto z raportu”). Null bez jednego z nich.
 int? fiscalNet(int? fiscalGrosze, int? taxGrosze) =>

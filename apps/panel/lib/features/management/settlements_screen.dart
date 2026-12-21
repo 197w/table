@@ -4,8 +4,10 @@ import 'package:table_core/table_core.dart';
 
 import '../../data/models.dart';
 import '../../data/providers.dart';
+import '../../data/waiter_settlements.dart';
 import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
+import 'waiter_settlements_view.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 const _paidColor = Color(0xFF2FB673);
@@ -17,6 +19,10 @@ const _amountWidth = 104.0;
 
 /// Wysokość jednej linii w komórce: zamówienia kursu stoją w kolumnach równo pod sobą.
 const _lineHeight = 24.0;
+
+/// Kto się rozlicza (21.12.2026, prośba użytkownika: „Rozliczenia dostawców zmień na Rozliczenia i mają tam być
+/// Dostawcy i Kelnerzy”).
+enum SettlementTab { couriers, waiters }
 
 /// Okres rozliczeń.
 enum SettlementPeriod {
@@ -121,7 +127,9 @@ SettlementTotals settlementTotals(List<CourierRun> runs) {
   );
 }
 
-/// Management → Rozliczenia dostawców (20.11.2026, prośba użytkownika): wszystkie kursy dostawców z numerami
+/// Management → Rozliczenia z zakładkami Dostawcy i Kelnerzy (21.12.2026; wcześniej same Rozliczenia dostawców).
+/// Kelnerzy: zamknięte rachunki każdej osoby ([WaitersTable], [WaiterSheet]) według ustawienia „Rozliczenie kelnerów”.
+/// Dostawcy (20.11.2026, prośba użytkownika): wszystkie kursy dostawców z numerami
 /// zamówień, opłaceniem, adresami, dostawcą i autem, w układzie jak Pracownicy: po lewej panel z wyszukiwaniem
 /// i filtrami (dostawcy, opłacone / nieopłacone), po prawej tabela, na dole suma kursów opłaconych. Opłacone to
 /// zamówienia opłacone z góry (karta online, opłacone wcześniej); gotówka i karta u dostawcy są nieopłacone
@@ -142,6 +150,11 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
   // Domyślnie dziś (02.12.2026, prośba użytkownika).
   SettlementPeriod _period = SettlementPeriod.today;
   bool _panelOpen = true;
+  SettlementTab _tab = SettlementTab.couriers;
+
+  /// Kelnerzy: filtr osób i osoba w oknie z prawej (`WaiterSettlement.key`).
+  final _waiters = <String>{};
+  String? _openWaiter;
 
   @override
   void dispose() {
@@ -151,12 +164,135 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
 
   void _toggle<T>(Set<T> set, T value) => setState(() => set.contains(value) ? set.remove(value) : set.add(value));
 
+  void _setTab(SettlementTab tab) {
+    if (tab == _tab) return;
+    setState(() {
+      _tab = tab;
+      _openWaiter = null;
+      _search.clear();
+    });
+  }
+
+  Widget get _tabs => PanelTabs<SettlementTab>(
+    options: const [
+      (SettlementTab.couriers, 'Dostawcy', AppIcons.moped),
+      (SettlementTab.waiters, 'Kelnerzy', AppIcons.callBell),
+    ],
+    selected: _tab,
+    onChanged: _setTab,
+  );
+
+  String _periodText(DateTime from, DateTime to) =>
+      from == to ? Fmt.dayShort(from) : '${Fmt.dayShort(from)} – ${Fmt.dayShort(to)}';
+
+  /// Okres nad tabelą i dni po prawej, wspólne dla obu zakładek.
+  Widget _periodRow(DateTime from, DateTime to, {String? note}) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 16, 32, 0),
+    child: Row(
+      children: [
+        SegmentedTabs<SettlementPeriod>(
+          options: [for (final p in SettlementPeriod.values) (p, p.label)],
+          selected: _period,
+          onChanged: (p) => setState(() => _period = p),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Text(
+            [?note, _periodText(from, to)].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final restaurant = ref.watch(currentRestaurantProvider);
     if (restaurant == null) return const LoadingView();
     final (from, to) = _period.range(ref.watch(businessDayProvider(restaurant.id).select((d) => d.openDay)));
     final query = (restaurantId: restaurant.id, from: from, to: to);
+    return _tab == SettlementTab.couriers ? _couriersView(query) : _waitersView(query);
+  }
+
+  Widget _waitersView(SettlementQuery query) {
+    final async = ref.watch(waiterSettlementsProvider(query));
+    final bills = async.value?.bills ?? const <WaiterBill>[];
+    final mode = async.value?.mode ?? WaiterSettlementMode.live;
+    final everyone = WaiterSettlement.group(bills);
+    final shown = WaiterSettlement.group(filterWaiterBills(bills, members: _waiters, query: _search.text));
+    final open = shown.where((w) => w.key == _openWaiter).firstOrNull;
+    return SidePanelLayout(
+      open: _panelOpen,
+      onToggle: () => setState(() => _panelOpen = !_panelOpen),
+      panel: SidePanel(
+        header: _tabs,
+        search: _search,
+        searchHint: 'Szukaj kelnera albo stolika',
+        onSearch: () => setState(() {}),
+        children: [
+          FilterSection(
+            title: 'Kelner',
+            first: true,
+            open: !_closed.contains('waiter'),
+            onToggle: () => _toggle(_closed, 'waiter'),
+            options: [
+              for (final w in everyone)
+                (
+                  label: w.name,
+                  count: w.bills.length,
+                  checked: _waiters.contains(w.key),
+                  onChanged: (_) => _toggle(_waiters, w.key),
+                  dot: null,
+                ),
+            ],
+          ),
+        ],
+      ),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _periodRow(
+            query.from,
+            query.to,
+            note: async.hasValue ? 'Rozliczenie ${mode.label.toLowerCase()}' : null,
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 32, 0),
+              child: async.when(
+                skipLoadingOnReload: true,
+                loading: () => const LoadingView(),
+                error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(waiterSettlementsProvider(query))),
+                data: (_) => WaitersTable(
+                  mode: mode,
+                  waiters: shown,
+                  empty: bills.isEmpty,
+                  openKey: open?.key,
+                  onOpen: (w) => setState(() => _openWaiter = w.key == _openWaiter ? null : w.key),
+                ),
+              ),
+            ),
+          ),
+          WaiterTotalsBar(mode: mode, waiters: shown),
+        ],
+      ),
+      endSheet: open == null
+          ? null
+          : WaiterSheet(
+              key: ValueKey('kelner ${open.key}'),
+              mode: mode,
+              waiter: open,
+              period: _periodText(query.from, query.to),
+              onClose: () => setState(() => _openWaiter = null),
+            ),
+    );
+  }
+
+  Widget _couriersView(SettlementQuery query) {
     final async = ref.watch(courierSettlementsProvider(query));
     final runs = CourierRun.group(async.value ?? const <SettlementOrder>[]);
     final shown = filterRuns(runs, couriers: _couriers, paid: _paid, query: _search.text);
@@ -178,7 +314,7 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
       });
 
     final panel = SidePanel(
-      header: const PanelTitle(icon: AppIcons.handCoins, title: 'Rozliczenia dostawców'),
+      header: _tabs,
       search: _search,
       searchHint: 'Szukaj kursu',
       onSearch: () => setState(() {}),
@@ -226,23 +362,7 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 32, 0),
-          child: Row(
-            children: [
-              SegmentedTabs<SettlementPeriod>(
-                options: [for (final p in SettlementPeriod.values) (p, p.label)],
-                selected: _period,
-                onChanged: (p) => setState(() => _period = p),
-              ),
-              const Spacer(),
-              Text(
-                from == to ? Fmt.dayShort(from) : '${Fmt.dayShort(from)} – ${Fmt.dayShort(to)}',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
-              ),
-            ],
-          ),
-        ),
+        _periodRow(query.from, query.to),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 12, 32, 0),
@@ -455,41 +575,27 @@ class _TotalsBar extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 14, 32, 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.ringStrong)),
+  Widget build(BuildContext context) => SettlementBar(
+    summary: '${_runs(totals.paidRuns + totals.unpaidRuns)} · ${totals.orders} zam.',
+    sums: [
+      (
+        label: 'Suma kursów opłaconych gotówką',
+        grosze: totals.cashGrosze,
+        hint: _runs(totals.cashRuns),
+        color: _unpaidColor,
       ),
-      child: Row(
-        children: [
-          Text(
-            '${_runs(totals.paidRuns + totals.unpaidRuns)} · ${totals.orders} zam.',
-            style: text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
-          ),
-          const Spacer(),
-          for (final (label, grosze, runs, color) in [
-            ('Suma kursów opłaconych gotówką', totals.cashGrosze, totals.cashRuns, _unpaidColor),
-            ('Suma kursów opłaconych kartą', totals.cardGrosze, totals.cardRuns, _unpaidColor),
-            ('Suma kursów opłaconych z góry', totals.paidGrosze, totals.paidRuns, _paidColor),
-          ]) ...[
-            const SizedBox(width: 28),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(label, style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
-                Text(
-                  Fmt.price(grosze),
-                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, color: color, fontFeatures: _tabular),
-                ),
-                Text(_runs(runs), style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-              ],
-            ),
-          ],
-        ],
+      (
+        label: 'Suma kursów opłaconych kartą',
+        grosze: totals.cardGrosze,
+        hint: _runs(totals.cardRuns),
+        color: _unpaidColor,
       ),
-    );
-  }
+      (
+        label: 'Suma kursów opłaconych z góry',
+        grosze: totals.paidGrosze,
+        hint: _runs(totals.paidRuns),
+        color: _paidColor,
+      ),
+    ],
+  );
 }

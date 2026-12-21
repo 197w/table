@@ -71,6 +71,9 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter 
   odsunięta od krawędzi), okrągłe „Zamknij” w lewym górnym rogu, duży tytuł, opcje jako wiersze z ikoną i strzałką): „Zakończ w aplikacji”
   albo „Zeskanuj kod z panelu”; potem „Zmiana zakończona” z godzinami w tym samym oknie (`showMessageSheet`, też
   po zeskanowaniu kodu startu albo końca zmiany).
+  Skanowanie (`scan_screen.dart`, 21.12.2026, zgłoszenie: „po zeskanowaniu wywala czarny ekran i trzeba zrestartować
+  aplikację”): aparat oddaje ten sam kod z każdą klatką, więc odczytany kod liczy się raz, a ekran zamyka się tylko
+  raz i tylko siebie; wcześniej kolejne odczyty zamykały też ekran główny pod spodem. Test: `test/scan_screen_test.dart`.
   Wszystkie okna w Table i Table for employees mają ten styl (od 31.10.2026, prośba użytkownika): wspólna ramka
   `TableSheet` w `option_sheet.dart`. Pytania przed działaniem to `showConfirmSheet` (np. „Odwołać rezerwację?”,
   „Wylogować się?”, „Dostarczone #12?”: jedna opcja z ikoną, zamknięcie = nie), wybór `showOptionSheet`, komunikat
@@ -189,7 +192,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0125, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0126, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -459,7 +462,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `/ustawienia?kategoria=<slug>`, `PanelRoutes.settingsCategory`, ostatnio otwarta w `settingsCategoryProvider`):
   Lokal (`lokal`: widoczność w aplikacji, banner, „Dane lokalu” z kuchnią, opisem i poziomem cen, dane właściciela),
   Godziny otwarcia (`godziny`: dzień po dniu z przełącznikiem, „Jak w poniedziałek”, dni wyjątkowe, zamknięcie
-  dnia), Podsumowanie dnia (`podsumowanie`: gotówka na następny dzień, `CashFloatCard`), Rezerwacje (`rezerwacje`:
+  dnia), Rozliczenia (`rozliczenia`, od 21.12.2026: „Rozliczenie kelnerów”, `WaiterSettlementCard`; wcześniej
+  „Podsumowanie dnia” z gotówką na następny dzień), Rezerwacje (`rezerwacje`:
   rezerwacje w aplikacji, zadatek), Dostawy (`dostawy`: dostawa i odbiór, płatność,
   opłata za dostawę, zamówienia z aplikacji: minimalne zamówienie, obszar, limity; platformy dostaw), Pracownicy
   (`pracownicy`: grafik), Inwentaryzacja (`inwentaryzacja`, tylko z `inventory_edit`) i Ten komputer (`komputer`).
@@ -538,7 +542,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   i `private.month_range` też liczą z zakończeń (statystyki dzień po dniu, eksport). Panel: `panel_business_day(lokal,
   dzień)` → `BusinessDay` (dzień, bieżący dzień, początek, koniec, zakończenie), `openBusinessDayProvider` (co minutę,
   bo dzień może zakończyć inny komputer), `businessDayProvider` (zanim baza odpowie: `BusinessDay.clock` z zegara);
-  „dziś” w Podsumowaniu dnia, Historii zamówień (zakres od początku do końca dnia z bazy), Rozliczeniach dostawców
+  „dziś” w Podsumowaniu dnia, Historii zamówień (zakres od początku do końca dnia z bazy), Rozliczeniach
   i Historii tras, początek dnia w Niezamkniętych, Dostawach i statystykach zespołu.
   Nowe wiersze (ta sama prośba): „Netto (fiskalny)” w Kasie fiskalnej (raport dobowy minus netto z raportu,
   `fiscalNetDifference`), blok „Płatności online” (online w panelu, „Na wynos opłacone online” z liczbą zamówień:
@@ -549,6 +553,10 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   tabela, bo kolumny `restaurants` czytają goście; `panel_day_settings`, `panel_set_cash_float` tylko kierownik
   i właściciel; zakończony dzień pamięta swoją) = „Powinno być” (`cashShouldBe`), napiwki gotówką poza nim
   („wyjmij je przed liczeniem”). Górny kafel „Gotówka w kasie” pokazuje różnicę (policzona − powinno być).
+  Od 21.12.2026 (prośba użytkownika: „usuń opcję zostawienie gotówki w kasie na następny dzień”) nie ma gotówki na
+  następny dzień: „Powinno być” = „Do koperty” (`EnvelopeCash.total`), bez `cashShouldBe`, wiersza „+ Na następny
+  dzień”, ustawienia i wiersza w Eksporcie. `cash_float_grosze`, `panel_set_cash_float` i `cash_float` w odpowiedziach
+  bazy zostały tylko dla starszych wersji panelu.
   „Policz nominały” otwiera `CashCountDialog` (banknoty 500–10 zł i monety 5 zł–1 gr, liczba sztuk z − i +, suma;
   „Wpisz X zł” wpisuje sumę do „Policzona gotówka”), nominały zapisują się w `day_reports.cash_counts` (grosze
   nominału → sztuki, `panel_save_day_report(p_extra)` z `online_grosze` i `cash_counts`). Testy:
@@ -709,7 +717,21 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   numer (ostatnie 9 cyfr jak `private.phone_key`, `phoneKey`; `KitchenTicket.duplicateOf`, osobne zapytanie
   o dzisiejsze zamówienia bez szkiców, czekających na płatność, odrzuconych i odwołanych; oznaczone są drugie
   i dalsze, pierwsze nie).
-  Rozliczenia dostawców (`/rozliczenia-dostawcow`, 0090, `settlements_screen.dart`, uprawnienie `day_close` jak
+  Rozliczenia (21.12.2026, prośba użytkownika: „»Rozliczenia dostawców« zmień na »Rozliczenia« i mają tam być
+  Dostawcy i Kelnerzy”; adres `/rozliczenia-dostawcow` i uprawnienie `day_close` bez zmian) mają u góry panelu po
+  lewej zakładki Dostawcy i Kelnerzy (`SettlementTab`, `PanelTabs`) ze wspólnym okresem.
+  Kelnerzy (0126, `waiter_settlements_view.dart`, dane `data/waiter_settlements.dart`, `panel_waiter_settlements(lokal,
+  od, do)`): zamknięte rachunki z sali i odbiory opłacone w lokalu (bez karty online i opłaconych wcześniej) według
+  osoby, która przyjęła płatność; rachunki bez pracownika na końcu. Tabela kelnerów (rachunki, gotówka, karta, inne),
+  a po kliknięciu okno przy prawej krawędzi (`WaiterSheet`) z każdym rachunkiem: Do zapłaty, Otrzymano, Napiwek.
+  Wynik zależy od „Rozliczenie kelnerów” (Ustawienia lokalu → Rozliczenia, zapis od razu, tylko kierownik
+  i właściciel; `restaurant_day_settings.waiter_settlement`, `panel_set_waiter_settlement`, `WaiterSettlementMode`):
+  „Na bieżąco” (domyślne) sumuje napiwki i pokazuje „Napiwki do wzięcia z kasy”, „Na koniec dnia” sumuje kwoty
+  zamkniętych rachunków i pokazuje gotówkę do oddania. „Otrzymano” przy gotówce zapisuje się dopiero od 0126
+  (`order_payments.received_grosze`), starsze rachunki mają „—”; karta i inne: kwota z napiwkiem. Test:
+  `test/waiter_settlements_test.dart`. Nowe funkcje panelu wołają bazę przez `panelCall` (`data/panel_rpc.dart`,
+  polskie komunikaty błędów jak `_guard` w `repository.dart`).
+  Dostawcy (0090, `settlements_screen.dart`, uprawnienie `day_close` jak
   Podsumowanie dnia; 20.11.2026, prośba użytkownika): wszystkie kursy dostawców (`panel_courier_settlements(lokal, od,
   do)`: dostawy gotowe, w drodze i dowiezione w dniach lokalu z godziną zamknięcia dnia) w układzie jak Pracownicy: po
   lewej panel (wyszukiwanie po numerze, adresie, kliencie, dostawcy, aucie; filtry Dostawca z liczbą kursów i „Bez
@@ -995,6 +1017,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   pracownika w górnym pasku (`EndShiftDialog`): pracownik potwierdza swoim kodem (`panel_member_end_shift` z `p_member_id`,
   kod innej osoby nie działa) albo kodem QR, który może zeskanować tylko on (`panel_login_tokens.purpose = 'end_shift'`,
   `for_member`; `staff_scan` kończy wtedy zmianę).
+  Stanowisko na zmianę (0126, 21.12.2026, prośba użytkownika: „możliwość wybrania stanowiska, kiedy masz kilka; tylko
+  przy rozpoczęciu zmiany, przy każdym następnym logowaniu ma się to nie pokazywać”): pracownik z kilkoma stanowiskami
+  po kodzie na klawiaturze wybiera stanowisko w panelu (`ShiftPositionDialog`, „Anuluj” nie loguje), a po zeskanowaniu
+  kodu QR w telefonie (`apps/staff/lib/shift_position.dart`). To z Grafiku na ten dzień jest pierwsze. Baza prosi
+  o wybór (`choose_position` w `private.member_session` i `staff_scan`), dopóki trwająca zmiana nie ma
+  `staff_shifts.position_id`; zapis raz na zmianę (`panel_set_shift_position`, `staff_set_shift_position`). Wybrane
+  stanowisko widać w Godzinach pracy i w telefonie; uprawnienia to dalej suma wszystkich stanowisk. Testy:
+  `test/shift_position_test.dart` w obu aplikacjach.
   Po 30 sekundach bez ruchu myszy i klawiatury panel sam wylogowuje pracownika i zamyka otwarte okna
   (`IdleLogout` w `MaterialApp.builder`, `kIdleLogoutSeconds`; ostatnie 10 s odlicza górny pasek).
   Kuchnia i Kompletowanie nie wylogowują pracownika. Pełny dostęp właściciela (`ActingMember.account()`, hasło konta)
@@ -1038,7 +1068,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   to suma, `private.member_permissions`, dostawca: `private.is_courier`), w grafiku stanowisko na dzień
   (`staff_schedule.position_id`, wybór w oknie dnia, widać w aplikacji). Dostawca danego dnia (0098, 25.11.2026,
   prośba użytkownika: „jeśli pracownik danego dnia nie pracuje jako Dostawca, nie musi wpisywać licznika i robić
-  zdjęć”; `private.courier_today`, `private.position_is_courier`): przyjęte godziny w Grafiku na ten dzień ze
+  zdjęć”; `private.courier_today`, `private.position_is_courier`): najpierw stanowisko wybrane przy rozpoczęciu
+  zmiany (0126), a gdy go nie ma, przyjęte godziny w Grafiku na ten dzień ze
   stanowiskiem decydują (stanowisko z „deliveries” = dostawca, inne = nie); bez stanowiska w Grafiku na ten dzień
   decyduje główne stanowisko (bez głównego: dowolne, jak dawniej). Dzień = początek trwającej zmiany (zmiana otwarta
   ponad 20 h liczy się do dziś). Na tym stoją kolejka kursów (`private.courier_queue`, więc też mapa, przydział
@@ -1229,12 +1260,19 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (kuchnia zbiła, „do wydania”) → served (kelner zaniósł). Pozycje z `menu_items.show_in_kitchen = false`
   (np. napoje) po wysłaniu od razu są „do wydania”.
   Pozycję wysłaną na kuchnię anuluje tylko kierownik. Zamknięcie rachunku kończy rezerwację gości przy stoliku.
-  Zamknięcie rachunku (0049, `SettleDialog` w panelu, `_SettleSheet` u kelnera): rabat z kodu rezerwacji albo kodu
+  Zamknięcie rachunku (0049, `SettleDialog` w panelu, `SettleSheet` u kelnera): rabat z kodu rezerwacji albo kodu
   wpisanego przy rachunku (0054, `panel_order_set_discount`, zastępuje kod z rezerwacji, użycie liczy się przy zamknięciu;
   podpowiedzi kodów działających dziś: `panel_discount_suggestions`, `DiscountCodeField`, u kelnera `_DiscountSheet`), zadatek,
   napiwek (kwota albo 5/10/15%), całość jedną formą, równy podział na osoby (każda z formą płatności i napiwkiem) albo
   płatność za wybrane pozycje, które przechodzą na osobny opłacony rachunek „Część rachunku” (`panel_pay_items`);
   `panel_settle_order` zapisuje płatności w `order_payments` (method, amount, tip), `panel_order_due` liczy kwotę do zapłaty.
+  Od 21.12.2026 (prośby użytkownika: „zamień Otrzymano z Napiwek, nie można zamknąć rachunku bez wpisania kwoty”,
+  „komunikat, jeśli kwota jest niższa niż powinna być”, „usuń w płatności kartą opcję dodania napiwku”) przy gotówce
+  pierwsze jest „Otrzymano”, pod nim „Napiwek”; bez kwoty albo z kwotą niższą niż rachunek z napiwkiem rachunek się nie
+  zamknie (`receivedProblem` w `table_core/src/settle.dart`: „Za mało: brakuje 10,00 zł. Powinno być co najmniej …”,
+  tak samo przy podziale na osoby i pozycje). Karta nie ma napiwku ani kwoty do wpisania, „Inne” ma sam napiwek.
+  Kwota leży w `received` płatności (0126), a baza odrzuca za niską. Testy: `test/settle_dialog_test.dart`,
+  `apps/staff/test/settle_sheet_test.dart`.
   Stare `panel_close_order` zostało dla starszych wersji: gotówka, karta albo inne. Karty podarunkowe usunięte (0038): nie ma ich
   w panelu ani w aplikacji Table, `purchase_gift_card` zwraca błąd, dane kart i stare płatności kartą zostają w bazie
   (historia zamówień i sprzedaż je pokazują). Historia zamkniętych rachunków: „Zamówienia” → „Historia zamówień”,

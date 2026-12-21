@@ -926,14 +926,14 @@ class _DayReportState extends ConsumerState<_DayReport> {
     );
     // Płatności online z raportu operatora, a bez niego z panelu (tak samo w kopercie).
     final onlineUsed = online ?? s.cardOnlineGrosze;
-    final shouldBe = cashShouldBe(s, envelope);
+    // Cała gotówka idzie do koperty: na następny dzień nic nie zostaje (21.12.2026, prośba użytkownika).
+    final shouldBe = envelope?.total;
     final countedCash = _parse(_cash);
     final cashDiff = countedCash == null || shouldBe == null ? null : countedCash - shouldBe;
     final fromCounts = _counts.isNotEmpty && cashCountsTotal(_counts) == countedCash;
 
     final cashHelp = [
-      'Powinno być = Do koperty + gotówka na następny dzień (Ustawienia lokalu → Podsumowanie dnia). '
-          'Petty cash licz osobno.',
+      'Powinno być = Do koperty. Petty cash licz osobno.',
       if (s.tipsCashGrosze > 0)
         'Napiwki gotówką (${Fmt.price(s.tipsCashGrosze)}) nie są wliczone: wyjmij je z kasy przed liczeniem.',
     ].join('\n');
@@ -1179,14 +1179,6 @@ class _DayReportState extends ConsumerState<_DayReport> {
               ),
               help: cashHelp,
               children: [
-                _Line('Do koperty', _Amount(envelope == null ? '—' : _plain(envelope.total))),
-                _Line(
-                  '+ Na następny dzień',
-                  _Amount(Fmt.price(s.cashFloatGrosze)),
-                  sub: 'Ustawienia lokalu → Podsumowanie dnia.',
-                ),
-                const SizedBox(height: 4),
-                Divider(height: 1, color: AppColors.ring),
                 _Line('Powinno być', _Amount(shouldBe == null ? '—' : _plain(shouldBe), big: true)),
                 _Line(
                   'Policzona gotówka',

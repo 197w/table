@@ -130,11 +130,6 @@ final businessDayProvider = Provider.autoDispose.family<BusinessDay, String>(
       ref.watch(openBusinessDayProvider(id)).value ?? BusinessDay.clock(DateTime.now(), ref.watch(dayCloseProvider)),
 );
 
-/// Gotówka zostawiana w kasie na następny dzień (Ustawienia lokalu → Podsumowanie dnia, 0114).
-final cashFloatProvider = FutureProvider.autoDispose.family<int, String>(
-  (ref, id) => (ref..cacheFor()).watch(repositoryProvider).cashFloat(id),
-);
-
 class SelectedDayNotifier extends Notifier<DateTime> {
   @override
   DateTime build() => dateOnly(DateTime.now());
@@ -150,10 +145,10 @@ final selectedDayProvider = NotifierProvider<SelectedDayNotifier, DateTime>(
 
 typedef DayQuery = ({String restaurantId, DateTime day});
 
-/// Okres rozliczeń dostawców: lokal i dni lokalu od [from] do [to] włącznie.
+/// Okres rozliczeń dostawców i kelnerów: lokal i dni lokalu od [from] do [to] włącznie.
 typedef SettlementQuery = ({String restaurantId, DateTime from, DateTime to});
 
-/// Zamówienia z dostawą z kursów dostawców (Management → Rozliczenia dostawców). Odświeżają się na żywo.
+/// Zamówienia z dostawą z kursów dostawców (Management → Rozliczenia → Dostawcy). Odświeżają się na żywo.
 final courierSettlementsProvider = FutureProvider.autoDispose.family<List<SettlementOrder>, SettlementQuery>((ref, q) {
   ref.watch(ordersLiveProvider(q.restaurantId).select((s) => s.version));
   return ref.watch(repositoryProvider).courierSettlements(q.restaurantId, q.from, q.to);

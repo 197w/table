@@ -159,6 +159,11 @@ class ShiftTile extends ConsumerWidget {
     final name = members.where((m) => m.id == s.memberId).firstOrNull?.name ?? 'Były pracownik';
     final muted = text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular);
     final diff = s.editDifference;
+    // Stanowisko wybrane przy rozpoczęciu zmiany (tylko u osób z kilkoma stanowiskami).
+    final restaurant = s.positionId == null ? null : ref.watch(currentRestaurantProvider);
+    final position = restaurant == null
+        ? null
+        : ref.watch(positionsProvider(restaurant.id)).value?.where((p) => p.id == s.positionId).firstOrNull?.name;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 2),
       padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
@@ -197,7 +202,12 @@ class ShiftTile extends ConsumerWidget {
                     ),
                     style: text.bodyMedium?.copyWith(color: editedColor, fontFeatures: _tabular),
                   )
-                : Text(s.source == 'panel' ? 'wpisana ręcznie' : '', style: muted),
+                : Text(
+                    [?position, if (s.source == 'panel') 'wpisana ręcznie'].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
           ),
           if (canEdit) ...[
             IconButton(

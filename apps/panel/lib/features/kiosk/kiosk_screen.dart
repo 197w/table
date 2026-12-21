@@ -10,6 +10,7 @@ import '../../app/app.dart';
 import '../../app/sections.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
+import 'shift_position_dialog.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -64,7 +65,12 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
     final since = member.shiftStartedAt;
     ref.read(panelMemberProvider.notifier).signIn(member);
     Navigator.of(context).pop();
-    showMessage(context, '${member.name}: zmiana trwa${since == null ? '' : ' od ${_hm(since)}'}.');
+    // Przy kilku stanowiskach widać też wybrane na tę zmianę.
+    final position = member.positions.length > 1 && !member.choosePosition ? member.position : null;
+    showMessage(
+      context,
+      '${member.name}: ${position == null ? '' : '$position, '}zmiana trwa${since == null ? '' : ' od ${_hm(since)}'}.',
+    );
   }
 
   @override
@@ -180,7 +186,8 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
 /// Logowanie pracownika w panelu: kod QR (zmienia się co 30 sekund) i obok
 /// klawiatura na czterocyfrowy kod pracownika. Zalogowanego pracownika (jego zmiana już trwa) dostaje [onLogin].
 /// Z [endShiftOf] kod (albo kod QR) tej osoby kończy jej zmianę, a [onLogin] dostaje pracownika
-/// z godzinami zakończonej zmiany.
+/// z godzinami zakończonej zmiany. Pracownik z kilkoma stanowiskami po wpisaniu kodu na początku zmiany wybiera
+/// stanowisko (przy kodzie QR pyta o nie telefon).
 class StationLogin extends ConsumerStatefulWidget {
   const StationLogin({
     super.key,
@@ -277,11 +284,12 @@ class _StationLoginState extends ConsumerState<StationLogin> {
 
   Future<void> _check() async {
     final token = _token;
-    if (token == null || _checking || !mounted) return;
+    // W trakcie logowania kodem (też wyboru stanowiska) skan innej osoby nie zamyka okna.
+    if (token == null || _checking || _busy || !mounted) return;
     _checking = true;
     try {
       final member = await ref.read(repositoryProvider).loginTokenStatus(token);
-      if (member != null && mounted && _token == token) {
+      if (member != null && mounted && !_busy && _token == token) {
         // Ten kod jest już zużyty: następny pracownik dostanie nowy.
         setState(() {
           _token = null;
@@ -352,12 +360,22 @@ class _StationLoginState extends ConsumerState<StationLogin> {
     try {
       final repo = ref.read(repositoryProvider);
       final endOf = widget.endShiftOf;
-      final member = endOf != null
+      var member = endOf != null
           ? await repo.memberEndShift(restaurantId: widget.restaurantId, code: _code, memberId: endOf)
           : await repo.memberLogin(restaurantId: widget.restaurantId, code: _code);
       if (!mounted) return;
       ref.invalidate(shiftsProvider);
       setState(() => _code = '');
+      if (endOf == null && member.choosePosition) {
+        final chosen = await showShiftPositionDialog(context, widget.restaurantId, member);
+        if (!mounted) return;
+        if (chosen == null) {
+          _pinFocus.requestFocus();
+          return;
+        }
+        member = chosen;
+        ref.invalidate(shiftsProvider);
+      }
       _done(member);
     } catch (e) {
       if (!mounted) return;

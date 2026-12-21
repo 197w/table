@@ -96,6 +96,9 @@ class ScanResult {
     required this.restaurant,
     required this.member,
     required this.startedNow,
+    this.memberId = '',
+    this.positions = const [],
+    this.choosePosition = false,
     this.openedPanel = false,
     this.startedAt,
     this.endedNow = false,
@@ -104,7 +107,12 @@ class ScanResult {
 
   final String restaurant;
   final String member;
+  final String memberId;
   final bool startedNow;
+
+  /// Moje stanowiska w tym lokalu i pytanie, na którym dziś pracuję: raz, na początku zmiany (kilka stanowisk, 0126).
+  final List<ShiftPosition> positions;
+  final bool choosePosition;
 
   /// Skan zalogował mnie też w panelu na komputerze (nikt inny nie użył tego kodu).
   final bool openedPanel;
@@ -115,6 +123,18 @@ class ScanResult {
   /// Kod z ekranu „Zakończ zmianę” w panelu: skan zakończył moją zmianę.
   final bool endedNow;
   final DateTime? endedAt;
+}
+
+/// Stanowisko do wyboru przy rozpoczęciu zmiany. [planned]: to z przyjętego grafiku na ten dzień.
+class ShiftPosition {
+  const ShiftPosition(this.id, this.name, {this.planned = false});
+
+  final String id;
+  final String name;
+  final bool planned;
+
+  factory ShiftPosition.fromJson(Map<String, dynamic> json) =>
+      ShiftPosition(json['id'] as String, json['name'] as String, planned: json['planned'] == true);
 }
 
 /// Informacja od kierownika dla mnie (panel → Pracownicy → Informacje dla pracowników).
@@ -257,6 +277,11 @@ class StaffRepository {
     return ScanResult(
       restaurant: j['restaurant'] as String,
       member: j['member'] as String,
+      memberId: j['member_id'] as String? ?? '',
+      positions: [
+        for (final p in j['positions'] as List? ?? const []) ShiftPosition.fromJson(p as Map<String, dynamic>),
+      ],
+      choosePosition: j['choose_position'] == true,
       startedNow: j['started_now'] == true,
       openedPanel: j['opened_panel'] == true,
       startedAt: _date(j['shift_started_at'] ?? j['ended_shift_started_at']),
@@ -264,6 +289,11 @@ class StaffRepository {
       endedAt: _date(j['ended_at']),
     );
   });
+
+  /// Stanowisko na trwającą zmianę. Zapisuje się raz: następny wybór w tej samej zmianie nic nie zmienia.
+  Future<void> setShiftPosition(String memberId, String positionId) => _guard(
+    () => _db.rpc<void>('staff_set_shift_position', params: {'p_member_id': memberId, 'p_position_id': positionId}),
+  );
 
   /// Mój grafik w podanym okresie (najwyżej ok. 3 miesiące).
   Future<List<PlannedShift>> schedule({required DateTime from, required DateTime to}) => _guard(() async {

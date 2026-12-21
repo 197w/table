@@ -76,7 +76,7 @@ ExportTable daySummaryTable(DaySummary s) {
   final avg = averageBill(s, fiscalNetGrosze: net);
   final online = r?.onlineGrosze ?? s.cardOnlineGrosze;
   final platforms = r == null || r.platforms.isEmpty ? null : r.platformsGrosze;
-  final shouldBe = cashShouldBe(s, envelope);
+  final shouldBe = envelope?.total;
   final counted = r?.cashCountedGrosze;
   String money(int? v) => v == null ? '—' : csvMoney(v);
   return ExportTable(
@@ -104,7 +104,6 @@ ExportTable daySummaryTable(DaySummary s) {
       ['Wydatki z petty cash', money(s.pettyOutGrosze)],
       ['Kaucja', money(s.kaucjaGrosze)],
       ['Do koperty', money(envelope?.total)],
-      ['Na następny dzień', money(s.cashFloatGrosze)],
       ['Powinno być w kasie', money(shouldBe)],
       ['Policzona gotówka', money(counted)],
       ['Różnica w kasie', money(counted == null || shouldBe == null ? null : counted - shouldBe)],

@@ -143,7 +143,7 @@ void main() {
       expect(canOpenRoute(PanelRoutes.settlements, const {'day_close'}), isTrue);
       expect(canOpenRoute(PanelRoutes.settlements, const {'orders'}), isFalse);
       expect(PanelSection.forRoute(PanelRoutes.settlements), PanelSection.management);
-      expect(panelTabLabels[PanelRoutes.settlements], 'Rozliczenia dostawców');
+      expect(panelTabLabels[PanelRoutes.settlements], 'Rozliczenia');
     });
   });
 

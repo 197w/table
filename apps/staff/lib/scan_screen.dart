@@ -22,34 +22,63 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   bool _busy = false;
   String? _problem;
 
+  /// Kod odczytany i przyjęty: ekran się zamyka, kolejne klatki już nic nie robią.
+  bool _done = false;
+
+  /// Ostatnio odrzucony kod i chwila odrzucenia. Dopóki stoi w kadrze, pytamy o niego bazę najwyżej co [_retryAfter].
+  String? _rejected;
+  DateTime? _rejectedAt;
+  static const _retryAfter = Duration(seconds: 3);
+
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
+  /// Aparat iPhone'a zgłasza ten sam kod z każdą klatką obrazu (`DetectionSpeed.noDuplicates` działa tylko na
+  /// Androidzie). Do 21.12.2026 blokada znikała zaraz po odczycie, więc następne klatki skanowały jeszcze raz w trakcie
+  /// zamykania ekranu i kolejne `pop` zamykały okno „Zmiana rozpoczęta” i ekran główny: zostawał czarny ekran. Teraz po
+  /// udanym odczycie nic więcej się nie dzieje, a ekran zamyka tylko siebie.
   Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_busy) return;
+    if (_busy || _done || !mounted) return;
     String? code;
     for (final b in capture.barcodes) {
       final value = b.rawValue;
       if (value != null && value.startsWith('table-praca:')) code = value;
     }
     if (code == null) {
-      setState(() => _problem = 'To nie jest kod z panelu Table.');
+      const problem = 'To nie jest kod z panelu Table.';
+      if (_problem != problem) setState(() => _problem = problem);
       return;
     }
+    final rejectedAt = _rejectedAt;
+    if (code == _rejected && rejectedAt != null && DateTime.now().difference(rejectedAt) < _retryAfter) return;
     setState(() {
       _busy = true;
       _problem = null;
     });
     try {
       final result = await ref.read(staffRepositoryProvider).scan(code);
-      if (mounted) Navigator.pop(context, result);
+      _done = true;
+      if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        Navigator.pop(context, result);
+      } else {
+        // Ktoś wyszedł „Wstecz” w trakcie odczytu: zmiana i tak się zaczęła, więc odświeżamy ją na ekranie głównym.
+        ref
+          ..invalidate(jobsProvider)
+          ..invalidate(shiftsProvider);
+      }
     } catch (e) {
-      if (mounted) setState(() => _problem = errorText(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      _rejected = code;
+      _rejectedAt = DateTime.now();
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _problem = errorText(e);
+        });
+      }
     }
   }
 

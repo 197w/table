@@ -337,7 +337,7 @@ const _routePermissions = {
   PanelRoutes.stats: {'stats'},
   PanelRoutes.daySummary: {'day_close'},
   PanelRoutes.unclosed: {'day_close'},
-  // Rozliczenia dostawców (0090) ma to samo uprawnienie co Podsumowanie dnia.
+  // Rozliczenia (0090, 0126) mają to samo uprawnienie co Podsumowanie dnia.
   PanelRoutes.settlements: {'day_close'},
   PanelRoutes.hours: {'timesheet'},
   PanelRoutes.discounts: {'discounts'},
@@ -373,7 +373,7 @@ const panelTabLabels = {
   PanelRoutes.stats: 'Statystyki',
   PanelRoutes.daySummary: 'Podsumowanie dnia',
   PanelRoutes.unclosed: 'Niezamknięte zamówienia',
-  PanelRoutes.settlements: 'Rozliczenia dostawców',
+  PanelRoutes.settlements: 'Rozliczenia',
   PanelRoutes.hours: 'Godziny pracy',
   PanelRoutes.discounts: 'Kody rabatowe',
   PanelRoutes.export: 'Eksport',

@@ -28,14 +28,13 @@ enum SettingsCategory {
     'Zamknięcie dnia',
     'Po północy',
   ]),
-  // Podsumowanie dnia (0114, 11.12.2026, prośba użytkownika: „dodaj w ustawieniach opcję, ile trzeba gotówki
-  // zostawać na następny dzień”).
-  daySummary('podsumowanie', 'Podsumowanie dnia', 'Gotówka zostawiana w kasie na następny dzień', AppIcons.cashRegister, [
-    'Gotówka na następny dzień',
-    'Pogotowie kasowe',
+  // Rozliczenia (0126, 21.12.2026, prośba użytkownika; wcześniej „Podsumowanie dnia” z gotówką na następny dzień).
+  settlements('rozliczenia', 'Rozliczenia', 'Kiedy kelnerzy rozliczają się z kasą', AppIcons.handCoins, [
+    'Rozliczenie kelnerów',
+    'Na bieżąco',
+    'Na koniec dnia',
+    'Napiwki',
     'Kasa',
-    'Zakończ dzień',
-    'Koperta',
   ]),
   reservations('rezerwacje', 'Rezerwacje', 'Rezerwacje w aplikacji i zadatek', AppIcons.calendarCheck, [
     'Rezerwacje w aplikacji',

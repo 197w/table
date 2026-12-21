@@ -36,7 +36,6 @@ DaySummary _summary({DayReport? report}) => DaySummary(
   kaucjaCount: 18,
   takeawayOnlineGrosze: 52000,
   takeawayOnlineCount: 7,
-  cashFloatGrosze: 50000,
   openDay: _day,
   petty: const [],
   report: report,
@@ -149,7 +148,7 @@ void main() {
         fiscalTaxGrosze: 31700,
         salesCorrectionGrosze: 2500,
         terminals: const [TerminalReport('Terminal sala', 150000), TerminalReport('Terminal bar', 77000)],
-        cashCountedGrosze: 123000,
+        cashCountedGrosze: 73000,
         updatedAt: DateTime(2026, 11, 20, 23, 40),
         updatedBy: 'Kasia',
       ),
@@ -176,15 +175,15 @@ void main() {
     expect(find.text('Wpisz online'), findsOneWidget);
 
     // Płatności gotówką: 4280 − terminale 2270 − online 740 − przelewy 240 = 1030 zł. Do koperty: 1030 − korekta 25
-    // − zasilenie petty cash 200 − kaucja 36 = 769 zł (wydatki z petty cash się nie liczą); powinno być w kasie
-    // 769 + 500 na następny dzień = 1269 zł; policzona 1230 zł.
+    // − zasilenie petty cash 200 − kaucja 36 = 769 zł (wydatki z petty cash się nie liczą); tyle samo powinno być
+    // w kasie (od 21.12.2026 nic nie zostaje na następny dzień), a policzona to 730 zł.
     const cash = 428000 - 227000 - 74000 - 24000;
     const envelope = cash - 2500 - 20000 - 3600;
     expect(envelope, 76900);
     expect(find.text('Płatności gotówką'), findsOneWidget);
     expect(find.text(Fmt.price(cash)), findsOneWidget);
     expect(find.text(Fmt.price(envelope)), findsWidgets);
-    expect(find.text(Fmt.price(envelope + 50000)), findsWidgets);
+    expect(find.textContaining('następny dzień'), findsNothing);
     // Kasa fiskalna i terminale zgadzają się, gotówka w kasie o 39 zł mniej: różnica też w górnym kafelku.
     expect(find.text('Zgadza się'), findsNWidgets(2));
     expect(find.text('Różnica −${Fmt.price(3900)}'), findsOneWidget);
@@ -198,17 +197,17 @@ void main() {
     expect(find.text('Banknoty'), findsOneWidget);
     expect(find.text('500 zł'), findsOneWidget);
     expect(find.text('1 gr'), findsOneWidget);
-    for (final (value, count) in [(20000, '5'), (5000, '5'), (1000, '1'), (200, '4')]) {
+    for (final (value, count) in [(20000, '3'), (5000, '3'), (1000, '1'), (200, '4')]) {
       await tester.enterText(find.byKey(ValueKey('nominal-$value')), count);
     }
     await tester.tap(
       find.descendant(of: find.byType(CashCountDialog), matching: find.byTooltip('Więcej')).at(cashDenominations.indexOf(100)),
     );
     await tester.pump();
-    expect(find.text('Wpisz ${Fmt.price(126900)}'), findsOneWidget);
-    await tester.tap(find.text('Wpisz ${Fmt.price(126900)}'));
+    expect(find.text('Wpisz ${Fmt.price(76900)}'), findsOneWidget);
+    await tester.tap(find.text('Wpisz ${Fmt.price(76900)}'));
     await tester.pumpAndSettle();
-    expect(_field('1269'), findsOneWidget);
+    expect(_field('769'), findsOneWidget);
     expect(find.text('Z nominałów.'), findsOneWidget);
     expect(find.text('Zgadza się'), findsNWidgets(3));
     expect(find.text('Zapisywanie…'), findsOneWidget);
@@ -217,9 +216,9 @@ void main() {
     await tester.pump(daySaveDelay);
     await tester.pump();
     expect(repo.saves, hasLength(1));
-    expect(repo.saves.single.cash, 126900);
+    expect(repo.saves.single.cash, 76900);
     expect(repo.saves.single.correction, 2500);
-    expect(repo.saves.single.counts, {20000: 5, 5000: 5, 1000: 1, 200: 4, 100: 1});
+    expect(repo.saves.single.counts, {20000: 3, 5000: 3, 1000: 1, 200: 4, 100: 1});
     expect(find.textContaining('Zapisano automatycznie'), findsOneWidget);
 
     // Zmiana kwoty: znowu „Zapisywanie…”, a po chwili zapis.

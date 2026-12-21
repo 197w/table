@@ -8,6 +8,7 @@ import 'announcements_screen.dart';
 import 'inventory_screen.dart';
 import 'data.dart';
 import 'scan_screen.dart';
+import 'shift_position.dart';
 import 'ui.dart';
 import 'vehicle_check.dart';
 
@@ -54,6 +55,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final result = await Navigator.push<ScanResult>(context, MaterialPageRoute(builder: (_) => const ScanScreen()));
     if (result == null || !mounted) return;
     _refresh();
+    final position = await chooseShiftPosition(context, ref, result);
+    if (!mounted) return;
     final at = result.startedAt;
     final ended = result.endedAt;
     // Skan zaczyna zmianę i loguje w panelu na komputerze, jeśli nikt inny nie użył tego kodu.
@@ -77,6 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               result.startedNow
                   ? '${result.restaurant}, od ${at == null ? 'teraz' : hm(at)}.'
                   : 'Twoja zmiana w ${result.restaurant} trwa${at == null ? '' : ' od ${hm(at)}'}.',
+              if (position != null) 'Stanowisko: $position.',
               result.openedPanel
                   ? 'Jesteś zalogowany w panelu na komputerze. Panel wyloguje Cię sam po 30 sekundach bez ruchu.'
                   : 'Ktoś już zalogował się tym kodem. Żeby pracować przy komputerze, '

@@ -149,7 +149,6 @@ void main() {
       'open_day': '2026-12-11',
       'takeaway_online': 52000,
       'takeaway_online_count': 7,
-      'cash_float': 50000,
       'report': {
         'fiscal_grosze': 1000,
         'online_grosze': 1234,
@@ -162,7 +161,6 @@ void main() {
     expect(s.openDay, DateTime(2026, 12, 11));
     expect(s.takeawayOnlineGrosze, 52000);
     expect(s.takeawayOnlineCount, 7);
-    expect(s.cashFloatGrosze, 50000);
     final r = s.report!;
     expect(r.onlineGrosze, 1234);
     expect(r.cashCounts, {20000: 2, 50: 3});
@@ -183,7 +181,7 @@ void main() {
     expect(cashCountsTotal(const {}), 0);
   });
 
-  test('zasilenie petty cash zmniejsza kopertę, wydatki z petty cash nie; powinno być z gotówką na następny dzień', () {
+  test('zasilenie petty cash zmniejsza kopertę, wydatki z petty cash nie', () {
     const s = DaySummary(
       revenueGrosze: 100000,
       orders: 42,
@@ -198,15 +196,13 @@ void main() {
       pettyInGrosze: 20000,
       petty: [],
       kaucjaGrosze: 1500,
-      cashFloatGrosze: 50000,
     );
     final envelope = envelopeCash(s, fiscalGrosze: 100000)!;
     expect(envelope.onlineEntered, isFalse);
     expect(envelope.cash, 40000);
     expect(envelope.total, 40000 - 20000 - 1500);
-    // Powinno być = Do koperty + gotówka na następny dzień; bez raportu nie ma.
-    expect(cashShouldBe(s, envelope), envelope.total + 50000);
-    expect(cashShouldBe(s, null), isNull);
+    // Bez raportu dobowego nie ma „Do koperty”.
+    expect(envelopeCash(s, fiscalGrosze: null), isNull);
   });
 
   test('netto (fiskalny) = raport dobowy minus podatek, wpisane netto zamiast podatku jest za duże', () {
