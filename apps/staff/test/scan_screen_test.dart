@@ -4,12 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-// ignore: implementation_imports
-import 'package:mobile_scanner/src/mobile_scanner_platform_interface.dart';
-// ignore: implementation_imports
-import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart';
-// ignore: implementation_imports
-import 'package:mobile_scanner/src/objects/start_options.dart';
 import 'package:table_core/table_core.dart';
 import 'package:table_staff/data.dart';
 import 'package:table_staff/scan_screen.dart';
