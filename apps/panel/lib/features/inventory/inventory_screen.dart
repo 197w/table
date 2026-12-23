@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
+import '../../app/panel_theme.dart';
+import '../../data/ingredient_links.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
+import 'ingredient_menu_items.dart';
 import 'inventory_docs.dart';
 import 'inventory_invoices.dart';
 import 'inventory_pdf.dart';
@@ -22,8 +25,9 @@ const _flex = [5, 3, 3, 3, 2];
 
 /// Kolumny spisu: składnik, opakowanie, pełne opakowania, luzem w kilogramach (litrach) i w gramach (mililitrach),
 /// razem, różnica. Stanu „powinno być” w spisie
-/// nie ma (11.11.2026, prośba użytkownika: tylko w Historii), różnica liczy się dalej na żywo.
-const _countFlex = [5, 3, 3, 3, 3, 2, 2];
+/// nie ma (11.11.2026, prośba użytkownika: tylko w Historii), różnica liczy się dalej na żywo. Piąta kolumna jest
+/// szersza, bo obok pola stoi przycisk pojemnika.
+const _countFlex = [4, 3, 3, 3, 5, 2, 2];
 
 /// „+2,5 kg”, „−300 g”, „0 kg”.
 String _signed(double v, InventoryUnit unit) {
@@ -678,15 +682,19 @@ class _CountRowState extends State<_CountRow> {
             flex: _countFlex[2],
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _QuantityField(
-                initial: _packages,
-                enabled: widget.enabled,
-                suffix: packWord(item.packName, _packages),
-                onChanged: (v) => setState(() => _packages = v),
-                onSave: (v) {
-                  _packages = v;
-                  return _save();
-                },
+              // Odstęp od następnego pola w wąskim oknie.
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: _QuantityField(
+                  initial: _packages,
+                  enabled: widget.enabled,
+                  suffix: packWord(item.packName, _packages),
+                  onChanged: (v) => setState(() => _packages = v),
+                  onSave: (v) {
+                    _packages = v;
+                    return _save();
+                  },
+                ),
               ),
             ),
           ),
@@ -728,33 +736,18 @@ class _CountRowState extends State<_CountRow> {
                   },
                 ),
                 if (canBox) ...[
-                  const SizedBox(width: 4),
-                  PanelPopupMenu<String>(
-                    enabled: widget.enabled,
-                    tooltip: box == null ? 'Ważone bez pojemnika' : 'Ważone w pojemniku ${box.label}',
-                    onSelected: (id) {
-                      setState(() => _containerId = id.isEmpty ? null : id);
-                      if (_loose != null) _save();
-                    },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(value: '', child: Text('Bez pojemnika')),
-                      for (final c in widget.containers)
-                        PopupMenuItem(value: c.id, child: Text('W pojemniku ${c.label}')),
-                    ],
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Glyph(AppIcons.scales, size: 16, color: box == null ? AppColors.textMuted : AppColors.accent),
-                          if (box != null) ...[
-                            const SizedBox(width: 4),
-                            Text(
-                              '−${inventoryGrouped(box.tareG)} g',
-                              style: text.labelMedium?.copyWith(color: AppColors.accent, fontFeatures: _tabular),
-                            ),
-                          ],
-                        ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _ContainerButton(
+                        containers: widget.containers,
+                        selected: box,
+                        enabled: widget.enabled,
+                        onSelected: (id) {
+                          setState(() => _containerId = id);
+                          if (_loose != null) _save();
+                        },
                       ),
                     ),
                   ),
@@ -783,6 +776,83 @@ class _CountRowState extends State<_CountRow> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Wybór pojemnika, w którym stoi ważona reszta. Przycisk z obrysem i napisem (22.12.2026, zgłoszenie: „przycisk »Ważone
+/// bez pojemnika« jest słabo widoczny”; wcześniej sama szara ikonka 16 px). W wąskim oknie zostaje ikona, a z pojemnikiem
+/// jego waga.
+class _ContainerButton extends StatelessWidget {
+  const _ContainerButton({
+    required this.containers,
+    required this.selected,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  final List<InventoryContainer> containers;
+  final InventoryContainer? selected;
+  final bool enabled;
+
+  /// Numer pojemnika, null: bez pojemnika.
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final box = selected;
+    final color = !enabled
+        ? AppColors.textDisabled
+        : box == null
+        ? AppColors.text
+        : AppColors.accent;
+    return LayoutBuilder(
+      builder: (context, space) {
+        final label = box != null
+            ? '−${inventoryGrouped(box.tareG)} g'
+            : space.maxWidth >= 148
+            ? 'Bez pojemnika'
+            : null;
+        return PanelPopupMenu<String>(
+          enabled: enabled,
+          tooltip: box == null ? 'Ważone bez pojemnika. Kliknij, żeby wybrać pojemnik' : 'Ważone w pojemniku ${box.label}',
+          onSelected: (id) => onSelected(id.isEmpty ? null : id),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: '', child: Text('Bez pojemnika')),
+            for (final c in containers) PopupMenuItem(value: c.id, child: Text('W pojemniku ${c.label}')),
+          ],
+          child: Container(
+            height: PanelTheme.controlHeight,
+            constraints: const BoxConstraints(minWidth: PanelTheme.controlHeight),
+            padding: EdgeInsets.symmetric(horizontal: label == null ? 9 : 10),
+            decoration: BoxDecoration(
+              color: box == null ? AppColors.surfaceRaised : AppColors.accent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: box == null ? AppColors.ringStrong : AppColors.accent),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Glyph(AppIcons.scales, size: 20, color: color),
+                if (label != null) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: text.labelLarge?.copyWith(color: color, fontFeatures: _tabular),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1326,7 +1396,8 @@ class _CountDialog extends StatelessWidget {
 }
 
 /// Dodanie albo zmiana składnika: nazwa, jednostka, opakowanie (nazwa i pojemność), lokalizacja i zwykły pojemnik
-/// do ważenia. Przy zmianie także usuwanie. Zwraca numer zapisanego (albo usuniętego) składnika, null po anulowaniu.
+/// do ważenia, pozycje w menu, które go zużywają ([IngredientMenuItems], 0127). Przy zmianie także usuwanie. Zwraca
+/// numer zapisanego (albo usuniętego) składnika, null po anulowaniu.
 /// Używa go też okno dania w Menu („Nowy składnik”).
 class InventoryItemDialog extends ConsumerStatefulWidget {
   const InventoryItemDialog({
@@ -1336,6 +1407,7 @@ class InventoryItemDialog extends ConsumerStatefulWidget {
     this.canDelete = true,
     this.locations = const [],
     this.details = true,
+    this.menuLinks = true,
   });
 
   final String restaurantId;
@@ -1347,6 +1419,9 @@ class InventoryItemDialog extends ConsumerStatefulWidget {
 
   /// Pola inwentaryzacji: opakowanie, lokalizacja, pojemnik.
   final bool details;
+
+  /// Łączenie z pozycjami w menu. Fałsz w oknie dania: tam nowy składnik i tak trafia do tego dania.
+  final bool menuLinks;
 
   @override
   ConsumerState<InventoryItemDialog> createState() => _InventoryItemDialogState();
@@ -1372,8 +1447,35 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
   String? _capacityError;
   String? _reorderError;
 
+  /// Numer zapisanego składnika. Gdy zapis połączeń z menu się nie uda, ponowny „Dodaj” nie doda go drugi raz.
+  late String? _id = widget.item?.id;
+  bool _savedNow = false;
+
+  /// Połączenia z menu. Null: menu się wczytuje albo ([_menuError]) się nie wczytało.
+  IngredientLinksDraft? _links;
+  Object? _menuError;
+  bool _linkErrors = false;
+  final _linksKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.menuLinks) _loadMenu();
+  }
+
+  /// Zawsze świeże menu, nie to z pamięci: zapis zastępuje wszystkie połączenia składnika.
+  Future<void> _loadMenu() async {
+    try {
+      final menu = await ref.read(repositoryProvider).menu(widget.restaurantId);
+      if (mounted) setState(() => _links = IngredientLinksDraft.fromMenu(menu, widget.item?.id));
+    } catch (e) {
+      if (mounted) setState(() => _menuError = e);
+    }
+  }
+
   @override
   void dispose() {
+    _links?.dispose();
     _name.dispose();
     _capacity.dispose();
     _pack.dispose();
@@ -1397,6 +1499,15 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
           : null;
     });
     if (_nameError != null || _capacityError != null || _reorderError != null) return;
+    final links = _links;
+    final saveLinks =
+        links != null && links.changed(_unit) && ref.read(memberPermissionsProvider).contains(StaffPermission.menuEdit.key);
+    if (saveLinks && links.rows.any((r) => !r.valid)) {
+      setState(() => _linkErrors = true);
+      final section = _linksKey.currentContext;
+      if (section != null) Scrollable.ensureVisible(section, duration: PanelMotion.tab);
+      return;
+    }
     final weighed = _unit == InventoryUnit.g || _unit == InventoryUnit.kg;
     setState(() => _busy = true);
     try {
@@ -1404,7 +1515,7 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
           .read(repositoryProvider)
           .saveInventoryItem(
             widget.restaurantId,
-            id: widget.item?.id,
+            id: _id,
             name: name,
             unit: _unit,
             capacity: capacity!,
@@ -1415,11 +1526,23 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
             depositGrosze: _deposit,
             reorderAt: reorder,
           );
+      _id = id;
+      _savedNow = true;
+      if (saveLinks) {
+        await ref.read(ingredientLinksRepositoryProvider).save(id, links.links(_unit));
+        links.markSaved(_unit);
+      }
       if (!mounted) return;
+      // Nazwa, jednostka i połączenia składnika są też w recepturach w Menu.
+      ref.invalidate(menuProvider(widget.restaurantId));
       Navigator.pop(context, id);
       showMessage(context, widget.item == null ? 'Dodano: $name.' : 'Zapisano: $name.');
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) {
+        // Składnik już jest, nie udały się same połączenia: ma być na liście, także gdy okno zamknie się kliknięciem obok.
+        if (_savedNow) ref.invalidate(inventoryItemsProvider(widget.restaurantId));
+        showError(context, e);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1537,6 +1660,22 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
                   errorText: _capacityError,
                 ),
               ),
+              if (widget.menuLinks) ...[
+                const SizedBox(height: 16),
+                IngredientMenuItems(
+                  key: _linksKey,
+                  draft: _links,
+                  unit: _unit,
+                  editable: ref.watch(memberPermissionsProvider).contains(StaffPermission.menuEdit.key),
+                  showErrors: _linkErrors,
+                  error: _menuError,
+                  onChanged: () => setState(() {}),
+                  onRetry: () {
+                    setState(() => _menuError = null);
+                    _loadMenu();
+                  },
+                ),
+              ],
               if (widget.details) ...[
                 const SizedBox(height: 16),
                 // Próg zamówienia (0086, 11.11.2026, prośba użytkownika).
@@ -1644,11 +1783,12 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
             child: const Text('Usuń'),
           ),
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          // Składnik już zapisany, a połączenia z menu nie: lista za oknem ma go pokazać.
+          onPressed: () => Navigator.pop(context, _savedNow ? _id : null),
           style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
-          child: const Text('Anuluj'),
+          child: Text(_savedNow ? 'Zamknij' : 'Anuluj'),
         ),
-        FilledButton(onPressed: _busy ? null : _save, child: Text(widget.item == null ? 'Dodaj' : 'Zapisz')),
+        FilledButton(onPressed: _busy ? null : _save, child: Text(_id == null ? 'Dodaj' : 'Zapisz')),
       ],
     );
   }

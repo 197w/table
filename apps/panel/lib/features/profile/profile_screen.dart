@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,17 @@ final settingsCategoryProvider = NotifierProvider<SettingsCategoryNotifier, Sett
   SettingsCategoryNotifier.new,
 );
 
+/// Lewy panel ustawień zwinięty zostaje zwinięty po wyjściu z ustawień i automatycznym wylogowaniu (22.12.2026,
+/// zgłoszenie: „lewego menu w ustawieniach nie da się schować”: otwierał się od nowa przy każdym wejściu).
+class SettingsPanelNotifier extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void toggle() => state = !state;
+}
+
+final settingsPanelOpenProvider = NotifierProvider<SettingsPanelNotifier, bool>(SettingsPanelNotifier.new);
+
 /// „Ustawienia lokalu” (od 08.12.2026 z kategoriami, prośba użytkownika: „zmień UI Ustawienia, posegreguj je
 /// dokładnie, dodaj przyciski np. Dostawy”; „Dane lokalu przenieś do Ustawienia”). Układ jak ustawienia w UniFi:
 /// po lewej zwijany panel z wyszukiwaniem i przyciskami kategorii ([SettingsCategory]), po prawej sekcje wybranej
@@ -48,7 +60,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _search = TextEditingController();
-  bool _panelOpen = true;
   late SettingsCategory _category = widget.category ?? ref.read(settingsCategoryProvider);
 
   @override
@@ -147,8 +158,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
 
     return SidePanelLayout(
-      open: _panelOpen,
-      onToggle: () => setState(() => _panelOpen = !_panelOpen),
+      open: ref.watch(settingsPanelOpenProvider),
+      onToggle: ref.read(settingsPanelOpenProvider.notifier).toggle,
       panel: panel,
       content: content,
     );
@@ -170,7 +181,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       SettingsCategory.hours => [
         _HoursForm(key: ValueKey('godziny-${profile.id}'), profile: profile, editable: manage),
         _ExceptionsCard(profile: profile, editable: manage),
-        _DayCloseCard(profile: profile, editable: manage),
       ],
       SettingsCategory.settlements => [WaiterSettlementCard(restaurantId: profile.id, editable: manage)],
       SettingsCategory.reservations => [
@@ -564,7 +574,8 @@ class _ThisComputerCard extends ConsumerWidget {
         SettingsRow(
           title: 'Automatyczne uruchamianie w pełnym ekranie',
           description: fullscreen
-              ? 'Panel startuje bez ramki okna i paska zadań. Wyłącz, żeby wrócić do okna.'
+              ? 'Panel zajmuje cały ekran, bez paska okna i paska zadań. Wyłącz, żeby wrócić do okna. '
+                    'Zamknięcie panelu: ${defaultTargetPlatform == TargetPlatform.macOS ? 'Cmd + Q' : 'Alt + F4'}.'
               : 'Panel otwiera się na całe okno. Włącz, żeby startował na pełnym ekranie, bez paska zadań.',
           trailing: Switch(value: fullscreen, onChanged: (v) => ref.read(startFullscreenProvider.notifier).set(v)),
         ),
@@ -779,82 +790,6 @@ class _DepositCardState extends ConsumerState<_DepositCard> {
 }
 
 /// Co ile lokal robi inwentaryzację. Zmiana z uprawnieniem „Edytowanie składników”.
-/// Zamknięcie dnia (0079, 8.11.2026, prośba użytkownika): lokal otwarty po północy ustawia godzinę, do której
-/// sprzedaż liczy się do poprzedniego dnia (podsumowanie dnia, statystyki, Historia zamówień, eksport). Od 0114
-/// dzień kończy „Zakończ dzień” w Podsumowaniu dnia; ta godzina liczy dni sprzed pierwszego zakończenia
-/// i statystyki dzień po dniu.
-class _DayCloseCard extends ConsumerStatefulWidget {
-  const _DayCloseCard({required this.profile, required this.editable});
-
-  final RestaurantProfile profile;
-  final bool editable;
-
-  @override
-  ConsumerState<_DayCloseCard> createState() => _DayCloseCardState();
-}
-
-class _DayCloseCardState extends ConsumerState<_DayCloseCard> {
-  bool _busy = false;
-
-  static final _options = [
-    for (var m = 0; m <= 6 * 60; m += 30)
-      '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}',
-  ];
-
-  Future<void> _set(String value) async {
-    setState(() => _busy = true);
-    try {
-      await ref.read(repositoryProvider).updateProfile(widget.profile.id, {'day_close': value});
-      ref
-        ..invalidate(profileProvider(widget.profile.id))
-        ..invalidate(restaurantsProvider);
-      if (mounted) {
-        showMessage(
-          context,
-          value == '00:00'
-              ? 'Dzień kończy się o północy.'
-              : 'Dzień kończy się o $value: sprzedaż po północy liczy się do poprzedniego dnia.',
-        );
-      }
-    } catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final current = widget.profile.dayClose;
-    return SettingsSection(
-      title: 'Zamknięcie dnia',
-      children: [
-        SettingsRow(
-          title: 'Dzień kończy się o',
-          description:
-              'Dzień kończy przycisk „Zakończ dzień” w Podsumowaniu dnia. Ta godzina liczy dni sprzed pierwszego '
-              'zakończenia i statystyki dzień po dniu: lokal otwarty do 2 w nocy ustawia 02:00.',
-          trailing: SizedBox(
-            width: 190,
-            child: PanelSelect<String>(
-              key: ValueKey(current),
-              initialValue: _options.contains(current) ? current : null,
-              items: [
-                for (final o in _options) DropdownMenuItem(value: o, child: Text(o == '00:00' ? '00:00 (północ)' : o)),
-              ],
-              onChanged: !widget.editable || _busy
-                  ? null
-                  : (v) {
-                      if (v != null && v != current) _set(v);
-                    },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _InventoryPeriodCard extends ConsumerStatefulWidget {
   const _InventoryPeriodCard({required this.profile, required this.editable});
 

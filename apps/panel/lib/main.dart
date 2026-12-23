@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app/app.dart';
 import 'app/panel_sync.dart';
 import 'app/panel_theme.dart';
+import 'app/platform.dart';
 import 'app/reservation_alerts.dart';
 import 'app/updater.dart';
 import 'data/providers.dart';
@@ -30,16 +31,7 @@ Future<void> main() async {
       center: true,
       title: 'Table · Panel restauracji',
     ),
-    () async {
-      if (fullscreen) {
-        await windowManager.show();
-        await windowManager.setFullScreen(true);
-      } else {
-        await windowManager.maximize();
-        await windowManager.show();
-      }
-      await windowManager.focus();
-    },
+    () => openPanelWindow(fullscreen: fullscreen),
   );
 
   await ReservationAlerts.setup();

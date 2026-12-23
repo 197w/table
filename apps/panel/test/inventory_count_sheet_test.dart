@@ -72,4 +72,75 @@ void main() {
     // Wpisanie samych gramów i kilogramów liczy razem: 1 worek (50 kg) + 2 kg + 250 g.
     expect(find.text('51,5 kg'), findsOneWidget);
   });
+  testWidgets('pojemnik: widoczny przycisk 40 px także w najmniejszym oknie', (tester) async {
+    await tester.runAsync(() async {
+      await initializeDateFormatting('pl_PL');
+      final loader = FontLoader('packages/table_core/Geist');
+      for (final weight in ['Regular', 'Medium', 'SemiBold']) {
+        loader.addFont(rootBundle.load('packages/table_core/assets/fonts/Geist-$weight.ttf'));
+      }
+      await loader.load();
+    });
+    AppColors.use(PanelPalette.dark);
+    addTearDown(tester.view.reset);
+    final button = find.byTooltip('Ważone bez pojemnika. Kliknij, żeby wybrać pojemnik');
+    // 1032: najmniejsze okno panelu (1100) bez bocznego paska.
+    for (final size in const [Size(1032, 720), Size(1424, 860), Size(1920, 1009)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            currentRestaurantProvider.overrideWithValue(
+              const PanelRestaurant(id: 'r1', name: 'Lokal', city: 'Białystok', isPro: true, role: StaffRole.owner),
+            ),
+            memberPermissionsProvider.overrideWithValue({'inventory_count'}),
+            inventoryItemsProvider.overrideWith(
+              (ref, id) async => [
+                InventoryItem.fromJson({
+                  'id': 'm',
+                  'name': 'Mąka pszenna typ 00 do pizzy',
+                  'unit': 'kg',
+                  'capacity': 50,
+                  'sort': 1,
+                  'pack_name': 'worek',
+                }),
+              ],
+            ),
+            inventoryStockProvider.overrideWith((ref, id) async => const <InventoryStock>[]),
+            inventoryContainersProvider.overrideWith(
+              (ref, id) async => const [InventoryContainer(id: 'k', name: 'Kuweta', tareG: 1250)],
+            ),
+            inventoryCountsProvider.overrideWith(
+              (ref, id) async => [
+                InventoryCount.fromJson({'id': 'c1', 'started_at': '2026-11-24T08:00:00Z', 'lines': const []}),
+              ],
+            ),
+            profileProvider.overrideWith((ref, id) async => throw StateError('bez profilu')),
+          ],
+          child: MaterialApp(
+            theme: PanelTheme.build(PanelPalette.dark),
+            home: const Scaffold(body: InventoryScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: '$size');
+      expect(tester.getSize(button).height, 40);
+      expect(tester.getSize(button).width, greaterThanOrEqualTo(40));
+      if (size.width > 1400) {
+        expect(find.descendant(of: button, matching: find.text('Bez pojemnika')), findsOneWidget, reason: '$size');
+      }
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('W pojemniku Kuweta'));
+      await tester.pumpAndSettle();
+      final weighed = find.byTooltip('Ważone w pojemniku Kuweta (${inventoryGrouped(1250)} g)');
+      expect(weighed, findsOneWidget);
+      expect(find.descendant(of: weighed, matching: find.text('−${inventoryGrouped(1250)} g')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: '$size');
+    }
+  });
 }

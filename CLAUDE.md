@@ -192,7 +192,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0126, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0127, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -390,7 +390,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Logowanie e-mailem i hasłem. Obowiązkowe 2FA dodajemy przed wydaniem.
 - Układ jak w UniFi (`shell.dart`, `sections.dart`, 0.11.0). Górny pasek: w lewym rogu sam biały stół ze znaku Table,
   bez tła i bez napisu (`TableMark` z ekranu logowania, na środku nad ikonami bocznego paska; od 0.27.0 na prośbę
-  użytkownika, wcześniej był tu lokal), grupy zakładek (`PanelSection`, `_SectionTab`: same ikony bez ramek, wybrana w kolorze akcentu z nazwą):
+  użytkownika, wcześniej był tu lokal), grupy zakładek (`PanelSection`, `_SectionTab`: same ikony bez ramek, wybrana w kolorze akcentu z nazwą;
+  `MouseRegion` jest zawsze na zewnątrz, bo gdy po wybraniu znikał razem z podpowiedzią, ikona, np. Kuchnia, zostawała
+  jaśniejsza bez myszy, 22.12.2026):
   Rezerwacje (Rezerwacje), Zamówienia (Zamówienia, Historia zamówień `/historia`, Kompletowanie `/wydanie`,
   Odbiór `/odbior`), Kuchnia (Kuchnia), Dostawy (Dostawy, Mapa `/mapa` od 14.11.2026, Flota),
   Pracownicy (Pracownicy: Zespół i Stanowiska, Grafik `/grafik`, Statystyki zespołu `/zespol`, Informacje dla
@@ -461,8 +463,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   kluczowych) i przyciskami kategorii (`SettingsCategory` w `settings_categories.dart`, adres
   `/ustawienia?kategoria=<slug>`, `PanelRoutes.settingsCategory`, ostatnio otwarta w `settingsCategoryProvider`):
   Lokal (`lokal`: widoczność w aplikacji, banner, „Dane lokalu” z kuchnią, opisem i poziomem cen, dane właściciela),
-  Godziny otwarcia (`godziny`: dzień po dniu z przełącznikiem, „Jak w poniedziałek”, dni wyjątkowe, zamknięcie
-  dnia), Rozliczenia (`rozliczenia`, od 21.12.2026: „Rozliczenie kelnerów”, `WaiterSettlementCard`; wcześniej
+  Godziny otwarcia (`godziny`: dzień po dniu z przełącznikiem, „Jak w poniedziałek”, dni wyjątkowe),
+  Rozliczenia (`rozliczenia`, od 21.12.2026: „Rozliczenie kelnerów”, `WaiterSettlementCard`; wcześniej
   „Podsumowanie dnia” z gotówką na następny dzień), Rezerwacje (`rezerwacje`:
   rezerwacje w aplikacji, zadatek), Dostawy (`dostawy`: dostawa i odbiór, płatność,
   opłata za dostawę, zamówienia z aplikacji: minimalne zamówienie, obszar, limity; platformy dostaw), Pracownicy
@@ -475,6 +477,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   „Automatyczne uruchamianie w pełnym ekranie” (`StartFullscreenNotifier`, klucz `panel_pelny_ekran_przy_starcie`).
   Bez niej panel startuje zmaksymalizowany (`main.dart`), nie w małym oknie; wyjście z pełnego ekranu kuchni wraca
   do pełnego ekranu, gdy ta opcja jest włączona. Test: `test/settings_screen_test.dart`.
+  Pełny ekran na Windows (22.12.2026, zgłoszenia ze zrzutami: „to nie jest tak zwany fullscreen”, „aplikacja otwiera
+  się w małym oknie”) robi `WindowsFullscreen` (`app/windows_fullscreen.dart`, user32 przez FFI): zdejmuje ramkę, pasek
+  tytułu i maksymalizację i rozciąga okno na cały monitor razem z paskiem zadań, a wyjście wraca do okna
+  zmaksymalizowanego. `windowManager.setFullScreen` (0.5.2) nie zdejmuje ramki oknu, które było zmaksymalizowane, więc
+  na Windows go nie używać (`setPanelFullscreen`, start: `openPanelWindow` w `platform.dart`). Małe okno na starcie
+  brało się z `Show()` w runnerze po pierwszej klatce (SW_SHOWNORMAL cofa maksymalizację): `flutter_window.cpp`
+  pokazuje okno tylko wtedy, gdy jeszcze nie jest widoczne. W pełnym ekranie panel zamyka się Alt + F4.
+  Zwinięty lewy panel ustawień zostaje zwinięty do zamknięcia programu (`settingsPanelOpenProvider`).
 - Rozszerzenia (0110, 10.12.2026, prośba użytkownika: „wszystkie zakładki z górnego panelu mają dostać możliwość
   pobrania w Ustawieniach … w stylu rozszerzeń; Management nie da się odinstalować”): Ustawienia lokalu →
   Rozszerzenia (`rozszerzenia`, `ExtensionsSection` w `features/profile/extensions_section.dart`): karty
@@ -633,8 +643,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   w siatce i karty pod wybranym dniem (`calendar_screen.dart`: `StaffEvent`, `staffCalendarProvider`,
   `CalendarEventTile`, `eventColor`); „+” przy uprawnieniu `calendar` dodaje wydarzenie (`AddEventSheet`,
   `panel_save_calendar_event` z `p_member_id`).
-  Zamknięcie dnia (0079, „Ustawienia lokalu” → „Zamknięcie dnia”, `restaurants.day_close` 00:00–08:00, co 30 min do
-  06:00 w panelu): lokal otwarty do 2 w nocy ustawia 02:00 i sprzedaż do tej godziny liczy się do poprzedniego dnia.
+  Zamknięcie dnia (0079, `restaurants.day_close` 00:00–08:00; ustawienie „Zamknięcie dnia” usunięte z panelu
+  22.12.2026, prośba użytkownika: „kiedy klikniesz »Zakończ dzień«, wtedy ma się zakończyć dzień, a nie wtedy, kiedy
+  ustawisz to w ustawieniach”; kolumna i liczenie zostały, wszystkie lokale mają 00:00): lokal otwarty do 2 w nocy ustawia 02:00 i sprzedaż do tej godziny liczy się do poprzedniego dnia.
   Baza: `private.day_close`, `private.business_day`, przesunięte `private.day_range` (podsumowanie dnia) i
   `private.month_range` (eksport, godziny i statystyki pracowników), `panel_sales_stats` i `panel_stats` dzień po
   dniu (godziny w „Sprzedaży w godzinach” zostają prawdziwe), „dziś” w `panel_kitchen_stats`; `panel_my_restaurants`
@@ -746,7 +757,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   są rozdzielone: każde zamówienie to osobny wiersz z dopiskiem „kurs z #11” (`CourierRun.group`, `joinedWith`;
   prośba: „kursy łączone rozdzielić, bo opłacone nie wchodziły do sumy”), na dole obok „Suma kursów opłaconych
   z góry” też „Suma kursów opłaconych gotówką” i „… kartą” (gotówka i karta u dostawców, `settlementTotals`),
-  domyślny okres „Dziś”.
+  domyślny okres „Dziś”. Pasek sum na dole jest jeden dla obu zakładek (`SettlementBar`, 22.12.2026, zgłoszenie:
+  „dolny panel, gdzie są sumy, dziwnie przeskakuje”): trzy miejsca stałej szerokości od prawej, ta sama wysokość także
+  przy ładowaniu (pusty), nowe kwoty przenikają bez przesuwania.
   Faktury w Inwentaryzacji (zakładka „Faktury” obok Historii, 0091, `inventory_invoices.dart`, tylko z uprawnieniem
   `inventory_edit`, bo to pieniądze; 20.11.2026, prośba użytkownika „dodać faktury w management w inwentaryzacji”):
   faktury zakupu od dostawców towaru: dostawca (z podpowiedziami z poprzednich faktur i dostaw), numer, data
@@ -924,7 +937,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   z liczbą osób (`FilterSection`: Stanowisko; Stan: Na zmianie / Aktywni / Nieaktywni / Zwolnieni, na start
   zaznaczeni Aktywni; pusta grupa nie filtruje; pola wyboru `PanelCheck` bez okrągłej poświaty po najechaniu). Panel
   zwija uchwyt na kresce między panelem a treścią (`_EdgeButton` w `SidePanelLayout`: prostokąt 20×40 z zaokrąglonymi
-  rogami, od 1.11.2026 na prośbę użytkownika, wcześniej kółko), z animacją: panel
+  rogami, od 1.11.2026 na prośbę użytkownika, wcześniej kółko; od 22.12.2026 klika się w polu 34×56 wokół niego,
+  a strzałka i ramka są jaśniejsze), z animacją: panel
   odjeżdża w lewo i gaśnie, przycisk jedzie z kreską (280 ms, przy „Ogranicz ruch” od razu). Filtry, zwinięte grupy i zwinięcie panelu są wspólne dla Pracowników i Grafiku
   (`_panelProvider`). Grafik to osobna podzakładka (`ScheduleScreen`, `/grafik`) z tym samym panelem: wybór okresu
   i „Edytuj” / „Anuluj” / „Zapisz” są w panelu zamiast „Dodaj pracownika”, siatka bez zmian. Po prawej Zespół jako
@@ -1581,7 +1595,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   razem z `inventoryNumber`) i zwykły pojemnik. Pojemniki do ważenia lokalu (`inventory_containers`, waga pustego
   w g; Składniki → „Pojemniki”, `panel_save_inventory_container`): przy wadze w spisie wybór pojemnika, wpisuje się
   wagę z pojemnikiem, a baza zapisuje bez niego (`inventory_count_lines.gross`, `tare`, `container_name`;
-  `panel_inventory_set(p_container_id)`). Spis pokazuje różnicę od stanu teraz w trakcie pisania, ale bez samego
+  `panel_inventory_set(p_container_id)`). W spisie w panelu to przycisk 40 px z obrysem i wagą sklepową
+  (`_ContainerButton`, 22.12.2026, zgłoszenie: „przycisk »Ważone bez pojemnika« jest słabo widoczny”): „Bez pojemnika”,
+  a po wyborze zielony z wagą pojemnika; w wąskim oknie sama ikona. Spis pokazuje różnicę od stanu teraz w trakcie pisania, ale bez samego
   stanu: „Powinno być” jest tylko w Historii (i w jej PDF), w spisie w panelu i w telefonie go nie ma (11.11.2026,
   prośba użytkownika).
   Próg zamówienia (0086, 11.11.2026, prośba użytkownika: „przy jakiej ilości ma powiadamiać o zamówieniu”): w oknie
@@ -1611,6 +1627,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   served) zapisuje zużycie w `inventory_movements` (ujemne, `kind = 'sale'`), anulowanie je usuwa. Stan teraz
   (`panel_inventory_stock`) = ostatnia inwentaryzacja składnika + ruchy od chwili, gdy go policzono. Historia pokazuje
   sprzedaż, dostawy, usunięcia, stan „powinno być” i różnicę. Warianty dania mają tę samą recepturę.
+  Od strony składnika (0127, 22.12.2026, prośba użytkownika: „możliwość podłączenia składnika z pozycją w menu od razu
+  przy dodawaniu i edytowaniu składnika, składnik może występować w kilku pozycjach”): okno składnika
+  (`InventoryItemDialog`) ma „Pozycje w menu” (`features/inventory/ingredient_menu_items.dart`): „Połącz” otwiera wybór
+  z wyszukiwaniem i polami wyboru w działach (`DishPickerDialog`), przy każdej pozycji ilość na porcję i jednostka. Zapis
+  `panel_set_ingredient_menu_items` (`data/ingredient_links.dart`, uprawnienie `menu_edit`, bez niego lista tylko do
+  odczytu) zastępuje połączenia tego składnika, inne składniki dań zostają. Menu wczytuje się świeże przy otwarciu
+  okna; w oknie otwartym z Menu („Nowy składnik”) tej części nie ma. Test: `test/ingredient_menu_items_test.dart`.
 
 ## TableDev i zgłoszenia błędów
 

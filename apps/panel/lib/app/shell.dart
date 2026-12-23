@@ -824,63 +824,66 @@ class _SectionTabState extends State<_SectionTab> {
         : _hovered
         ? AppColors.text
         : AppColors.textMuted;
-    final tab = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: PanelPress(
-          scale: 0.92,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _NewsDot(
-                  show: widget.dot,
-                  top: -1,
-                  right: -2,
-                  child: TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(end: color),
-                    duration: const Duration(milliseconds: 180),
-                    builder: (context, c, _) => Glyph(
-                      selected ? widget.section.icon.duotone : widget.section.icon,
-                      size: 26,
-                      color: c,
-                    ),
+    final tab = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: PanelPress(
+        scale: 0.92,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _NewsDot(
+                show: widget.dot,
+                top: -1,
+                right: -2,
+                child: TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(end: color),
+                  duration: const Duration(milliseconds: 180),
+                  builder: (context, c, _) => Glyph(
+                    selected ? widget.section.icon.duotone : widget.section.icon,
+                    size: 26,
+                    color: c,
                   ),
                 ),
-                // Nazwa wybranej grupy wysuwa się zza ikony.
-                ClipRect(
-                  child: AnimatedAlign(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: selected ? 1 : 0,
-                    duration: _duration,
-                    curve: AppMotion.easeOut,
-                    child: AnimatedOpacity(
-                      opacity: selected ? 1 : 0,
-                      duration: selected ? _duration : const Duration(milliseconds: 120),
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Text(
-                          widget.section.label,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: text.labelLarge?.copyWith(color: AppColors.accent, fontWeight: FontWeight.w600),
-                        ),
+              ),
+              // Nazwa wybranej grupy wysuwa się zza ikony.
+              ClipRect(
+                child: AnimatedAlign(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: selected ? 1 : 0,
+                  duration: _duration,
+                  curve: AppMotion.easeOut,
+                  child: AnimatedOpacity(
+                    opacity: selected ? 1 : 0,
+                    duration: selected ? _duration : const Duration(milliseconds: 120),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        widget.section.label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: text.labelLarge?.copyWith(color: AppColors.accent, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
-    return selected ? tab : Tooltip(message: widget.section.label, child: tab);
+    // Obszar myszy stoi na zewnątrz i nie zmienia miejsca w drzewie, gdy grupa zostaje wybrana albo przestaje nią być.
+    // Wcześniej powstawał wtedy od nowa, a wyjście kursora ginęło: ikona (najczęściej Kuchnia) zostawała jaśniejsza od
+    // pozostałych aż do kliknięcia (22.12.2026).
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: selected ? tab : Tooltip(message: widget.section.label, child: tab),
+    );
   }
 }
 

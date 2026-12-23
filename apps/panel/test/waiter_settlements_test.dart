@@ -181,6 +181,34 @@ void main() {
     expect(find.text('Napiwki poza gotówką, do wypłaty z kasy'), findsOneWidget);
   });
 
+  testWidgets('pasek sum stoi w miejscu przy zmianie zakładki i okresu', (tester) async {
+    for (final mode in WaiterSettlementMode.values) {
+      await _pump(tester, _Repo()..current = mode, const SettlementsScreen());
+      final bar = find.byType(SettlementBar);
+      final rect = tester.getRect(bar);
+      // Prawa krawędź ostatniej kwoty w obu zakładkach.
+      final right = tester.getTopRight(find.text('Suma kursów opłaconych z góry')).dx;
+      Future<void> still(String what) async {
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(tester.getRect(bar), rect, reason: '$what, ${mode.name}, klatka $i');
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.tap(find.text('Kelnerzy'));
+      await still('na Kelnerów');
+      final last = mode == WaiterSettlementMode.live ? 'Napiwki do wzięcia z kasy' : 'Suma rachunków';
+      expect(tester.getTopRight(find.descendant(of: bar, matching: find.text(last))).dx, moreOrLessEquals(right));
+      await tester.tap(find.text('Wczoraj'));
+      await still('inny okres');
+      await tester.tap(find.text('Dostawcy'));
+      await still('na Dostawców');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('ustawienie „Rozliczenie kelnerów” zapisuje się od razu', (tester) async {
     final repo = _Repo();
     await _pump(tester, repo, const WaiterSettlementCard(restaurantId: 'r1', editable: true));

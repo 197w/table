@@ -99,8 +99,8 @@ class SidePanelLayout extends StatelessWidget {
             ),
             if (sheetOverContent) Positioned(left: width, top: 0, bottom: 0, child: sideSheet),
             Positioned(
-              left: width - 10,
-              top: 18,
+              left: width - _EdgeButton.hitWidth / 2,
+              top: 10,
               child: _EdgeButton(open: open, onTap: onToggle),
             ),
             Positioned(
@@ -126,9 +126,14 @@ class SidePanelLayout extends StatelessWidget {
 }
 
 /// Uchwyt na kresce panelu: wąski prostokąt z zaokrąglonymi rogami (1.11.2026, prośba użytkownika; wcześniej
-/// kółko), zwija panel albo go rozwija. Bez podświetlenia tła: najechana strzałka jaśnieje.
+/// kółko), zwija panel albo go rozwija. Bez podświetlenia tła: najechana ramka jaśnieje. Klika się też tuż obok
+/// uchwytu ([hitWidth] na 56 px), a strzałka jest jasna (22.12.2026, zgłoszenie: „lewego menu w ustawieniach nie da się
+/// schować”; wcześniej pole kliknięcia miało 20 px, a strzałka była szara).
 class _EdgeButton extends StatefulWidget {
   const _EdgeButton({required this.open, required this.onTap});
+
+  /// Szerokość pola kliknięcia, na środku kreski. Nie zachodzi na treść panelu ani tabeli (odstęp od kreski 17 px).
+  static const hitWidth = 34.0;
 
   final bool open;
   final VoidCallback onTap;
@@ -149,21 +154,28 @@ class _EdgeButtonState extends State<_EdgeButton> {
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: 20,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: _hover ? AppColors.textMuted : AppColors.ringStrong),
-            ),
+          child: SizedBox(
+            width: _EdgeButton.hitWidth,
+            height: 56,
             child: Center(
-              child: Glyph(
-                widget.open ? AppIcons.caretLeft : AppIcons.caretRight,
-                size: 13,
-                color: _hover ? AppColors.text : AppColors.textMuted,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: 20,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceRaised,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: _hover ? AppColors.text : AppColors.textMuted),
+                ),
+                child: Center(
+                  child: Glyph(
+                    widget.open ? AppIcons.caretLeft : AppIcons.caretRight,
+                    size: 14,
+                    color: AppColors.text,
+                  ),
+                ),
               ),
             ),
           ),

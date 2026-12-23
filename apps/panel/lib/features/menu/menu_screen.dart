@@ -1357,7 +1357,7 @@ class _ItemSheetState extends ConsumerState<_ItemSheet> {
   Future<void> _newIngredient() async {
     final id = await showDialog<String>(
       context: context,
-      builder: (_) => InventoryItemDialog(restaurantId: widget.restaurantId, canDelete: false),
+      builder: (_) => InventoryItemDialog(restaurantId: widget.restaurantId, canDelete: false, menuLinks: false),
     );
     if (id == null || !mounted) return;
     ref.invalidate(inventoryItemsProvider(widget.restaurantId));

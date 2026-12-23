@@ -89,6 +89,15 @@ void main() {
     expect(SettingsCategory.venue.match('zadatek'), isNull);
   });
 
+  testWidgets('dzień kończy tylko „Zakończ dzień”: w ustawieniach nie ma „Zamknięcia dnia”', (tester) async {
+    for (final c in SettingsCategory.values) {
+      expect(c.match('zamkniecie dnia'), isNull, reason: c.label);
+    }
+    await _open(tester, category: SettingsCategory.hours);
+    expect(find.text('Dni wyjątkowe'), findsWidgets);
+    expect(find.text('Zamknięcie dnia'), findsNothing);
+  });
+
   test('strefy opłaty: te same zasady co w bazie', () {
     final (ok, error) = validateFeeTiers([('3', '5'), ('6,5', '8,50'), ('10', '12')]);
     expect(error, isNull);

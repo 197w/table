@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
@@ -34,76 +36,129 @@ List<WaiterBill> filterWaiterBills(List<WaiterBill> bills, {Set<String> members 
   ];
 }
 
-/// Pasek sum na dole Rozliczeń: po lewej liczba, po prawej kwoty z podpisami.
-class SettlementBar extends StatelessWidget {
-  const SettlementBar({super.key, required this.summary, required this.sums});
+/// Jedna kwota na pasku sum.
+typedef SettlementSum = ({String label, int grosze, String hint, Color? color});
 
+/// Pasek sum na dole Rozliczeń: po lewej liczba, po prawej kwoty z podpisami. Ten sam pasek stoi pod Dostawcami
+/// i Kelnerami (22.12.2026, zgłoszenie: „dolny panel, gdzie są sumy, dziwnie przeskakuje”): zawsze ma trzy miejsca tej
+/// samej szerokości, liczone od prawej, i tę samą wysokość, także zanim dane przyjdą, a przy zmianie zakładki stare
+/// kwoty przechodzą w nowe bez przesuwania.
+class SettlementBar extends StatelessWidget {
+  const SettlementBar({super.key, required this.view, required this.summary, required this.sums});
+
+  /// Co pokazuje pasek (zakładka i sposób rozliczenia). Zmiana przenika, nowe kwoty w tym samym widoku nie.
+  final Object view;
   final String summary;
-  final List<({String label, int grosze, String hint, Color? color})> sums;
+
+  /// Najwyżej trzy kwoty, najważniejsza na końcu. Null: dane się ładują, pasek jest pusty.
+  final List<SettlementSum>? sums;
+
+  static const _slots = 3;
+  static const _slotWidth = 232.0;
+  static const _gap = 20.0;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final sums = this.sums;
+    final muted = text.labelMedium?.copyWith(color: AppColors.textMuted);
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 32, 14),
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.ringStrong)),
       ),
-      child: Row(
-        children: [
-          Text(summary, style: text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular)),
-          const Spacer(),
-          for (final s in sums) ...[
-            const SizedBox(width: 28),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : PanelMotion.tab,
+        layoutBuilder: (current, previous) => Stack(alignment: Alignment.center, children: [...previous, ?current]),
+        child: LayoutBuilder(
+          key: ValueKey((view, sums != null)),
+          builder: (context, box) {
+            // W wąskim oknie miejsca maleją po równo, a liczba po lewej zostaje.
+            final slot = math.min(_slotWidth, (box.maxWidth - 120) / _slots - _gap);
+            // Kwoty stoją przy prawej krawędzi: gdy są dwie, puste jest pierwsze miejsce.
+            final empty = _slots - (sums?.length ?? 0);
+            return Row(
               children: [
-                Text(s.label, style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
-                Text(
-                  Fmt.price(s.grosze),
-                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, color: s.color, fontFeatures: _tabular),
+                Expanded(
+                  child: Text(
+                    sums == null ? '' : summary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
+                  ),
                 ),
-                Text(s.hint, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                for (var i = 0; i < _slots; i++) ...[
+                  const SizedBox(width: _gap),
+                  SizedBox(
+                    width: slot,
+                    child: _Sum(sum: i < empty ? null : sums![i - empty], muted: muted),
+                  ),
+                ],
               ],
-            ),
-          ],
-        ],
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-/// Sumy kelnerów na dole: na bieżąco napiwki do wzięcia z kasy, na koniec dnia suma zamkniętych rachunków z gotówką
-/// do oddania.
-class WaiterTotalsBar extends StatelessWidget {
-  const WaiterTotalsBar({super.key, required this.mode, required this.waiters});
+/// Miejsce na kwotę. Puste zajmuje tyle samo.
+class _Sum extends StatelessWidget {
+  const _Sum({required this.sum, required this.muted});
 
-  final WaiterSettlementMode mode;
-  final List<WaiterSettlement> waiters;
+  final SettlementSum? sum;
+  final TextStyle? muted;
 
   @override
   Widget build(BuildContext context) {
-    int sum(int Function(WaiterSettlement) of) => waiters.fold(0, (s, w) => s + of(w));
-    final bills = sum((w) => w.bills.length);
-    final due = sum((w) => w.dueGrosze);
-    final tips = sum((w) => w.tipGrosze);
-    final cash = sum((w) => w.amountBy(PaymentMethod.cash));
-    return SettlementBar(
-      summary: billsText(bills),
-      sums: switch (mode) {
-        WaiterSettlementMode.live => [
-          (label: 'Suma rachunków', grosze: due, hint: billsText(bills), color: null),
-          (label: 'Napiwki do wzięcia z kasy', grosze: tips, hint: 'razem dla kelnerów', color: _tipColor),
-        ],
-        WaiterSettlementMode.dayEnd => [
-          (label: 'Napiwki', grosze: tips, hint: 'zostają u kelnerów', color: null),
-          (label: 'Gotówka do oddania', grosze: cash, hint: 'z rachunków', color: null),
-          (label: 'Suma rachunków', grosze: due, hint: billsText(bills), color: _tipColor),
-        ],
-      },
+    final text = Theme.of(context).textTheme;
+    // Długi podpis („Suma kursów opłaconych gotówką”) w wąskim oknie maleje, zamiast tracić końcówkę.
+    Widget line(String value, TextStyle? style) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(value, maxLines: 1, style: style),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        line(sum?.label ?? ' ', muted),
+        line(
+          sum == null ? ' ' : Fmt.price(sum!.grosze),
+          text.titleLarge?.copyWith(fontWeight: FontWeight.w600, color: sum?.color, fontFeatures: _tabular),
+        ),
+        line(sum?.hint ?? ' ', text.bodySmall?.copyWith(color: AppColors.textMuted)),
+      ],
     );
   }
+}
+
+/// Pasek sum pod Kelnerami. [waiters] null: dane się ładują.
+SettlementBar waiterTotalsBar({required WaiterSettlementMode mode, required List<WaiterSettlement>? waiters}) {
+  int sum(int Function(WaiterSettlement) of) => (waiters ?? const []).fold(0, (s, w) => s + of(w));
+  final bills = sum((w) => w.bills.length);
+  final due = sum((w) => w.dueGrosze);
+  final tips = sum((w) => w.tipGrosze);
+  final cash = sum((w) => w.amountBy(PaymentMethod.cash));
+  return SettlementBar(
+    view: mode,
+    summary: billsText(bills),
+    sums: waiters == null
+        ? null
+        : switch (mode) {
+            WaiterSettlementMode.live => [
+              (label: 'Suma rachunków', grosze: due, hint: billsText(bills), color: null),
+              (label: 'Napiwki do wzięcia z kasy', grosze: tips, hint: 'razem dla kelnerów', color: _tipColor),
+            ],
+            WaiterSettlementMode.dayEnd => [
+              (label: 'Napiwki', grosze: tips, hint: 'zostają u kelnerów', color: null),
+              (label: 'Gotówka do oddania', grosze: cash, hint: 'z rachunków', color: null),
+              (label: 'Suma rachunków', grosze: due, hint: billsText(bills), color: _tipColor),
+            ],
+          },
+  );
 }
 
 /// Kelnerzy jako tabela. Ostatnia kolumna to wynik rozliczenia według ustawienia lokalu. Kliknięcie otwiera rachunki.

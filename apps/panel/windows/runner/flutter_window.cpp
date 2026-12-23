@@ -27,8 +27,13 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  // Okno pokazuje main.dart (window_manager): na całe okno albo na pełnym
+  // ekranie. Show() to SW_SHOWNORMAL, które przywraca zmaksymalizowane okno do
+  // małego, więc tutaj tylko wtedy, gdy okna jeszcze nie widać.
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!::IsWindowVisible(this->GetHandle())) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is

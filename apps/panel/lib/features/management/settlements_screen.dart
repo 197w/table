@@ -277,7 +277,7 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
               ),
             ),
           ),
-          WaiterTotalsBar(mode: mode, waiters: shown),
+          waiterTotalsBar(mode: mode, waiters: async.hasValue ? shown : null),
         ],
       ),
       endSheet: open == null
@@ -374,7 +374,7 @@ class _SettlementsScreenState extends ConsumerState<SettlementsScreen> {
             ),
           ),
         ),
-        _TotalsBar(totals: totals),
+        _totalsBar(async.hasValue ? totals : null),
       ],
     );
 
@@ -561,12 +561,8 @@ class _RunRow extends StatelessWidget {
 
 /// Na dole: sumy kursów po filtrach: opłaconych gotówką i kartą u dostawców (do rozliczenia z nimi) oraz opłaconych
 /// z góry.
-class _TotalsBar extends StatelessWidget {
-  const _TotalsBar({required this.totals});
-
-  final SettlementTotals totals;
-
-  String _runs(int n) {
+SettlementBar _totalsBar(SettlementTotals? totals) {
+  String runs(int n) {
     if (n == 1) return '1 kurs';
     final mod10 = n % 10;
     final mod100 = n % 100;
@@ -574,28 +570,30 @@ class _TotalsBar extends StatelessWidget {
     return '$n kursów';
   }
 
-  @override
-  Widget build(BuildContext context) => SettlementBar(
-    summary: '${_runs(totals.paidRuns + totals.unpaidRuns)} · ${totals.orders} zam.',
-    sums: [
-      (
-        label: 'Suma kursów opłaconych gotówką',
-        grosze: totals.cashGrosze,
-        hint: _runs(totals.cashRuns),
-        color: _unpaidColor,
-      ),
-      (
-        label: 'Suma kursów opłaconych kartą',
-        grosze: totals.cardGrosze,
-        hint: _runs(totals.cardRuns),
-        color: _unpaidColor,
-      ),
-      (
-        label: 'Suma kursów opłaconych z góry',
-        grosze: totals.paidGrosze,
-        hint: _runs(totals.paidRuns),
-        color: _paidColor,
-      ),
-    ],
+  return SettlementBar(
+    view: SettlementTab.couriers,
+    summary: totals == null ? '' : '${runs(totals.paidRuns + totals.unpaidRuns)} · ${totals.orders} zam.',
+    sums: totals == null
+        ? null
+        : [
+            (
+              label: 'Suma kursów opłaconych gotówką',
+              grosze: totals.cashGrosze,
+              hint: runs(totals.cashRuns),
+              color: _unpaidColor,
+            ),
+            (
+              label: 'Suma kursów opłaconych kartą',
+              grosze: totals.cardGrosze,
+              hint: runs(totals.cardRuns),
+              color: _unpaidColor,
+            ),
+            (
+              label: 'Suma kursów opłaconych z góry',
+              grosze: totals.paidGrosze,
+              hint: runs(totals.paidRuns),
+              color: _paidColor,
+            ),
+          ],
   );
 }

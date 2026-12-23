@@ -20,12 +20,11 @@ enum SettingsCategory {
     'Firma',
     'Dane lokalu',
   ]),
-  hours('godziny', 'Godziny otwarcia', 'Godziny, dni wyjątkowe i zamknięcie dnia', AppIcons.clock, [
+  hours('godziny', 'Godziny otwarcia', 'Godziny i dni wyjątkowe', AppIcons.clock, [
     'Godziny otwarcia',
     'Dni wyjątkowe',
     'Święto',
     'Zamknięte',
-    'Zamknięcie dnia',
     'Po północy',
   ]),
   // Rozliczenia (0126, 21.12.2026, prośba użytkownika; wcześniej „Podsumowanie dnia” z gotówką na następny dzień).
