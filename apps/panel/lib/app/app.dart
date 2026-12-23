@@ -15,6 +15,7 @@ import '../features/deliveries/delivery_map_screen.dart';
 import '../features/fleet/fleet_screen.dart';
 import '../features/floor/floor_screen.dart';
 import '../features/inventory/inventory_screen.dart';
+import '../features/invoices/invoices_screen.dart';
 import '../features/kitchen/kitchen_screen.dart';
 import '../features/management/day_screen.dart';
 import '../features/management/discounts_screen.dart';
@@ -215,6 +216,7 @@ GoRouter _buildRouter(
           _page(PanelRoutes.deliveries, const DeliveriesScreen()),
           _page(PanelRoutes.deliveryMap, const DeliveryMapScreen()),
           _page(PanelRoutes.pickup, const DeliveriesScreen(kind: OrderKind.pickup)),
+          _page(PanelRoutes.invoices, const InvoicesScreen()),
           _page(PanelRoutes.fleet, const FleetScreen()),
           _page(PanelRoutes.kitchen, const KitchenScreen()),
           _page(PanelRoutes.serving, const ServingScreen()),
@@ -285,6 +287,7 @@ abstract final class PanelRoutes {
   static const kitchen = '/kuchnia';
   static const serving = '/wydanie';
   static const pickup = '/odbior';
+  static const invoices = '/faktury';
   static const staff = '/pracownicy';
   static const schedule = '/grafik';
   static const teamStats = '/zespol';
@@ -321,6 +324,8 @@ const _routePermissions = {
   PanelRoutes.kitchen: {'kitchen'},
   PanelRoutes.serving: {'serving'},
   PanelRoutes.pickup: {'orders'},
+  // Faktury zakupu: to samo uprawnienie, co w Inwentaryzacji, skąd przyszły (23.12.2026).
+  PanelRoutes.invoices: {'inventory_edit'},
   PanelRoutes.floor: {'floor_edit'},
   // W Pracownikach każda część ma własne uprawnienie: zespół, loginy, stanowiska. Grafik jest osobną podzakładką.
   PanelRoutes.staff: {'staff', 'staff_logins', 'positions'},
@@ -359,6 +364,7 @@ const panelTabLabels = {
   PanelRoutes.kitchen: 'Kuchnia',
   PanelRoutes.serving: 'Kompletowanie',
   PanelRoutes.pickup: 'Odbiór',
+  PanelRoutes.invoices: 'Faktury',
   PanelRoutes.floor: 'Edycja sali',
   PanelRoutes.staff: 'Pracownicy',
   PanelRoutes.schedule: 'Grafik',

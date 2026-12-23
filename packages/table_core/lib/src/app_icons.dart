@@ -84,6 +84,7 @@ abstract final class AppIcons {
   static const cashRegister = AppIconData('assets/icons/cash-register.svg');
   static const clockUser = AppIconData('assets/icons/clock-user.svg');
   static const coins = AppIconData('assets/icons/coins.svg');
+  static const fileText = AppIconData('assets/icons/file-text.svg');
   static const fileArrowDown = AppIconData('assets/icons/file-arrow-down.svg');
   static const fileCsv = AppIconData('assets/icons/file-csv.svg');
   static const handCoins = AppIconData('assets/icons/hand-coins.svg');

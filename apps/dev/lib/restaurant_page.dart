@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
+import 'package:table_panel/data/address_lookup.dart' show AddressMatch;
 import 'package:table_panel/data/models.dart' show PanelRestaurant;
 import 'package:table_panel/features/staff/team_stats_screen.dart' show TeamStatsScreen;
 import 'package:table_panel/features/stats/stats_screen.dart' show StatsScreen;
@@ -184,9 +185,10 @@ class _RestaurantPageState extends State<RestaurantPage> {
       title: 'Zweryfikować ${d.restaurant.name}?',
       message:
           'Lokal przejdzie weryfikację Table. Widoczność w aplikacji włączy potem sam lokal, gdy doda banner. '
-          'Wklej położenie z mapy, jeśli to z rejestracji jest niedokładne.',
+          'Położenie bierzemy z bazy adresów; popraw je, jeśli lokal jest gdzie indziej.',
       action: 'Zweryfikuj',
       coordinates: true,
+      address: widget.repository.findAddress(d.restaurant.address ?? '', d.restaurant.city ?? ''),
       currentLat: d.lat,
       currentLng: d.lng,
     ),
@@ -231,6 +233,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     required String action,
     bool destructive = false,
     bool coordinates = false,
+    Future<AddressMatch?>? address,
     double? currentLat,
     double? currentLng,
   }) => showDialog<Decision>(
@@ -241,6 +244,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
       action: action,
       destructive: destructive,
       coordinates: coordinates,
+      address: address,
       current: currentLat == null || currentLng == null ? null : '$currentLat, $currentLng',
     ),
   );
@@ -747,6 +751,7 @@ class DecisionDialog extends StatefulWidget {
     required this.action,
     this.destructive = false,
     this.coordinates = false,
+    this.address,
     this.current,
   });
 
@@ -755,6 +760,9 @@ class DecisionDialog extends StatefulWidget {
   final String action;
   final bool destructive;
   final bool coordinates;
+
+  /// Położenie z bazy adresów (0128): wpisuje się samo, jeśli nikt nie zdążył wkleić innego.
+  final Future<AddressMatch?>? address;
 
   /// Obecne położenie lokalu (podpowiedź w polu).
   final String? current;
@@ -767,6 +775,18 @@ class _DecisionDialogState extends State<DecisionDialog> {
   final _coords = TextEditingController();
   final _note = TextEditingController();
   String? _coordsError;
+  AddressMatch? _match;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.address?.then((match) {
+      if (!mounted || match == null || _coords.text.isNotEmpty) return;
+      setState(() => _match = match);
+      _coords.text =
+          '${match.point.latitude.toStringAsFixed(6)}, ${match.point.longitude.toStringAsFixed(6)}';
+    });
+  }
 
   @override
   void dispose() {
@@ -810,6 +830,7 @@ class _DecisionDialogState extends State<DecisionDialog> {
                 decoration: InputDecoration(
                   labelText: 'Położenie (opcjonalnie)',
                   hintText: widget.current ?? '53.1325, 23.1688',
+                  helperText: _match == null ? null : 'Według adresu: ${_match!.label}',
                   errorText: _coordsError,
                 ),
               ),

@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 import 'package:table_panel/app/panel_theme.dart';
+import 'package:table_panel/data/address_lookup.dart';
 import 'package:table_panel/data/models.dart';
 import 'package:table_panel/data/providers.dart';
 import 'package:table_panel/data/repository.dart';
+import 'package:table_panel/data/restaurant_location.dart';
 import 'package:table_panel/features/profile/delivery_fee_card.dart';
 import 'package:table_panel/features/profile/profile_screen.dart';
 
@@ -18,6 +20,12 @@ class _Repo implements PanelRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Bez sieci: adresu nie ma w bazie adresów.
+class _NoAddress extends AddressFinder {
+  @override
+  Future<AddressMatch?> find({required String address, required String city}) async => null;
 }
 
 const _restaurant = PanelRestaurant(
@@ -64,6 +72,8 @@ Future<_Repo> _open(WidgetTester tester, {SettingsCategory? category, List<Deliv
         restaurantsProvider.overrideWith((ref) async => [_restaurant]),
         profileProvider('r1').overrideWith((ref) async => _profile(tiers: tiers)),
         exceptionsProvider('r1').overrideWith((ref) async => const []),
+        restaurantLocationProvider('r1').overrideWith((ref) async => null),
+        addressFinderProvider.overrideWithValue(_NoAddress()),
         ownerDetailsProvider('r1').overrideWith((ref) async => const OwnerDetails(ownerName: 'Anna Nowak')),
       ],
       child: MaterialApp(

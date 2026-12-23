@@ -10,6 +10,7 @@ import 'package:table_panel/shared/panel_widgets.dart' show PanelMotion, PanelPr
 
 import 'data.dart';
 import 'integrations_screen.dart';
+import 'login_email.dart';
 import 'reports_screen.dart';
 import 'restaurants_screen.dart';
 import 'site_requests_screen.dart';
@@ -157,9 +158,12 @@ class _WorkClockState extends State<WorkClock> {
 }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.repository});
+  const LoginScreen({super.key, required this.repository, this.emails = const LoginEmailStore()});
 
   final DevRepository repository;
+
+  /// Pamięć ostatniego e-maila (w testach udawana).
+  final LoginEmailStore emails;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -168,12 +172,32 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fillEmail());
+  }
+
+  /// Wpisuje e-mail z ostatniego logowania i stawia kursor w pierwszym pustym polu.
+  Future<void> _fillEmail() async {
+    final saved = await widget.emails.load();
+    if (!mounted) return;
+    // Ktoś mógł już zacząć pisać: wtedy pole zostaje jego.
+    if (_email.text.isNotEmpty) return;
+    if (saved != null) _email.text = saved;
+    (saved == null ? _emailFocus : _passwordFocus).requestFocus();
+  }
 
   @override
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -183,6 +207,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     setState(() => _busy = true);
+    unawaited(widget.emails.save(_email.text));
     try {
       await widget.repository.signIn(_email.text, _password.text);
     } catch (e) {
@@ -219,6 +244,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 24),
                 TextField(
                   controller: _email,
+                  focusNode: _emailFocus,
                   autofillHints: const [AutofillHints.email],
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(labelText: 'E-mail'),
@@ -227,6 +253,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: _password,
+                  focusNode: _passwordFocus,
                   obscureText: true,
                   autofillHints: const [AutofillHints.password],
                   decoration: const InputDecoration(labelText: 'Hasło'),

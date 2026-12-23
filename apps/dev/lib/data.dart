@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:table_core/table_core.dart' show AppFailure;
+import 'package:table_panel/data/address_lookup.dart';
 
 /// Aplikacje Table, z których przychodzą zgłoszenia (`bug_reports.app`).
 enum ReportApp {
@@ -1740,6 +1741,21 @@ class DevRepository {
   Future<void> verifyRestaurant(String id, {double? lat, double? lng, String? note}) => _db.rpc<void>(
     'dev_verify_restaurant',
     params: {'p_restaurant_id': id, 'p_lat': lat, 'p_lng': lng, 'p_note': note},
+  );
+
+  /// Położenie adresu lokalu w państwowej bazie adresów (0128). Null: nie ma takiego adresu albo baza nie odpowiada.
+  Future<AddressMatch?> findAddress(String address, String city) async {
+    try {
+      return await AddressFinder().find(address: address, city: city);
+    } on AddressLookupUnavailable {
+      return null;
+    }
+  }
+
+  /// Położenie lokalu na mapie (0128): od niego liczą się odległości dostaw i „W pobliżu” w Table.
+  Future<void> setRestaurantLocation(String id, {required double lat, required double lng}) => _db.rpc<void>(
+    'dev_set_restaurant_location',
+    params: {'p_restaurant_id': id, 'p_lat': lat, 'p_lng': lng},
   );
 
   /// Ręczne dodanie lokalu (0121, 17.12.2026): plan Free, nieukryty, czeka na weryfikację. Kuchnia pusta = „Inna”,

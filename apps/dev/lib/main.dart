@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:table_core/table_core.dart';
+import 'package:table_panel/app/platform.dart' show openPanelWindow;
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
@@ -21,6 +22,16 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pl_PL');
   Intl.defaultLocale = 'pl_PL';
+
+  // Okno otwiera się od razu na cały ekran, tak samo jak panel restauracji (23.12.2026, prośba użytkownika: „zrób takie
+  // samo otwieranie TableDev, co poprzednio robiliśmy z Table”; wcześniej małe okno w lewym górnym rogu).
+  if (Platform.isWindows || Platform.isMacOS) {
+    await windowManager.ensureInitialized();
+    await windowManager.waitUntilReadyToShow(
+      const WindowOptions(size: Size(1440, 900), minimumSize: Size(1100, 720), center: true, title: 'TableDev'),
+      () => openPanelWindow(fullscreen: false),
+    );
+  }
 
   if (!Env.isConfigured) {
     runApp(const _MissingConfigApp());
@@ -51,7 +62,6 @@ Future<void> main() async {
   Future<void> start() async {
     // Zamknięcie okna najpierw kończy sesję pracy i wylogowuje, potem zamyka TableDev.
     if (Platform.isWindows || Platform.isMacOS) {
-      await windowManager.ensureInitialized();
       await windowManager.setPreventClose(true);
       windowManager.addListener(_SignOutOnClose(repository));
     }

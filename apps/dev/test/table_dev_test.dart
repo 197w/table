@@ -7,12 +7,14 @@ import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
 import 'package:table_core/table_core.dart';
 import 'package:table_dev/app.dart';
 import 'package:table_dev/integrations_screen.dart';
+import 'package:table_dev/login_email.dart';
 import 'package:table_dev/remote_control.dart';
 import 'package:table_dev/reports_screen.dart';
 import 'package:table_dev/restaurants_screen.dart' show AddRestaurantSheet;
 import 'package:table_dev/team_stats_screen.dart';
 import 'package:table_dev/ui.dart' show DevAccess;
 import 'package:table_panel/app/updater.dart' show availableUpdateProvider;
+import 'package:table_panel/data/address_lookup.dart' show AddressMatch, LatLng;
 import 'package:table_panel/data/models.dart' show PanelRestaurant;
 import 'package:table_panel/data/providers.dart';
 import 'package:table_panel/shared/side_panel.dart' show ChoiceCard, PanelCheck, SheetField, SideSheetFrame;
@@ -173,6 +175,19 @@ class _FakeRepo extends DevRepository {
     calls.add('search:$query');
     return [DevRestaurant.fromJson(_card('r3', 'Bistro Nowe', verified: verified, addedBy: _addedByTeam))];
   }
+
+  /// Adres znaleziony w bazie adresów (null: brak).
+  AddressMatch? address;
+
+  @override
+  Future<AddressMatch?> findAddress(String address, String city) async {
+    calls.add('address:$address|$city');
+    return this.address;
+  }
+
+  @override
+  Future<void> setRestaurantLocation(String id, {required double lat, required double lng}) async =>
+      calls.add('location:$id:$lat:$lng');
 
   @override
   Future<String> addRestaurant({
@@ -608,6 +623,17 @@ class _FakeRepo extends DevRepository {
 }
 
 /// [app]: [child] to cała aplikacja z własnym `MaterialApp` (np. [TableDevApp]).
+/// Pamięć e-maila bez komputera.
+class _FakeEmails extends LoginEmailStore {
+  String? saved;
+
+  @override
+  Future<String?> load() async => saved;
+
+  @override
+  Future<void> save(String email) async => saved = email.trim();
+}
+
 Future<void> _boot(WidgetTester tester, Widget child, {Size size = const Size(1400, 1000), bool app = false}) async {
   await initializeDateFormatting('pl_PL');
   await tester.runAsync(() async {
@@ -748,6 +774,7 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Zweryfikuj')));
     await tester.pumpAndSettle();
     expect(repo.calls, contains('verify:r3:53.1325:23.1688:NIP sprawdzony'));
+    expect(repo.calls, contains('address:Lipowa 12|Białystok'));
     // Zweryfikowany znika z „Do sprawdzenia”, a liczba w pasku spada.
     expect(find.byTooltip('Zgłoszenia · czeka: 1'), findsOneWidget);
     await tester.tap(find.text('Zgłoszenia').last);
@@ -761,6 +788,20 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Włącz Pro')));
     await tester.pumpAndSettle();
     expect(repo.calls, contains('pro:p1:null'));
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('weryfikacja: położenie według adresu wpisuje się samo', (tester) async {
+    final repo = _FakeRepo()..address = (point: const LatLng(53.13201, 23.15502), label: 'Lipowa 12, 15-427 Białystok');
+    await _boot(tester, DevShell(repository: repo, initial: DevTab.requests));
+    await tester.tap(find.text('Bistro Nowe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Zweryfikuj'));
+    await tester.pumpAndSettle();
+    expect(find.text('Według adresu: Lipowa 12, 15-427 Białystok'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Zweryfikuj')));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('verify:r3:53.13201:23.15502:null'));
     await tester.pump(const Duration(seconds: 10));
   });
 
@@ -877,6 +918,30 @@ void main() {
     expect(find.text('To konto nie ma dostępu do TableDev'), findsOneWidget);
     expect(find.textContaining('Zespół → Pracownicy'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('logowanie: e-mail z ostatniego logowania wpisany od razu, kursor w haśle', (tester) async {
+    final emails = _FakeEmails();
+    TextField field(String label) => tester.widget<TextField>(find.widgetWithText(TextField, label));
+    bool focused(String label) => field(label).focusNode!.hasFocus;
+
+    // Pierwszy raz: puste pola, kursor w e-mailu; e-mail zapamiętuje się przy „Zaloguj się”.
+    await _boot(tester, LoginScreen(repository: _FakeRepo(), emails: emails));
+    expect(field('E-mail').controller!.text, isEmpty);
+    expect(focused('E-mail'), isTrue);
+    await tester.enterText(find.widgetWithText(TextField, 'E-mail'), ' ola@table.pl ');
+    await tester.enterText(find.widgetWithText(TextField, 'Hasło'), 'x');
+    await tester.tap(find.widgetWithText(FilledButton, 'Zaloguj się'));
+    await tester.pumpAndSettle();
+    expect(emails.saved, 'ola@table.pl');
+
+    // Następnym razem e-mail już jest, a kursor stoi w pustym haśle.
+    await tester.pumpWidget(const SizedBox());
+    await _boot(tester, LoginScreen(repository: _FakeRepo(), emails: emails));
+    expect(field('E-mail').controller!.text, 'ola@table.pl');
+    expect(field('Hasło').controller!.text, isEmpty);
+    expect(focused('Hasło'), isTrue);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('pracownicy: układ jak w panelu, nowe konto ze stanowiskiem, zmiana stanowiska, hasło i usunięcie', (tester) async {
@@ -1192,7 +1257,8 @@ void main() {
   });
 
   testWidgets('wyszukiwarka: dodaj lokal w oknie z prawej, błędy przy polach i zapis', (tester) async {
-    final repo = _FakeRepo();
+    final repo = _FakeRepo()
+      ..address = (point: const LatLng(53.1325, 23.1601), label: 'Lipowa 5, 15-424 Białystok');
     await _boot(tester, DevShell(repository: repo));
     Finder field(String label) =>
         find.descendant(of: find.widgetWithText(SheetField, label), matching: find.byType(TextField));
@@ -1240,6 +1306,8 @@ void main() {
       repo.calls,
       contains('restaurant:add:Pierogi u Ani|Białystok|Lipowa 5|85 111 22 33|inna|542-000-00-00|ania@example.pl'),
     );
+    // Punkt na mapie od razu według wpisanego adresu.
+    expect(repo.calls, containsAllInOrder(['address:Lipowa 5|Białystok', 'location:r9:53.1325:23.1601']));
     // Po zapisie okno się zamyka, a lokal jest od razu na liście wyszukiwania.
     expect(find.text('Nowy lokal'), findsNothing);
     expect(repo.calls, contains('search:Pierogi u Ani'));

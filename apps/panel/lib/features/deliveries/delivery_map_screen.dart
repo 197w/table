@@ -492,7 +492,7 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
                         point: map.restaurant!,
                         width: 40,
                         height: 40,
-                        child: Tooltip(message: map.restaurantName, child: const _RestaurantPin()),
+                        child: Tooltip(message: map.restaurantName, child: const RestaurantPin()),
                       ),
                     for (final c in courses)
                       for (final o in c.orders)
@@ -557,16 +557,16 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
               right: 12,
               child: Column(
                 children: [
-                  _MapButton(icon: AppIcons.cornersOut, tooltip: 'Pokaż wszystko', onTap: () => _fitAll(map)),
+                  MapButton(icon: AppIcons.cornersOut, tooltip: 'Pokaż wszystko', onTap: () => _fitAll(map)),
                   const SizedBox(height: 6),
-                  _MapButton(icon: AppIcons.plus, tooltip: 'Przybliż', onTap: () => _zoom(1)),
+                  MapButton(icon: AppIcons.plus, tooltip: 'Przybliż', onTap: () => _zoom(1)),
                   const SizedBox(height: 6),
-                  _MapButton(icon: AppIcons.minus, tooltip: 'Oddal', onTap: () => _zoom(-1)),
+                  MapButton(icon: AppIcons.minus, tooltip: 'Oddal', onTap: () => _zoom(-1)),
                 ],
               ),
             ),
             if (!mapbox.configured) const Center(child: _NoKey()),
-            if (mapbox.configured) const Positioned(right: 8, bottom: 8, child: _Attribution()),
+            if (mapbox.configured) const Positioned(right: 8, bottom: 8, child: MapAttribution()),
           ],
         ),
       ),
@@ -1065,8 +1065,8 @@ class _MapChip extends StatelessWidget {
   }
 }
 
-class _MapButton extends StatelessWidget {
-  const _MapButton({required this.icon, required this.tooltip, required this.onTap});
+class MapButton extends StatelessWidget {
+  const MapButton({super.key, required this.icon, required this.tooltip, required this.onTap});
 
   final AppIconData icon;
   final String tooltip;
@@ -1135,8 +1135,8 @@ class _NoKey extends StatelessWidget {
 }
 
 /// Oznaczenie danych mapy wymagane przez Mapbox.
-class _Attribution extends StatelessWidget {
-  const _Attribution();
+class MapAttribution extends StatelessWidget {
+  const MapAttribution({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -1158,8 +1158,8 @@ class _Attribution extends StatelessWidget {
   }
 }
 
-class _RestaurantPin extends StatelessWidget {
-  const _RestaurantPin();
+class RestaurantPin extends StatelessWidget {
+  const RestaurantPin({super.key});
 
   @override
   Widget build(BuildContext context) {

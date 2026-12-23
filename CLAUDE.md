@@ -192,7 +192,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0127, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0128, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -234,6 +234,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   wykresu zamiast kwadratu w tle.
   Własne ikony do drukarek i edytora etykiet (6.11.2026, rysowane ręcznie w stylu Phosphor): `printer`, `text-t`,
   `text-b`, `text-align-left/center/right`, `line-segment`, `image`.
+  Faktury mają `file-text`, bo ikona `invoice` z Phosphor ma znak dolara.
 - `apps/guest/lib`: `app` (router, dolne menu, preferencje), `core` (mapy, lokalizacja), `data`, `features`
   (m.in. `ordering`: zamawianie z dostawą i na wynos).
   Odkrywaj (`features/discover`, nowy wygląd z 10.2026): powitanie na całą szerokość, wyszukiwarka
@@ -394,7 +395,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `MouseRegion` jest zawsze na zewnątrz, bo gdy po wybraniu znikał razem z podpowiedzią, ikona, np. Kuchnia, zostawała
   jaśniejsza bez myszy, 22.12.2026):
   Rezerwacje (Rezerwacje), Zamówienia (Zamówienia, Historia zamówień `/historia`, Kompletowanie `/wydanie`,
-  Odbiór `/odbior`), Kuchnia (Kuchnia), Dostawy (Dostawy, Mapa `/mapa` od 14.11.2026, Flota),
+  Odbiór `/odbior`, Faktury `/faktury` od 23.12.2026), Kuchnia (Kuchnia), Dostawy (Dostawy, Mapa `/mapa` od 14.11.2026, Flota),
   Pracownicy (Pracownicy: Zespół i Stanowiska, Grafik `/grafik`, Statystyki zespołu `/zespol`, Informacje dla
   pracowników `/informacje`),
   Baza klientów (Klienci `/klienci`, Opinie),
@@ -760,15 +761,38 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   domyślny okres „Dziś”. Pasek sum na dole jest jeden dla obu zakładek (`SettlementBar`, 22.12.2026, zgłoszenie:
   „dolny panel, gdzie są sumy, dziwnie przeskakuje”): trzy miejsca stałej szerokości od prawej, ta sama wysokość także
   przy ładowaniu (pusty), nowe kwoty przenikają bez przesuwania.
-  Faktury w Inwentaryzacji (zakładka „Faktury” obok Historii, 0091, `inventory_invoices.dart`, tylko z uprawnieniem
-  `inventory_edit`, bo to pieniądze; 20.11.2026, prośba użytkownika „dodać faktury w management w inwentaryzacji”):
-  faktury zakupu od dostawców towaru: dostawca (z podpowiedziami z poprzednich faktur i dostaw), numer, data
-  wystawienia, termin płatności (skróty 0/7/14/30 dni), kwota brutto, opcjonalna dostawa z `inventory_docs`
-  (`doc_id`), notatka i „opłacona” z dniem zapłaty. Ten sam dostawca i numer drugi raz nie przejdzie. Lista z filtrem
-  Wszystkie / Do zapłaty / Opłacone, plakietki „Do zapłaty” i „Po terminie” z kwotami, „Opłać” / „Cofnij” w wierszu,
-  kliknięcie wiersza zmienia fakturę. Tabela `inventory_invoices` bez zasad RLS (tylko funkcje):
-  `panel_inventory_invoices`, `panel_save_inventory_invoice`, `panel_set_inventory_invoice_paid`,
-  `panel_delete_inventory_invoice`. Bez załączników (zdjęcia i PDF faktury) na razie.
+- Faktury (Zamówienia → Faktury `/faktury`, uprawnienie `inventory_edit`; 23.12.2026, prośba użytkownika: „»Faktury«
+  z »Inwentaryzacja« przenieś do »Zamówienia« pod »Odbiór«, zrób nowy ekran, gdzie można wpisywać dane (najlepiej,
+  jakbyś od razu to mogła połączyć z KSeF)”; migracja 0128; od 20.11.2026, 0091, były zakładką w Inwentaryzacji).
+  Faktury zakupu od dostawców: wpisane ręcznie albo pobrane z KSeF. Ekran `features/invoices/invoices_screen.dart`:
+  `SidePanel` z wyszukiwaniem, „Nowa faktura”, wierszem KSeF (`KsefPanelRow`) i filtrami Stan, Wystawiona, Źródło
+  (i Ukryte), cztery kafle i tabela z „Opłać” / „Cofnij”. Faktura otwiera się przy prawej krawędzi (`InvoiceSheet`,
+  560 px): dostawca z podpowiedziami (wypełniają NIP, rachunek i termin), daty, pozycje liczące kwoty, netto i VAT
+  („Policz ze stawki” 23 / 8 / 5%) albo samo brutto, forma płatności, rachunek, dostawa z magazynu, notatka, zapłata.
+  Na fakturze z KSeF dane sprzedawcy są tylko do odczytu, lokal dopisuje termin, dostawę, notatkę i zapłatę; „Usuń”
+  chowa ją z listy (`hidden_at`, „Przywróć na listę”), bo w KSeF zostaje. Teksty i liczenie: `invoice_text.dart`,
+  dane: `data/invoices.dart` (`InvoiceRepository`). Tabela `inventory_invoices` bez zasad RLS (tylko funkcje):
+  `panel_invoices` (faktury i stan KSeF), `panel_invoice` (z pozycjami), `panel_save_invoice(lokal, id, dane jsonb)`,
+  `panel_set_inventory_invoice_paid`, `panel_delete_inventory_invoice`, `panel_restore_invoice`. Funkcje
+  `panel_inventory_invoices` i `panel_save_inventory_invoice` oraz model `InventoryInvoice` zostały dla paneli do 0.65.0.
+  KSeF (`KsefSheet`): kierownik albo właściciel wpisuje NIP firmy i token z Aplikacji Podatnika KSeF z prawem
+  „przeglądanie faktur”. Token leży zaszyfrowany w Vault (`private.ksef_connections.token_secret`), panel go nie
+  odczyta; „Rozłącz” (`panel_ksef_disconnect`) kasuje token, a faktury zostawia. Z KSeF rozmawia funkcja Edge `ksef`
+  (`supabase/functions/ksef`, wdrożona bez sprawdzania JWT: osobę sprawdza `panel_ksef_check` jej tokenem, a zadanie
+  w tle sekret `ksef_cron_secret` z Vault w nagłówku `X-Ksef-Cron`): API 2.0 `https://api.ksef.mf.gov.pl/v2`,
+  logowanie tokenem (`client.ts`), lista faktur, na których lokal jest nabywcą (`sync.ts`, od `synced_to`, czyli High
+  Water Mark), potem treść XML po kolei (`invoice_xml.ts`: pozycje, termin, rachunek, zapłata; schematy FA(2) i FA(3)).
+  Limity KSeF: lista 20 na godzinę, treść 64 na godzinę, więc reszta treści dochodzi sama. Zadanie pg_cron
+  `table_ksef` co 15 minut (`private.ksef_tick`): nowe faktury raz na dobę między 3:00 a 6:00, dokańczanie treści
+  i ponowienie po błędzie co 2 godziny; odrzucony token (`broken`) czeka na nowy. Ta sama faktura wpisana wcześniej
+  ręcznie (numer bez odstępów i NIP, a bez NIP-u ta sama kwota) staje się fakturą z KSeF i zachowuje zapłatę, dostawę i
+  notatkę. Wystawiania faktur nie ma. Prawdziwym tokenem nic nie było sprawdzone (23.12.2026, użytkownik: „na razie
+  sami nie mamy KSeF-u, więc tego nie sprawdzimy, ogarniemy to później”): przy pierwszym połączeniu przejść logowanie,
+  listę i treść faktur. Tokeny wydane do 31.12.2026 działają najdłużej do 30.11.2027, od 1.01.2027 nowe tokeny są ważne
+  1–365 dni (zapowiedź zespołu KSeF), wtedy lokal wpisuje nowy przez „Zmień token”. Tokenów i haseł nie wpisujemy za
+  lokal i nie prosimy o nie w rozmowie. Testy: `apps/panel/test/invoices_test.dart`,
+  `supabase/functions/ksef/ksef_test.mjs` (`node --test`, `NPM_DIR` z `fast-xml-parser`, `KSEF_LIVE=1` sprawdza też
+  serwer testowy KSeF).
 - Informacje dla pracowników (0062, Pracownicy → `/informacje`, `features/staff/announcements_screen.dart`):
   osoba z uprawnieniem `announcements` (w 0062 dostały je stanowiska z `staff`, ALL ma zawsze, właściciel hasłem konta)
   pisze tytuł i treść, wybiera odbiorców (Wszyscy / Pracujący tego dnia: przyjęte godziny w grafiku albo zmiana w dniu
@@ -924,6 +948,16 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   i tworzy lokal (`panel_create_restaurant`: nazwa, NIP, miasto, adres, telefon, kuchnia; plan Free).
   Nowy lokal ma `restaurants.listed = false`: działa w panelu, ale goście go nie widzą, dopóki Table go
   nie zweryfikuje (weryfikacja: `update restaurants set listed = true`, poprawić też położenie `location`).
+  Położenie na mapie (23.12.2026, zgłoszenie: „lokalizacja restauracji na mapie nie zgadza się z tą, która jest
+  wpisana w danych lokalu”; `restaurants.location` było środkiem miasta i nikt go nie zmieniał razem z adresem):
+  Ustawienia lokalu → Lokal → „Położenie na mapie” (`restaurant_location_card.dart`; kierownik i właściciel). Zapis
+  „Dane lokalu” z nowym adresem sam szuka go i przestawia pinezkę; gdy pinezka stoi ponad 150 m od adresu, karta
+  ostrzega i ma „Ustaw według adresu”, a „Wskaż na mapie” stawia ją ręcznie. Adres znajduje państwowa wyszukiwarka GUGiK (`AddressFinder`
+  w `data/address_lookup.dart`, `services.gugik.gov.pl/uug`, bez klucza; jej wyniki wolno przechowywać, wyników Mapbox
+  nie). Baza: `panel_restaurant_location`, `panel_set_restaurant_location`, `dev_set_restaurant_location` (0128, tylko
+  punkty w Polsce, `private.poland_point`). TableDev ustawia położenie z adresu przy „Dodaj lokal” i podpowiada je przy
+  „Zweryfikuj”. Wspólne elementy map: `MapButton`, `MapAttribution`, `RestaurantPin` w `delivery_map_screen.dart`.
+  REVE i Domino's poprawione w bazie 23.12.2026, reszta to dane przykładowe. Test: `test/restaurant_location_test.dart`.
   Ja nadal nie zakładam kont ani nie wymyślam haseł: konto zakłada sama restauracja albo użytkownik.
 - Pracownicy nie mają kont w panelu. Dodaje ich osoba z uprawnieniem `staff` w „Pracownicy” → „Zespół”
   (szczegóły ze statystykami `panel_member_stats`). Zakładka „Pracownicy” wygląda jak „People” w UniFi (od 0.28.0,
@@ -1905,6 +1939,12 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   zamiast „Dodany” (osoba, pod nią „w TableDev · 9 gru 2026”), na stronie lokalu wiersz „Kto dodał” pod „Dodany”.
   Test: `apps/dev/test/table_dev_test.dart` („wyszukiwarka: kto dodał lokal…”, „kto dodał: opis…”); rollback w bazie
   przed wdrożeniem (TableDev, strona Table, w bazie, przykładowe, widżet, wyszukiwarka).
+- Logowanie i okno TableDev (23.12.2026, prośby użytkownika: „e-mail ma być zapamiętywany przy logowaniu”, „zrób takie
+  samo otwieranie TableDev, co poprzednio robiliśmy z Table”). Ostatni e-mail wpisany przy logowaniu leży na tym
+  komputerze (`LoginEmailStore` w `login_email.dart`, klucz `tabledev_email`), pole wypełnia się samo, a kursor stoi
+  w haśle; hasła i sesji TableDev dalej nie zapisuje. Okno otwiera się zmaksymalizowane (`openPanelWindow`
+  z `apps/panel/lib/app/platform.dart` w `main.dart`), najmniejsze 1100 × 720; `flutter_window.cpp` pokazuje okno
+  tylko, gdy jeszcze go nie widać, jak w panelu. Opcji pełnego ekranu przy starcie TableDev nie ma.
 
 ## Zasady projektu
 

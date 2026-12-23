@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
+import '../../data/address_lookup.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/menu_photo.dart';
@@ -12,6 +13,7 @@ import '../../shared/panel_widgets.dart';
 import '../../shared/side_panel.dart';
 import 'delivery_fee_card.dart';
 import 'extensions_section.dart';
+import 'restaurant_location_card.dart';
 import 'schedule_conflicts.dart';
 import 'settings_categories.dart';
 import 'waiter_settlement_card.dart';
@@ -175,6 +177,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         RestaurantVisibilityCard(restaurant: restaurant, editable: manage, hasBanner: profile.coverUrl != null),
         _BannerCard(profile: profile, listed: restaurant.listed, editable: manage),
         _DetailsForm(key: ValueKey('dane-${profile.id}'), profile: profile, editable: manage),
+        RestaurantLocationCard(key: ValueKey('mapa-${profile.id}'), profile: profile, editable: manage),
         // Dane właściciela czyta i zmienia tylko kierownik i właściciel.
         if (manage) _OwnerCard(restaurantId: profile.id),
       ],
@@ -882,14 +885,31 @@ class _DetailsFormState extends ConsumerState<_DetailsForm> {
         'phone': _phone.text.replaceAll(' ', ''),
         'cuisine': _cuisine,
       });
+      final moved =
+          _address.text.trim() != widget.profile.address.trim() || _city.text.trim() != widget.profile.city.trim();
+      final place = moved ? await _locate() : null;
       ref
         ..invalidate(profileProvider(widget.profile.id))
         ..invalidate(restaurantsProvider);
-      if (mounted) showMessage(context, 'Dane lokalu zapisane.');
+      if (mounted) showMessage(context, ['Dane lokalu zapisane.', ?place].join(' '));
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Nowy adres ustawia też położenie na mapie (23.12.2026, zgłoszenie: „lokalizacja restauracji na mapie nie zgadza
+  /// się z tą, która jest wpisana w danych lokalu”; wcześniej zostawało położenie z rejestracji lokalu). Zwraca zdanie
+  /// do powiadomienia; adres jest już zapisany, więc kłopot z mapą nie jest błędem zapisu.
+  Future<String> _locate() async {
+    try {
+      final match = await ref.read(addressFinderProvider).find(address: _address.text, city: _city.text);
+      if (match == null) return 'Nie znaleźliśmy tego adresu na mapie: wskaż lokal w „Położenie na mapie”.';
+      await saveRestaurantLocation(ref, widget.profile.id, match.point);
+      return 'Położenie na mapie: ${match.label}.';
+    } catch (_) {
+      return 'Położenie na mapie zostało bez zmian: ustaw je w „Położenie na mapie”.';
     }
   }
 

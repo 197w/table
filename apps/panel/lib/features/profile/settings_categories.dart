@@ -5,7 +5,7 @@ import 'package:table_core/table_core.dart';
 /// Po lewej przyciski kategorii jak w ustawieniach UniFi, po prawej sekcje wybranej kategorii.
 /// [slug] to `?kategoria=` w adresie `/ustawienia` (np. link „Ustawienia → Dostawy” z innej zakładki).
 enum SettingsCategory {
-  venue('lokal', 'Lokal', 'Widoczność w aplikacji, banner, dane lokalu i właściciela', AppIcons.storefront, [
+  venue('lokal', 'Lokal', 'Widoczność w aplikacji, banner, dane lokalu, położenie na mapie i właściciel', AppIcons.storefront, [
     'Widoczność w aplikacji',
     'Banner',
     'Nazwa',
@@ -14,6 +14,9 @@ enum SettingsCategory {
     'Opis',
     'Adres',
     'Miasto',
+    'Położenie na mapie',
+    'Lokalizacja',
+    'Pinezka',
     'Poziom cen',
     'Dane właściciela',
     'NIP',

@@ -22,6 +22,7 @@ enum PanelSection {
     PanelTab(PanelRoutes.history, 'Historia zamówień', AppIcons.clockBack),
     PanelTab(PanelRoutes.serving, 'Kompletowanie', AppIcons.callBell),
     PanelTab(PanelRoutes.pickup, 'Odbiór', AppIcons.shoppingBag),
+    PanelTab(PanelRoutes.invoices, 'Faktury', AppIcons.fileText),
   ]),
   kitchen('Kuchnia', AppIcons.chefHat, [
     PanelTab(PanelRoutes.kitchen, 'Kuchnia', AppIcons.chefHat),
@@ -71,7 +72,7 @@ enum PanelSection {
   /// Opis rozszerzenia w Ustawieniach → Rozszerzenia.
   String get extensionDescription => switch (this) {
     reservations => 'Rezerwacje stolików z aplikacji Table i od obsługi, plan sali na żywo, lista oczekujących.',
-    orders => 'Rachunki przy stolikach, historia zamówień, kompletowanie i zamówienia na odbiór osobisty.',
+    orders => 'Rachunki przy stolikach, historia zamówień, kompletowanie, odbiór osobisty i faktury od dostawców.',
     kitchen => 'Ekran kuchni z bilecikami, czasami i dźwiękiem nowego zamówienia.',
     deliveries => 'Zamówienia z dostawą, mapa kursów z trasami i flota aut dostawców.',
     staff => 'Zespół i stanowiska, grafik, statystyki zespołu i informacje dla pracowników.',
@@ -83,7 +84,7 @@ enum PanelSection {
   String get uninstallEffects => switch (this) {
     reservations => 'Goście nie zarezerwują stolika w aplikacji Table (zobaczą „Zadzwoń”), a lista oczekujących '
         'się zamknie. Rezerwacje i plan sali zostają w bazie.',
-    orders => 'Zniknie Zamówienia, Historia zamówień, Kompletowanie i Odbiór. Odbiór osobisty w aplikacji Table '
+    orders => 'Zniknie Zamówienia, Historia zamówień, Kompletowanie, Odbiór i Faktury. Odbiór osobisty w aplikacji Table '
         'się wyłączy. Kelner w Table for employees dalej widzi swoje zamówienia.',
     kitchen => 'Zniknie ekran kuchni. Dania wysłane na kuchnię będą od razu „do wydania”.',
     deliveries => 'Zniknie Dostawy, Mapa i Flota, a dostawa w aplikacji Table się wyłączy.',

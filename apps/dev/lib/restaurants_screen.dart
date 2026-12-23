@@ -532,6 +532,16 @@ class _AddRestaurantSheetState extends State<AddRestaurantSheet> {
 
   static String _digits(String s) => s.replaceAll(RegExp(r'[^0-9]'), '');
 
+  /// Punkt na mapie według wpisanego adresu (bez tego lokal stoi w środku miasta). Lokal jest już dodany, więc bez
+  /// znalezionego adresu nic nie przerywamy: położenie ustawi weryfikacja albo sam lokal w Ustawieniach.
+  Future<void> _locate(String id, String address, String city) async {
+    try {
+      final match = await widget.repository.findAddress(address, city);
+      if (match == null) return;
+      await widget.repository.setRestaurantLocation(id, lat: match.point.latitude, lng: match.point.longitude);
+    } catch (_) {}
+  }
+
   Future<void> _submit() async {
     if (_busy) return;
     final name = _name.text.trim();
@@ -556,7 +566,7 @@ class _AddRestaurantSheetState extends State<AddRestaurantSheet> {
     if (errors.isNotEmpty) return;
     setState(() => _busy = true);
     try {
-      await widget.repository.addRestaurant(
+      final id = await widget.repository.addRestaurant(
         name: name,
         city: city,
         address: address,
@@ -565,6 +575,7 @@ class _AddRestaurantSheetState extends State<AddRestaurantSheet> {
         nip: nip.isEmpty ? null : nip,
         ownerEmail: email.isEmpty ? null : email,
       );
+      await _locate(id, address, city);
       if (mounted) widget.onAdded(name);
     } catch (e) {
       if (mounted) showError(context, e);

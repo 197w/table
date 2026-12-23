@@ -11,6 +11,7 @@ import 'package:table_panel/app/shell.dart';
 import 'package:table_panel/data/models.dart';
 import 'package:table_panel/data/providers.dart';
 import 'package:table_panel/data/repository.dart';
+import 'package:table_panel/data/restaurant_location.dart';
 import 'package:table_panel/features/profile/profile_screen.dart';
 
 class _Repo implements PanelRepository {
@@ -82,6 +83,7 @@ Future<GoRouter> _shell(WidgetTester tester, Size size) async {
         profileProvider('r1').overrideWith((ref) async => _profile),
         exceptionsProvider('r1').overrideWith((ref) async => const []),
         ownerDetailsProvider('r1').overrideWith((ref) async => const OwnerDetails(ownerName: 'Anna Nowak')),
+        restaurantLocationProvider('r1').overrideWith((ref) async => null),
       ],
       child: MaterialApp.router(
         theme: PanelTheme.build(PanelPalette.dark),

@@ -423,7 +423,7 @@ class _CourierHistoryState extends ConsumerState<_CourierHistory> {
                         point: restaurant,
                         width: 40,
                         height: 40,
-                        child: Tooltip(message: widget.live?.restaurantName ?? '', child: const _RestaurantPin()),
+                        child: Tooltip(message: widget.live?.restaurantName ?? '', child: const RestaurantPin()),
                       ),
                     for (final s in stops)
                       Marker(
@@ -477,16 +477,16 @@ class _CourierHistoryState extends ConsumerState<_CourierHistory> {
               right: 12,
               child: Column(
                 children: [
-                  _MapButton(icon: AppIcons.cornersOut, tooltip: 'Pokaż całą trasę', onTap: () => _fit(_dayPoints(track))),
+                  MapButton(icon: AppIcons.cornersOut, tooltip: 'Pokaż całą trasę', onTap: () => _fit(_dayPoints(track))),
                   const SizedBox(height: 6),
-                  _MapButton(icon: AppIcons.plus, tooltip: 'Przybliż', onTap: () => _zoom(1)),
+                  MapButton(icon: AppIcons.plus, tooltip: 'Przybliż', onTap: () => _zoom(1)),
                   const SizedBox(height: 6),
-                  _MapButton(icon: AppIcons.minus, tooltip: 'Oddal', onTap: () => _zoom(-1)),
+                  MapButton(icon: AppIcons.minus, tooltip: 'Oddal', onTap: () => _zoom(-1)),
                 ],
               ),
             ),
             if (!mapbox.configured) const Center(child: _NoKey()),
-            if (mapbox.configured) const Positioned(right: 8, bottom: 8, child: _Attribution()),
+            if (mapbox.configured) const Positioned(right: 8, bottom: 8, child: MapAttribution()),
           ],
         ),
       ),

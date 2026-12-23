@@ -358,11 +358,6 @@ final eventDiscountsProvider = FutureProvider.autoDispose.family<List<EventDisco
   (ref, eventId) async => eventId.isEmpty ? const <EventDiscount>[] : ref.watch(repositoryProvider).eventDiscounts(eventId),
 );
 
-/// Faktury zakupu lokalu (Inwentaryzacja → Faktury).
-final inventoryInvoicesProvider = FutureProvider.autoDispose.family<List<InventoryInvoice>, String>(
-  (ref, id) => (ref..cacheFor()).watch(repositoryProvider).inventoryInvoices(id),
-);
-
 final inventoryCountsProvider = FutureProvider.autoDispose.family<List<InventoryCount>, String>(
   (ref, id) => (ref..cacheFor()).watch(repositoryProvider).inventoryCounts(id),
 );

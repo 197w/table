@@ -429,11 +429,23 @@ class StatTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Text(
-              value,
-              style: text.displaySmall?.copyWith(
-                color: accent ? AppColors.accent : AppColors.text,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            // W wąskim kaflu liczba maleje, zamiast łamać się w środku kwoty.
+            ConstrainedBox(
+              // Zmniejszona liczba zajmuje tyle samo miejsca, więc kafle w rzędzie dalej mają równą wysokość.
+              constraints: BoxConstraints(
+                minHeight: (text.displaySmall?.fontSize ?? 0) * (text.displaySmall?.height ?? 1),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: text.displaySmall?.copyWith(
+                    color: accent ? AppColors.accent : AppColors.text,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 4),

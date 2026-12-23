@@ -24,8 +24,10 @@ dependencies:
   # Klient HTTP Supabase z sygnałem po zapisach zdalnego panelu (`remote_writes.dart`, 0120).
   http: any
   package_info_plus: ^10.2.1
-  # Zamknięcie okna kończy sesję pracy i wylogowuje (`main.dart`, 0123).
+  # Okno na cały ekran przy starcie jak w panelu, a jego zamknięcie kończy sesję pracy i wylogowuje (`main.dart`, 0123).
   window_manager: any
+  # Ostatni e-mail na ekranie logowania (`login_email.dart`).
+  shared_preferences: ^2.5.5
 
 dev_dependencies:
   flutter_test:
