@@ -46,15 +46,14 @@ flutter:
     - assets/sounds/
 
 # Ikona panelu: niebieska wersja logo z design/logo/table-b-1024px.png.
-# Generowanie: dart run flutter_launcher_icons
+# macOS: dart run flutter_launcher_icons. Windows: python tool/generate_desktop_icons.py w katalogu głównym
+# (małe rozmiary równe do pikseli; ten generator daje tylko 256 px i nogi stołu wychodziły nierówne).
 flutter_launcher_icons:
   image_path: "assets/icon/icon.png"
   android: false
   ios: false
   windows:
-    generate: true
-    image_path: "assets/icon/icon.png"
-    icon_size: 256
+    generate: false
   macos:
     generate: true
     image_path: "assets/icon/icon.png"

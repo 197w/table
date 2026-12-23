@@ -112,8 +112,10 @@ Z użytkownikiem rozmawiamy po polsku. Teksty w aplikacjach i komentarze w kodzi
 - Logo w `design/logo`: `table-1024px` (zielone) to ikona aplikacji dla gości, `table-b-1024px` (niebieskie) to ikona panelu,
   `tabledev-1024px` (pomarańczowe, od 23.12.2026; wcześniej domyślna ikona Fluttera) to ikona TableDev.
   Ikony gościa: `python tool/generate_icons.py`, potem w `apps/guest`: `dart run flutter_launcher_icons`.
-  Ikony panelu: w `apps/panel`: `dart run flutter_launcher_icons`.
-  Ikony TableDev (Windows i macOS): `python tool/generate_dev_icons.py`.
+  Ikony panelu na Windows i TableDev (Windows i macOS): `python tool/generate_desktop_icons.py` (rozmiary do
+  512 px rysowane równo do pikseli, prawa strona to odbicie lewej; 23.12.2026, zgłoszenie: „prawa stópka od stolika jest
+  grubsza niż lewa”, bo Windows sam zmniejszał ikonę 256 px). Ikony panelu na macOS: w `apps/panel`:
+  `dart run flutter_launcher_icons`.
 - **Aplikacja dla gości: każda aktualizacja na oba systemy:**
   - Android: Galaxy S23 podłączony do Windowsa.
   - iOS: iPhone 14 użytkownika przez MacBooka Air M2 (od 19.09.2026 na jego prośbę). Darmowe konto Apple,
