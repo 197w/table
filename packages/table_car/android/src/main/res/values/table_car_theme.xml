@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kolory Table na ekranie samochodu (Android Auto): zielony akcent aplikacji w jasnej i ciemnej wersji. -->
+<resources>
+    <style name="TableCarTheme">
+        <item name="carColorPrimary">#007A5C</item>
+        <item name="carColorPrimaryDark">#00F8B9</item>
+        <item name="carColorSecondary">#1D4ED8</item>
+        <item name="carColorSecondaryDark">#60A5FA</item>
+    </style>
+</resources>

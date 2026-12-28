@@ -97,8 +97,18 @@ Rezerwacje stolików i ranking kuchni. Repozytorium ma cztery aplikacje Flutter 
   `table_car`): natywne przyciski Liquid Glass (`UIButton.Configuration.glass()`, iOS 26) w UIWindow nad widokiem
   Fluttera, bez widoków platformy. Używa jej `table_core` (`OverlayGlassButton`, „Zamknij” w oknach od dołu).
 - `packages/table_car`: wtyczka Flutter tylko dla Table for employees: kurs dostawcy w Android Auto (Kotlin, Car App
-  Library, szablon Pane, kategoria POI) i CarPlay (Swift, CPInformationTemplate, scena `TableCarSceneDelegate`
+  Library 1.8, kategoria POI) i CarPlay (Swift, scena `TableCarSceneDelegate`
   w Info.plist) oraz rozpoznanie podłączenia do auta (`TableCar.connection`: aplikacja sama przechodzi na „Dostawy”).
+  Nowy wygląd od 28.12.2026 (prośba użytkownika: „zaktualizuj ui android auto i carplay”): teksty, ikony i kolory obu
+  systemów układa jedno miejsce, `carViewOf` w `apps/staff/lib/car_view.dart` (test `car_view_test.dart`), a wtyczka
+  tylko rysuje opis (`CarView`, `CarStop`, `CarRow`). Pierwszy ekran to najbliższa dostawa (kolejność `routeStops`):
+  adres z uwagami, „#12 · na 19:30” z etapem, płatność („Pobierz 86,00 zł gotówką” na pomarańczowo, „Opłacone” na
+  zielono), klient, na dole „Nawiguj” i „Zadzwoń”; przy kilku u góry „Wszystkie (3)” z listą i wejściem w każdą.
+  Bez kursu miejsce w kolejce i dzisiejsze kursy, po dostarczeniu „Wracasz do lokalu” z „Nawiguj do lokalu”, po końcu
+  zmiany i po wylogowaniu bez danych gości (`carViewOffShift`). Etap kursu zmienia się tylko w telefonie.
+  Tytuł pierwszego ekranu jest stały („Dostawy”) i zawsze to ten sam szablon (Pane): Android Auto liczy nowy tytuł albo
+  szablon jako krok kierowcy, a po piątym zamyka aplikację. Ikony: `python tool/generate_car_icons.py` (Phosphor
+  duotone), w CarPlay symbole SF (tylko na liście, `CPInformationTemplate` nie ma ikon ani kolorów).
   CarPlay na iPhonie wymaga uprawnienia Apple (`com.apple.developer.carplay-driving-task`, płatne konto), więc
   uprawnienie jest tylko dla symulatora (`CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]` w `ios/Flutter/Debug.xcconfig`).
   Test: Android Auto w emulatorze DHU (telefon przez USB, tryb dewelopera Android Auto, „Nieznane źródła”),

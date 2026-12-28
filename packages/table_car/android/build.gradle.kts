@@ -46,5 +46,6 @@ if (extensions.findByName("kotlin") != null) {
 
 dependencies {
     // Android for Cars App Library: szablony ekranu samochodu (Android Auto) i wykrywanie połączenia.
-    implementation("androidx.car.app:app:1.4.0")
+    // Od 1.7.0 z poprawką bezpieczeństwa CVE-2024-10382.
+    implementation("androidx.car.app:app:1.8.0")
 }

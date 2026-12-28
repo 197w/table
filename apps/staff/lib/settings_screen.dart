@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:table_car/table_car.dart';
 import 'package:table_core/settings_list.dart';
 import 'package:table_core/table_core.dart';
 
+import 'car_view.dart';
 import 'data.dart';
 import 'login_screen.dart';
 import 'ui.dart';
@@ -56,7 +58,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       action: 'Wyloguj się',
       color: AppColors.error,
     );
-    if (ok) await ref.read(staffRepositoryProvider).signOut();
+    if (!ok) return;
+    await ref.read(staffRepositoryProvider).signOut();
+    // Adres i telefon gościa nie zostają na ekranie samochodu po wylogowaniu.
+    await TableCar.show(carViewOffShift);
   }
 
   @override

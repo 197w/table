@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 /**
  * Most między Table for employees a Android Auto:
- * „show” zapisuje bieżący kurs, a kanał „connection” mówi, czy telefon jest podłączony do samochodu.
+ * „show” zapisuje opis ekranu (kursy albo kolejka), a kanał „connection” mówi, czy telefon jest podłączony do samochodu.
  */
 class TableCarPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
     private lateinit var context: Context

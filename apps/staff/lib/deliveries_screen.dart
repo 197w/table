@@ -6,6 +6,7 @@ import 'package:table_car/table_car.dart';
 import 'package:table_core/table_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'car_view.dart';
 import 'courier_location.dart';
 import 'data.dart';
 import 'deliveries_data.dart';
@@ -33,6 +34,12 @@ class DeliveriesTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Koniec zmiany: samochód nie pokazuje dalej starego kursu ani miejsca w kolejce.
+    ref.listen(jobsProvider, (_, next) {
+      if (next.value case final jobs? when !jobs.any((j) => j.working && j.permissions.contains('deliveries'))) {
+        TableCar.show(carViewOffShift);
+      }
+    });
     final jobs = ref.watch(jobsProvider).value ?? const <Job>[];
     final couriers = jobs.where((j) => j.permissions.contains('deliveries')).toList();
     final working = couriers.where((j) => j.working).firstOrNull;
@@ -222,7 +229,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
 
     // Każdy nowy stan trafia też na ekran samochodu (Android Auto, CarPlay).
     ref.listen(deliveryBoardProvider(_key), (_, next) {
-      if (next.value case final board?) showOnCar(board, widget.job.memberId);
+      if (next.value case final board?) TableCar.show(carViewOf(board, widget.job.memberId));
     });
 
     // Nowy kurs: wibracja i powiadomienie, także gdy ekran jest otwarty na innej zakładce.
@@ -1141,46 +1148,4 @@ class _HandOverSheet extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Bieżący kurs albo miejsce w kolejce na ekranie samochodu. Krótkie teksty, bez szczegółów zamówienia.
-void showOnCar(DeliveryBoard board, String memberId) {
-  final course = board.courses.firstOrNull;
-  final position = board.positionOf(memberId);
-  final status = !board.isCourier
-      ? 'Kursy dostają osoby na stanowisku Dostawca.'
-      : position == null
-      ? 'Na zmianie w ${board.restaurantName}.'
-      : position == 1
-      ? 'Czekasz na kurs: jesteś pierwszy w kolejce.'
-      : 'Czekasz na kurs: jesteś $position. w kolejce.';
-  TableCar.show(
-    status: status,
-    next: board.courses.length > 1 ? board.courses.length - 1 : 0,
-    course: course == null
-        ? null
-        : CarCourse(
-            number: course.number,
-            stage: switch (course.stage) {
-              CourseStage.preparing => 'W przygotowaniu',
-              CourseStage.ready => 'Gotowe do odbioru',
-              CourseStage.onTheWay => 'W drodze',
-            },
-            address: course.address,
-            customer: course.customerName,
-            phone: course.customerPhone,
-            payment: course.cash
-                ? 'Pobierz ${Fmt.price(course.totalGrosze)} gotówką'
-                : course.cardOnDelivery
-                ? 'Pobierz ${Fmt.price(course.totalGrosze)} kartą'
-                : 'Opłacone',
-            items: switch (course.items.fold(0, (s, i) => s + i.quantity)) {
-              1 => '1 pozycja',
-              final n when n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) => '$n pozycje',
-              final n => '$n pozycji',
-            },
-            note: course.note,
-            promised: course.promisedAt == null ? null : 'na ${hm(course.promisedAt!)}',
-          ),
-  );
 }

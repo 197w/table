@@ -1,8 +1,9 @@
-/// Kurs dostawcy na ekranie samochodu: Android Auto i CarPlay.
+/// Kursy dostawcy na ekranie samochodu: Android Auto i CarPlay.
 ///
-/// Aplikacja Table for employees podaje tu bieżący kurs ([TableCar.show]). Wtyczka trzyma go po stronie
-/// natywnej, więc ekran samochodu pokazuje go od razu po podłączeniu telefonu, także gdy aplikacja
-/// jest w tle. [TableCar.connection] mówi, czy telefon jest podłączony do samochodu (automatyczne rozpoznanie).
+/// Aplikacja Table for employees podaje tu gotowy opis ekranu ([TableCar.show], [CarView]): teksty, ikony i kolory
+/// są wspólne dla obu systemów, a wtyczka tylko je rysuje. Trzyma go po stronie natywnej, więc ekran samochodu
+/// pokazuje kurs od razu po podłączeniu telefonu, także gdy aplikacja jest w tle. [TableCar.connection] mówi, czy
+/// telefon jest podłączony do samochodu (automatyczne rozpoznanie).
 library;
 
 import 'dart:async';
@@ -20,49 +21,93 @@ enum CarConnection {
   carPlay,
 }
 
-/// Kurs w formie gotowej do pokazania w samochodzie: krótkie teksty, bez logiki.
-class CarCourse {
-  const CarCourse({
-    required this.number,
-    required this.stage,
-    required this.address,
-    required this.customer,
-    required this.phone,
-    required this.payment,
-    required this.items,
-    this.note,
-    this.promised,
+/// Ikona wiersza. Nazwa trafia do kodu natywnego (Android: `table_car_<nazwa>.xml`, iOS: symbol SF).
+enum CarGlyph { address, cooking, pickup, moped, restaurant, cash, card, paid, customer, shift }
+
+/// Kolor ikony i stanu: jak w zakładce „Dostawy” na telefonie.
+enum CarTone {
+  /// Bez koloru (dane klienta).
+  plain,
+
+  /// Zielony: adres, gotowe do odbioru, opłacone.
+  accent,
+
+  /// Niebieski: w drodze.
+  info,
+
+  /// Pomarańczowy: w przygotowaniu, pieniądze do pobrania.
+  pending,
+}
+
+/// Wiersz na ekranie samochodu: duży tytuł, pod nim [status] w kolorze [tone] i zwykłe [lines].
+/// Samochód pokazuje pod tytułem najwyżej dwie linie.
+class CarRow {
+  const CarRow({
+    required this.glyph,
+    required this.title,
+    this.tone = CarTone.plain,
+    this.status,
+    this.lines = const [],
   });
 
-  /// Numer zamówienia, np. 12.
-  final int number;
+  final CarGlyph glyph;
+  final String title;
+  final CarTone tone;
+  final String? status;
+  final List<String> lines;
 
-  /// Etap, np. „Gotowe do odbioru”, „W drodze”.
-  final String stage;
+  Map<String, Object> toMap() => {
+    'icon': glyph.name,
+    'title': title,
+    'tone': tone.name,
+    'status': ?status,
+    'lines': lines,
+  };
+}
+
+/// Jedna dostawa: wiersze jej ekranu, skrót na listę wszystkich dostaw oraz adres i telefon dla przycisków
+/// „Nawiguj” i „Zadzwoń”.
+class CarStop {
+  const CarStop({
+    required this.id,
+    required this.address,
+    required this.phone,
+    required this.rows,
+    required this.summary,
+  });
+
+  final String id;
   final String address;
-  final String customer;
   final String phone;
 
-  /// Np. „Pobierz 87,00 zł gotówką” albo „Opłacone kartą online”.
-  final String payment;
+  /// Najwyżej cztery (tyle mieści Android Auto).
+  final List<CarRow> rows;
+  final CarRow summary;
 
-  /// Np. „3 pozycje”.
-  final String items;
-  final String? note;
-
-  /// Np. „na 19:20”.
-  final String? promised;
-
-  Map<String, Object?> toMap() => {
-    'number': number,
-    'stage': stage,
+  Map<String, Object> toMap() => {
+    'id': id,
     'address': address,
-    'customer': customer,
     'phone': phone,
-    'payment': payment,
-    'items': items,
-    'note': note,
-    'promised': promised,
+    'rows': [for (final r in rows) r.toMap()],
+    'summary': summary.toMap(),
+  };
+}
+
+/// Cały ekran samochodu. Z dostawami ([stops], po kolei) pokazuje pierwszą, a resztę na liście; bez nich [rows]
+/// (kolejka, powrót do lokalu) i „Nawiguj do lokalu”, gdy jest [returnTo].
+class CarView {
+  const CarView({this.stops = const [], this.rows = const [], this.returnTo});
+
+  final List<CarStop> stops;
+  final List<CarRow> rows;
+
+  /// Adres lokalu, do którego dostawca wraca.
+  final String? returnTo;
+
+  Map<String, Object> toMap() => {
+    'stops': [for (final s in stops) s.toMap()],
+    'rows': [for (final r in rows) r.toMap()],
+    'returnTo': ?returnTo,
   };
 }
 
@@ -70,15 +115,10 @@ abstract final class TableCar {
   static const _channel = MethodChannel('pl.table.car');
   static const _events = EventChannel('pl.table.car/connection');
 
-  /// Pokazuje kurs w samochodzie. Bez kursu ekran pokazuje [status], np. „Czekasz na kurs · 2. w kolejce”.
-  /// [next] to liczba kolejnych kursów po bieżącym.
-  static Future<void> show({CarCourse? course, required String status, int next = 0}) async {
+  /// Pokazuje [view] w samochodzie. Ten sam widok drugi raz niczego nie odświeża.
+  static Future<void> show(CarView view) async {
     try {
-      await _channel.invokeMethod<void>('show', {
-        'course': course?.toMap(),
-        'status': status,
-        'next': next,
-      });
+      await _channel.invokeMethod<void>('show', view.toMap());
     } on MissingPluginException {
       // Platforma bez samochodu (testy, komputer): nic do zrobienia.
     } on PlatformException {

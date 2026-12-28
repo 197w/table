@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * Bieżący kurs dla ekranu samochodu. Trzymany w pamięci i w SharedPreferences, żeby Android Auto
+ * Stan ekranu samochodu (kursy albo kolejka). Trzymany w pamięci i w SharedPreferences, żeby Android Auto
  * pokazał go od razu, także gdy aplikacja na telefonie jest w tle albo dopiero się uruchamia.
  */
 object CourseStore {
@@ -25,7 +25,9 @@ object CourseStore {
         return state
     }
 
+    /** Ten sam stan (telefon odświeża kursy co pół minuty) nie rusza ekranu samochodu. */
     fun update(context: Context, value: JSONObject) {
+        if (load(context)?.toString() == value.toString()) return
         state = value
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, value.toString()).apply()
         val current = synchronized(listeners) { listeners.toList() }
