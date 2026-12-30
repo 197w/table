@@ -49,14 +49,13 @@ class ReportProblemDialog extends StatefulWidget {
 }
 
 enum _Topic {
-  bug('Błąd', 'Coś się zepsuło albo pokazało komunikat o błędzie.'),
-  wrong('Działa inaczej', 'Coś działa, ale nie tak, jak powinno.'),
-  idea('Pomysł', 'Brakuje czegoś albo można to zrobić lepiej.');
+  bug('Błąd'),
+  wrong('Działa inaczej'),
+  idea('Pomysł');
 
-  const _Topic(this.label, this.hint);
+  const _Topic(this.label);
 
   final String label;
-  final String hint;
 }
 
 class _ReportProblemDialogState extends State<ReportProblemDialog> {
@@ -137,11 +136,6 @@ class _ReportProblemDialogState extends State<ReportProblemDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'Zgłoszenie trafi do zespołu Table. Opisz, co robiłeś tuż przed problemem i co zobaczyłeś.',
-                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-              ),
-              const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -154,8 +148,6 @@ class _ReportProblemDialogState extends State<ReportProblemDialog> {
                     ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(_topic.hint, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
               const SizedBox(height: 14),
               TextField(
                 controller: _message,
@@ -177,8 +169,7 @@ class _ReportProblemDialogState extends State<ReportProblemDialog> {
                   _withShot,
                   (v) => setState(() => _withShot = v),
                   'Dołącz zrzut ekranu',
-                  'Panel tak, jak wyglądał przed otwarciem tego okna. Może zawierać dane gości: odznacz, jeśli nie '
-                      'chcesz go wysyłać.',
+                  'Może zawierać dane gości.',
                 ),
                 if (_withShot)
                   Padding(
@@ -197,7 +188,7 @@ class _ReportProblemDialogState extends State<ReportProblemDialog> {
                 _withLog,
                 (v) => setState(() => _withLog = v),
                 'Dołącz dziennik zdarzeń',
-                'Ostatnie ${AppLog.capacity} kroków w panelu (otwarte zakładki, błędy), bez danych gości.',
+                'Bez danych gości.',
               ),
               const SizedBox(height: 8),
               Text(

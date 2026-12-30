@@ -1391,52 +1391,49 @@ enum LiveStatus {
 
 /// Uprawnienie stanowiska. Działa, gdy pracownicy dostaną własne konta w panelu.
 enum StaffPermission {
-  reservations('reservations', 'Rezerwacje', 'Przyjmowanie, zmiana i odwoływanie rezerwacji', 'Sala'),
-  floor('floor', 'Plan sali', 'Podgląd sali i wyłączanie stolików w Rezerwacjach', 'Sala'),
-  floorEdit('floor_edit', 'Edycja sali', 'Zmiana układu stolików i stref', 'Sala'),
-  orders('orders', 'Zamówienia', 'Nabijanie pozycji i wysyłanie ich na kuchnię', 'Zamówienia'),
-  ordersClose('orders_close', 'Zamykanie rachunków', 'Przyjmowanie płatności i zamykanie rachunku', 'Zamówienia'),
-  ordersCancel('orders_cancel', 'Anulowanie pozycji', 'Anulowanie pozycji, które są już na kuchni', 'Zamówienia'),
-  deliveries('deliveries', 'Dostawy (kurier)', 'Kursy w aplikacji Table for employees, kolejka dostawców', 'Zamówienia'),
-  fleet('fleet', 'Flota', 'Pojazdy dostawców: dodawanie, zmiana i przypisanie', 'Zamówienia'),
-  kitchen('kitchen', 'Kuchnia', 'Ekran zamówień na kuchni', 'Kuchnia'),
-  kitchenSettings('kitchen_settings', 'Ustawienia kuchni', 'Progi czasu i pozycje ukryte na kuchni', 'Kuchnia'),
-  serving('serving', 'Kompletowanie', 'Dania gotowe z kuchni do zaniesienia gościom i spakowania na wynos', 'Zamówienia'),
-  staff('staff', 'Pracownicy', 'Dodawanie i edycja pracowników, ich statystyki', 'Zespół'),
-  staffLogins('staff_logins', 'Kody pracowników', 'Podgląd i zmiana czterocyfrowych kodów pracowników', 'Zespół'),
-  schedule('schedule', 'Grafik', 'Przyjmowanie, zmiana i odrzucanie godzin pracowników', 'Zespół'),
-  timesheet('timesheet', 'Czas pracy', 'Podgląd i poprawianie zmian pracowników', 'Zespół'),
-  positions('positions', 'Stanowiska', 'Tworzenie stanowisk i nadawanie uprawnień', 'Zespół'),
-  announcements(
-    'announcements',
-    'Informacje dla pracowników',
-    'Pisanie, zmiana i planowanie informacji dla pracowników',
-    'Zespół',
-  ),
-  profile('profile', 'Ustawienia lokalu', 'Dane lokalu, godziny, rezerwacje, dostawy i grafik', 'Lokal'),
-  menu('menu', 'Menu', 'Podgląd menu lokalu', 'Lokal'),
-  menuEdit('menu_edit', 'Edycja menu', 'Dodawanie i zmiana dań, cen, sekcji i zdjęć', 'Lokal'),
-  menuAvailability('menu_availability', 'Dostępność dań', 'Oznaczanie „Skończyło się” i „Znowu dostępne”', 'Lokal'),
-  activity('activity', 'Logi i Time Machine', 'Zdarzenia dnia i stan sali w wybranej chwili', 'Lokal'),
-  inventoryEdit('inventory_edit', 'Edytowanie składników', 'Dodawanie, zmiana i usuwanie składników', 'Inwentaryzacja'),
-  inventoryCount('inventory_count', 'Wpisywanie ilości składników', 'Spis ilości składników w inwentaryzacji', 'Inwentaryzacja'),
-  customers('customers', 'Baza klientów', 'Goście lokalu: wizyty, wydatki, nieobecności', 'Wyniki'),
-  reviews('reviews', 'Opinie', 'Odpowiadanie na opinie', 'Wyniki'),
-  stats('stats', 'Statystyki', 'Sprzedaż, rezerwacje i historia zamówień', 'Wyniki'),
-  revenue('revenue', 'Przychody', 'Obrót i średni rachunek w historii zamówień', 'Management'),
-  dayClose('day_close', 'Podsumowanie dnia', 'Raporty z kasy i terminali, petty cash', 'Management'),
-  discounts('discounts', 'Kody rabatowe', 'Tworzenie i wyłączanie kodów rabatowych', 'Management'),
-  export('export', 'Eksport', 'Pliki dla księgowej: sprzedaż, VAT i czas pracy', 'Management'),
-  calendar('calendar', 'Kalendarz', 'Dodawanie wydarzeń specjalnych lokalu i spotkań pracowników', 'Management');
+  reservations('reservations', 'Rezerwacje', 'Sala'),
+  floor('floor', 'Plan sali', 'Sala', 'Podgląd i wyłączanie stolików'),
+  floorEdit('floor_edit', 'Edycja sali', 'Sala'),
+  orders('orders', 'Zamówienia', 'Zamówienia'),
+  ordersClose('orders_close', 'Zamykanie rachunków', 'Zamówienia'),
+  ordersCancel('orders_cancel', 'Anulowanie pozycji', 'Zamówienia', 'Także te, które są już na kuchni'),
+  deliveries('deliveries', 'Dostawy (kurier)', 'Zamówienia'),
+  fleet('fleet', 'Flota', 'Zamówienia'),
+  kitchen('kitchen', 'Kuchnia', 'Kuchnia'),
+  kitchenSettings('kitchen_settings', 'Ustawienia kuchni', 'Kuchnia'),
+  serving('serving', 'Kompletowanie', 'Zamówienia', 'Dania gotowe z kuchni'),
+  staff('staff', 'Pracownicy', 'Zespół'),
+  staffLogins('staff_logins', 'Kody pracowników', 'Zespół', 'Podgląd i zmiana kodów'),
+  schedule('schedule', 'Grafik', 'Zespół'),
+  timesheet('timesheet', 'Czas pracy', 'Zespół', 'Podgląd i poprawianie zmian'),
+  positions('positions', 'Stanowiska', 'Zespół'),
+  announcements('announcements', 'Informacje dla pracowników', 'Zespół'),
+  profile('profile', 'Ustawienia lokalu', 'Lokal'),
+  menu('menu', 'Menu', 'Lokal', 'Tylko podgląd'),
+  menuEdit('menu_edit', 'Edycja menu', 'Lokal'),
+  menuAvailability('menu_availability', 'Dostępność dań', 'Lokal'),
+  activity('activity', 'Logi i Time Machine', 'Lokal'),
+  inventoryEdit('inventory_edit', 'Edytowanie składników', 'Inwentaryzacja'),
+  inventoryCount('inventory_count', 'Wpisywanie ilości składników', 'Inwentaryzacja'),
+  customers('customers', 'Baza klientów', 'Wyniki'),
+  reviews('reviews', 'Opinie', 'Wyniki'),
+  stats('stats', 'Statystyki', 'Wyniki'),
+  revenue('revenue', 'Przychody', 'Management', 'Obrót w historii zamówień'),
+  dayClose('day_close', 'Podsumowanie dnia', 'Management', 'Kasa, terminale i petty cash'),
+  discounts('discounts', 'Kody rabatowe', 'Management'),
+  export('export', 'Eksport', 'Management'),
+  calendar('calendar', 'Kalendarz', 'Management');
 
-  const StaffPermission(this.key, this.label, this.description, this.group);
+  const StaffPermission(this.key, this.label, this.group, [this.note]);
 
   final String key;
   final String label;
-  final String description;
 
   /// Część panelu, do której należy uprawnienie (nagłówek w oknie stanowiska).
   final String group;
+
+  /// Zakres, gdy sama nazwa go nie mówi. Reszta uprawnień jest bez opisu (30.12.2026, prośba użytkownika).
+  final String? note;
 
   static StaffPermission? fromKey(String key) {
     for (final p in values) {
@@ -1675,11 +1672,7 @@ class GuestCodeRule {
   final int issued;
   final int used;
 
-  String get title => event == 'review' ? 'Po opinii' : 'Po zrealizowanej rezerwacji';
-
-  String get description => event == 'review'
-      ? 'Gość, który wystawi zweryfikowaną opinię (z rezerwacji albo paragonu), dostaje kod do tego lokalu.'
-      : 'Gość z kontem w aplikacji dostaje kod do tego lokalu, gdy jego rezerwacja się zakończy.';
+  String get title => event == 'review' ? 'Po zweryfikowanej opinii' : 'Po zrealizowanej rezerwacji';
 
   String get valueText => percent ? '−$value%' : '−${discountMoney(value)}';
 
@@ -5224,8 +5217,8 @@ bool fiscalTaxTooHigh(int? fiscalGrosze, int? taxGrosze) =>
 
 /// Rodzaj wydarzenia w Kalendarzu (0080).
 enum CalendarKind {
-  special('special', 'Wydarzenie specjalne', 'Widzą je goście w aplikacji Table, nad godzinami otwarcia'),
-  staff('staff', 'Dla pracowników', 'Spotkania i szkolenia: widzą tylko pracownicy');
+  special('special', 'Wydarzenie specjalne', 'Widzą je goście'),
+  staff('staff', 'Dla pracowników', 'Widzą tylko pracownicy');
 
   const CalendarKind(this.db, this.label, this.description);
   final String db;

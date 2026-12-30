@@ -188,10 +188,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                 return MessageView(
                   icon: pickup ? AppIcons.shoppingBag : AppIcons.moped,
                   title: pickup ? 'Brak zamówień na odbiór' : 'Brak dostaw',
-                  message: settings.any
-                      ? 'Nowe zamówienia z aplikacji Table i z „Nowe zamówienie” w Zamówieniach pojawią się tutaj z dźwiękiem.'
-                      : 'Włącz dostawę albo odbiór osobisty w „Ustawienia lokalu” → „Dostawy”, żeby goście mogli '
-                            'zamawiać w aplikacji.',
+                  message: settings.any ? null : 'Dostawa i odbiór osobisty są wyłączone.',
                   actionLabel: settings.any ? null : 'Otwórz ustawienia dostaw',
                   onAction: settings.any
                       ? null
@@ -1092,7 +1089,6 @@ class _FinishedList extends StatelessWidget {
       return const MessageView(
         icon: AppIcons.checkCircle,
         title: 'Dziś jeszcze nic',
-        message: 'Tu pojawią się dostarczone, wydane i odrzucone zamówienia z dzisiaj.',
       );
     }
     final done = orders.where((o) => o.stage == TakeawayStage.delivered).toList();

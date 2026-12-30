@@ -103,8 +103,6 @@ Future<void> saveInventoryPdf(BuildContext context, InventoryCount count, {requi
           'spis ${docWhen(count.startedAt)} – ${count.finishedAt == null ? 'trwa' : docWhen(count.finishedAt!)}',
           if (count.finishedBy != null) 'zakończył(a) ${count.finishedBy}',
         ].join(' · '),
-        'Powinno być: poprzednia inwentaryzacja minus sprzedaż (receptury dań), plus dostawy, minus usunięcia. '
-            'Różnica na minusie to braki.',
       ],
       tables: [
         inventoryCountTable(count),

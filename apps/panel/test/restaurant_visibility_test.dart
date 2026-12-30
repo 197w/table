@@ -86,7 +86,6 @@ void main() {
 
   testWidgets('ukryty lokal: włączenie nie pyta o potwierdzenie, błąd weryfikacji jest pokazany', (tester) async {
     final repo = await open(tester, listed: false);
-    expect(find.textContaining('Lokal jest ukryty'), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
 
     await tester.tap(find.byType(Switch));
@@ -97,7 +96,7 @@ void main() {
 
   testWidgets('ukryty lokal bez banneru: włączyć się nie da, opis mówi dlaczego', (tester) async {
     final repo = await open(tester, listed: false, hasBanner: false);
-    expect(find.text('Lokal jest ukryty. Żeby go włączyć, dodaj najpierw banner poniżej.'), findsOneWidget);
+    expect(find.text('Najpierw dodaj banner poniżej.'), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();

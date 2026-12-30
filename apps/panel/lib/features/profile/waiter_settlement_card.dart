@@ -65,7 +65,6 @@ class _WaiterSettlementCardState extends ConsumerState<WaiterSettlementCard> {
       children: [
         SettingsRow(
           title: 'Rozliczenie kelnerów',
-          description: mode?.description ?? 'Kiedy kelner rozlicza się z kasą.',
           trailing: trailing,
         ),
       ],

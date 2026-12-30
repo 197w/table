@@ -291,15 +291,16 @@ class _CategoryButtonState extends State<_CategoryButton> {
                           widget.category.label,
                           style: text.bodyMedium?.copyWith(color: color, fontWeight: FontWeight.w600),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.hint ?? widget.category.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall?.copyWith(
-                            color: widget.hint != null ? AppColors.accent : AppColors.textMuted,
+                        // Przy wyszukiwaniu: wiersz ustawień, który pasuje.
+                        if (widget.hint case final hint?) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            hint,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(color: AppColors.accent),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -313,7 +314,7 @@ class _CategoryButtonState extends State<_CategoryButton> {
   }
 }
 
-/// Nazwa i opis kategorii nad jej sekcjami.
+/// Nazwa kategorii nad jej sekcjami.
 class _CategoryHeader extends StatelessWidget {
   const _CategoryHeader({required this.category});
 
@@ -328,16 +329,7 @@ class _CategoryHeader extends StatelessWidget {
         children: [
           Glyph(category.icon.duotone, size: 28, color: AppColors.accent),
           const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(category.label, style: text.headlineSmall),
-                const SizedBox(height: 2),
-                Text(category.description, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-              ],
-            ),
-          ),
+          Expanded(child: Text(category.label, style: text.headlineSmall)),
         ],
       ),
     );
@@ -439,11 +431,7 @@ class _RestaurantVisibilityCardState extends ConsumerState<RestaurantVisibilityC
       children: [
         SettingsRow(
           title: 'Lokal widoczny dla klientów',
-          description: listed
-              ? 'Klienci znajdą lokal w aplikacji Table i mogą rezerwować stolik oraz zamawiać.'
-              : blocked
-              ? 'Lokal jest ukryty. Żeby go włączyć, dodaj najpierw banner poniżej.'
-              : 'Lokal jest ukryty: nie ma go w wyszukiwarce i nie przyjmuje rezerwacji ani zamówień z aplikacji.',
+          description: blocked ? 'Najpierw dodaj banner poniżej.' : null,
           descriptionColor: blocked ? AppColors.warning : null,
           trailing: Switch(value: listed, onChanged: widget.editable && !_busy && !blocked ? _set : null),
         ),
@@ -508,9 +496,6 @@ class _PlatformsCardState extends ConsumerState<_PlatformsCard> {
     ];
     return SettingsSection(
       title: 'Platformy dostaw',
-      description:
-          'W podsumowaniu dnia przy każdej platformie wpiszesz kwotę sprzedaży. Liczy się osobno, '
-          'poza kasą fiskalną i obrotem w panelu.',
       children: [
         if (names.isEmpty) const SettingsRow(title: 'Brak platform', muted: true),
         for (final n in names)
@@ -577,9 +562,8 @@ class _ThisComputerCard extends ConsumerWidget {
         SettingsRow(
           title: 'Automatyczne uruchamianie w pełnym ekranie',
           description: fullscreen
-              ? 'Panel zajmuje cały ekran, bez paska okna i paska zadań. Wyłącz, żeby wrócić do okna. '
-                    'Zamknięcie panelu: ${defaultTargetPlatform == TargetPlatform.macOS ? 'Cmd + Q' : 'Alt + F4'}.'
-              : 'Panel otwiera się na całe okno. Włącz, żeby startował na pełnym ekranie, bez paska zadań.',
+              ? 'Zamknięcie panelu: ${defaultTargetPlatform == TargetPlatform.macOS ? 'Cmd + Q' : 'Alt + F4'}'
+              : null,
           trailing: Switch(value: fullscreen, onChanged: (v) => ref.read(startFullscreenProvider.notifier).set(v)),
         ),
       ],
@@ -933,7 +917,6 @@ class _DetailsFormState extends ConsumerState<_DetailsForm> {
 
     return SettingsSection(
       title: 'Dane lokalu',
-      description: 'Tak lokal widzą goście w aplikacji Table.',
       footer: enabled ? FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz dane')) : null,
       children: [
         SettingsRow(title: 'Nazwa', trailing: input(_name, maxLength: 80)),
@@ -952,11 +935,10 @@ class _DetailsFormState extends ConsumerState<_DetailsForm> {
           title: 'Telefon do rezerwacji',
           trailing: input(_phone, formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))]),
         ),
-        SettingsRow(title: 'Adres', description: 'Ulica i numer.', trailing: input(_address, maxLength: 120)),
+        SettingsRow(title: 'Adres', trailing: input(_address, maxLength: 120)),
         SettingsRow(title: 'Miasto', trailing: input(_city, maxLength: 80)),
         SettingsRow(
           title: 'Opis',
-          description: 'Czym wyróżnia się kuchnia, co warto zamówić. Widać go na stronie lokalu.',
           below: TextField(
             controller: _description,
             enabled: enabled,
@@ -968,7 +950,6 @@ class _DetailsFormState extends ConsumerState<_DetailsForm> {
         ),
         SettingsRow(
           title: 'Poziom cen',
-          description: 'Liczony z cen podanych w zweryfikowanych opiniach.',
           trailing: Text(Fmt.priceLevel(widget.profile.priceLevel), style: text.titleMedium),
         ),
       ],
@@ -1093,7 +1074,6 @@ class _HoursFormState extends ConsumerState<_HoursForm> {
     final enabled = widget.editable;
     return SettingsSection(
       title: 'Godziny otwarcia',
-      description: 'Zamknięcie wcześniej niż otwarcie (np. 12:00–02:00) to zamknięcie po północy, następnego dnia.',
       footer: enabled
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -1201,9 +1181,6 @@ class _ExceptionsCard extends ConsumerWidget {
         : null;
     return SettingsSection(
       title: 'Dni wyjątkowe',
-      description:
-          'Święto, remont, impreza zamknięta albo inne godziny w jeden dzień. W te dni goście widzą tylko '
-          'pasujące terminy.',
       footer: add,
       children: async.when(
         loading: () => [const SizedBox(height: 60, child: LoadingView())],
@@ -1488,10 +1465,7 @@ class _BannerCardState extends ConsumerState<_BannerCard> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Zdjęcie jedzenia albo wnętrza na liście lokali i na górze strony lokalu w aplikacji Table. Tak duży '
-                      'jest banner na tablecie; na telefonach aplikacja pokazuje cały obraz, tylko mniejszy. Plik '
-                      'o innych wymiarach panel przytnie od środka do 16:9 i dopasuje rozmiar. Bez banneru lokal nie może '
-                      'być widoczny w aplikacji.',
+                      'Bez banneru lokal nie może być widoczny w aplikacji.',
                       style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                     ),
                     if (widget.editable) ...[
@@ -1577,10 +1551,6 @@ class _SchedulePeriodCardState extends ConsumerState<_SchedulePeriodCard> {
       children: [
         SettingsRow(
           title: 'Okres zgłaszania',
-          description:
-              'Na jaki okres pracownicy zgłaszają w aplikacji Table for employees, od której do której '
-              'mogą pracować. Zgłaszają jeden okres naraz: najbliższy następny, którego termin jeszcze nie minął '
-              '(w aplikacji te dni są zielone). Wcześniej ani później się nie da.',
           trailing: IgnorePointer(
             ignoring: !widget.editable || _busy,
             child: SegmentedTabs<String>(
@@ -1594,9 +1564,6 @@ class _SchedulePeriodCardState extends ConsumerState<_SchedulePeriodCard> {
         ),
         SettingsRow(
           title: 'Termin zgłaszania dyspozycyjności',
-          description:
-              'Do kiedy pracownicy wpisują godziny na następny okres. Po terminie wpisywanie w aplikacji '
-              'się wyłącza, a dni bez zgłoszenia są „Niedostępny”.',
           trailing: IgnorePointer(
             ignoring: !widget.editable || _busy,
             child: Row(
@@ -1673,7 +1640,7 @@ class _OwnerView extends StatelessWidget {
 
     return SettingsSection(
       title: 'Dane właściciela',
-      description: 'Tylko do odczytu. Zmienia je zespół Table.',
+      description: 'Zmienia je zespół Table.',
       children: [
         for (final (label, value) in [
           ('Imię i nazwisko', details.ownerName),
@@ -1756,13 +1723,12 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
     final removed = ref.watch(currentRestaurantProvider)?.removedExtensions ?? const <String>{};
     SettingsRow toggle(
       String title,
-      String description,
       bool value,
       ValueChanged<bool> onChanged, {
       String? missing,
     }) => SettingsRow(
       title: title,
-      description: missing == null ? description : 'Zainstaluj rozszerzenie $missing w kategorii „Rozszerzenia”.',
+      description: missing == null ? null : 'Zainstaluj rozszerzenie $missing w kategorii „Rozszerzenia”.',
       descriptionColor: missing == null ? null : AppColors.warning,
       trailing: Switch(value: value && missing == null, onChanged: enabled && missing == null ? onChanged : null),
     );
@@ -1771,20 +1737,16 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
       children: [
         SettingsSection(
           title: 'Dostawa i odbiór',
-          description: widget.pro
-              ? 'Goście zamawiają w aplikacji Table. Zamówienia trafiają do zakładek Dostawy i Odbiór.'
-              : 'Zamówienia z dostawą i na wynos są w planie Pro.',
+          description: widget.pro ? null : 'Zamówienia z dostawą i na wynos są w planie Pro.',
           children: [
             toggle(
               'Dostawa',
-              'Dowozicie zamówienia pod adres gościa.',
               _s.deliveryEnabled,
               (v) => _set('delivery_enabled', v, _copy(delivery: v), v ? 'Dostawa włączona.' : 'Dostawa wyłączona.'),
               missing: removed.contains('deliveries') ? 'Dostawy' : null,
             ),
             toggle(
               'Odbiór osobisty',
-              'Gość odbiera zamówienie w lokalu.',
               _s.pickupEnabled,
               (v) => _set(
                 'pickup_enabled',
@@ -1799,17 +1761,15 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
         const SizedBox(height: 28),
         SettingsSection(
           title: 'Płatność',
-          description: 'Kartą online gość płaci zawsze. Poniżej płatności przy drzwiach albo w lokalu.',
+          description: 'Kartą online gość płaci zawsze.',
           children: [
             toggle(
               'Gotówka',
-              'Dostawca albo obsługa przyjmuje gotówkę.',
               _s.cash,
               (v) => _set('takeaway_cash', v, _copy(cash: v), v ? 'Gotówka włączona.' : 'Gotówka wyłączona.'),
             ),
             toggle(
               'Karta przy odbiorze',
-              'Płatność terminalem u dostawcy albo w lokalu.',
               _s.card,
               (v) => _set(
                 'takeaway_card',
@@ -1917,13 +1877,11 @@ class _DeliveryRulesCardState extends ConsumerState<_DeliveryRulesCard> {
       TextEditingController controller, {
       String? suffix,
       String? hint,
-      String? description,
       double width = 160,
       int? maxLength,
       bool number = false,
     }) => SettingsRow(
       title: title,
-      description: description,
       trailing: SizedBox(
         width: width,
         child: TextField(
@@ -1938,17 +1896,15 @@ class _DeliveryRulesCardState extends ConsumerState<_DeliveryRulesCard> {
     );
     return SettingsSection(
       title: 'Zamówienia z aplikacji',
-      description: 'Dotyczą zamówień gości w aplikacji Table. Zamówienia wpisane w panelu ich nie mają.',
       footer: widget.editable && widget.pro
           ? FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz'))
           : null,
       children: [
-        field('Minimalne zamówienie z dostawą', _min, suffix: 'zł', description: 'Bez opłaty za dostawę.'),
+        field('Minimalne zamówienie z dostawą', _min, suffix: 'zł'),
         field(
           'Obszar dostawy dla gości',
           _area,
           hint: 'Na przykład: Białystok i okolice',
-          description: 'Krótki opis na stronie lokalu w aplikacji.',
           width: 300,
           maxLength: 120,
         ),

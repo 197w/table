@@ -371,8 +371,7 @@ class _NoCount extends StatelessWidget {
         icon: AppIcons.package,
         title: 'Brak składników',
         message: canEdit
-            ? 'Dodaj składniki z opakowaniem, na przykład wódka 0,7 l, mąka worek 25 kg, woda zgrzewka 12 szt. '
-                  'Potem zacznij inwentaryzację.'
+            ? null
             : 'Składniki dodaje osoba z uprawnieniem „Edytowanie składników”.',
         actionLabel: canEdit ? 'Przejdź do składników' : null,
         onAction: canEdit ? onItems : null,
@@ -382,8 +381,7 @@ class _NoCount extends StatelessWidget {
       icon: AppIcons.clipboardText,
       title: due ? 'Czas na inwentaryzację' : 'Następna inwentaryzacja: ${Fmt.dayLong(next!)}',
       message: canCount
-          ? 'Zacznij inwentaryzację i wpisz, ile opakowań każdego składnika jest w lokalu. Każda ilość zapisuje '
-                'się od razu, więc spis można robić na kilku komputerach i w Table for employees naraz.'
+          ? null
           : 'Ilości wpisuje osoba z uprawnieniem „Wpisywanie ilości składników”.',
     );
   }
@@ -499,16 +497,13 @@ class _CountSheet extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            canCount
-                ? 'Wpisz pełne opakowania, a obok ile jest luzem: kilogramy (litry) w pierwszym polu i gramy (mililitry) '
-                      'w drugim, np. 1 kg i 500 g; sztuki wpisujesz w drugim polu, np. woda: 11 zgrzewek i 9 butelek. '
-                      'Ważysz w pojemniku? Wybierz go przy wadze: panel sam odejmie jego wagę. '
-                      'Różnica liczy się w trakcie pisania. Enter przechodzi dalej.'
-                : 'Ilości wpisuje osoba z uprawnieniem „Wpisywanie ilości składników”.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
+          if (!canCount) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Ilości wpisuje osoba z uprawnieniem „Wpisywanie ilości składników”.',
+              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+            ),
+          ],
           const SizedBox(height: 14),
           Card(
             margin: EdgeInsets.zero,
@@ -1002,8 +997,7 @@ class _ItemsTable extends StatelessWidget {
         icon: AppIcons.package,
         title: 'Brak składników',
         message: canEdit
-            ? 'Dodaj składnik: nazwę, jednostkę, opakowanie i lokalizację, na przykład wódka 0,7 l (Bar), '
-                  'mąka worek 25 kg (Magazyn suchy).'
+            ? null
             : 'Składniki dodaje osoba z uprawnieniem „Edytowanie składników”.',
         actionLabel: canEdit ? 'Dodaj składnik' : null,
         onAction: canEdit ? onAdd : null,
@@ -1169,7 +1163,6 @@ class _History extends StatelessWidget {
       return const MessageView(
         icon: AppIcons.clock,
         title: 'Brak historii',
-        message: 'Tu pojawią się zakończone inwentaryzacje.',
       );
     }
     return SingleChildScrollView(
@@ -1338,12 +1331,6 @@ class _CountDialog extends StatelessWidget {
                           ],
                         ),
                       ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Powinno być: poprzednia inwentaryzacja minus sprzedaż (receptury w Menu), plus dostawy, minus '
-                      'usunięcia. Różnica na minusie to braki.',
-                      style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                    ),
                     const SizedBox(height: 16),
                     Text('Dostawy i usunięcia w okresie', style: text.titleSmall),
                     const SizedBox(height: 8),
@@ -1670,10 +1657,8 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
                     suffixText: _unit.label,
                     errorText: _reorderError,
                     helperText: reorderNow != null && capacityNow != null && capacityNow > 0
-                        ? 'To ${packCount((reorderNow / capacityNow * 10).round() / 10, _pack.text.trim().isEmpty ? null : _pack.text.trim())}. '
-                              'Panel powiadomi, gdy stan spadnie do tej ilości.'
-                        : 'Panel powiadomi, gdy stan składnika spadnie do tej ilości.',
-                    helperMaxLines: 2,
+                        ? 'To ${packCount((reorderNow / capacityNow * 10).round() / 10, _pack.text.trim().isEmpty ? null : _pack.text.trim())}'
+                        : null,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1700,18 +1685,7 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Kaucja', style: text.titleSmall),
-                          Text(
-                            pieces
-                                ? 'Za każdą sprzedaną sztukę (butelkę, puszkę). Suma dnia jest w Podsumowaniu dnia.'
-                                : 'Za każde sprzedane opakowanie. Suma dnia jest w Podsumowaniu dnia.',
-                            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                          ),
-                        ],
-                      ),
+                      child: Text(pieces ? 'Kaucja za sztukę' : 'Kaucja za opakowanie', style: text.titleSmall),
                     ),
                     const SizedBox(width: 12),
                     Switch(
@@ -1744,12 +1718,6 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
                   ),
                 ],
               ],
-              const SizedBox(height: 8),
-              Text(
-                'W inwentaryzacji wpisuje się pełne opakowania i resztę, a panel liczy razem, np. 11 zgrzewek po '
-                '12 szt. i 9 butelek = 141 szt.',
-                style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-              ),
             ],
           ),
         ),

@@ -509,7 +509,7 @@ class _OccasionsCard extends ConsumerWidget {
       iconColor: TileColors.violet,
       child: stats.isEmpty
           ? Text(
-              'W tym okresie żadna rezerwacja nie miała okazji.',
+              'Brak',
               style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
             )
           : Column(

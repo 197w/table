@@ -5,7 +5,7 @@ import 'package:table_core/table_core.dart';
 /// Po lewej przyciski kategorii jak w ustawieniach UniFi, po prawej sekcje wybranej kategorii.
 /// [slug] to `?kategoria=` w adresie `/ustawienia` (np. link „Ustawienia → Dostawy” z innej zakładki).
 enum SettingsCategory {
-  venue('lokal', 'Lokal', 'Widoczność w aplikacji, banner, dane lokalu, położenie na mapie i właściciel', AppIcons.storefront, [
+  venue('lokal', 'Lokal', AppIcons.storefront, [
     'Widoczność w aplikacji',
     'Banner',
     'Nazwa',
@@ -23,7 +23,7 @@ enum SettingsCategory {
     'Firma',
     'Dane lokalu',
   ]),
-  hours('godziny', 'Godziny otwarcia', 'Godziny i dni wyjątkowe', AppIcons.clock, [
+  hours('godziny', 'Godziny otwarcia', AppIcons.clock, [
     'Godziny otwarcia',
     'Dni wyjątkowe',
     'Święto',
@@ -31,21 +31,21 @@ enum SettingsCategory {
     'Po północy',
   ]),
   // Rozliczenia (0126, 21.12.2026, prośba użytkownika; wcześniej „Podsumowanie dnia” z gotówką na następny dzień).
-  settlements('rozliczenia', 'Rozliczenia', 'Kiedy kelnerzy rozliczają się z kasą', AppIcons.handCoins, [
+  settlements('rozliczenia', 'Rozliczenia', AppIcons.handCoins, [
     'Rozliczenie kelnerów',
     'Na bieżąco',
     'Na koniec dnia',
     'Napiwki',
     'Kasa',
   ]),
-  reservations('rezerwacje', 'Rezerwacje', 'Rezerwacje w aplikacji i zadatek', AppIcons.calendarCheck, [
+  reservations('rezerwacje', 'Rezerwacje', AppIcons.calendarCheck, [
     'Rezerwacje w aplikacji',
     'Co ile minut',
     'Największa grupa',
     'Zadatek',
     'Osoby',
   ]),
-  delivery('dostawy', 'Dostawy', 'Dostawa i odbiór, płatności, opłaty według km i platformy', AppIcons.moped, [
+  delivery('dostawy', 'Dostawy', AppIcons.moped, [
     'Dostawa',
     'Odbiór osobisty',
     'Na wynos',
@@ -66,20 +66,20 @@ enum SettingsCategory {
     'Pyszne.pl',
     'Bolt Food',
   ]),
-  staff('pracownicy', 'Pracownicy', 'Grafik i termin zgłaszania godzin', AppIcons.users, [
+  staff('pracownicy', 'Pracownicy', AppIcons.users, [
     'Grafik pracowników',
     'Okres zgłaszania',
     'Termin zgłaszania',
     'Dyspozycyjność',
   ]),
-  inventory('inwentaryzacja', 'Inwentaryzacja', 'Jak często liczyć składniki', AppIcons.package, [
+  inventory('inwentaryzacja', 'Inwentaryzacja', AppIcons.package, [
     'Okres inwentaryzacji',
     'Składniki',
     'Spis',
   ]),
   // Grupy zakładek jak rozszerzenia (10.12.2026, prośba użytkownika): instalowanie i odinstalowanie, Management
   // wbudowany.
-  extensions('rozszerzenia', 'Rozszerzenia', 'Zakładki panelu do zainstalowania i odinstalowania', AppIcons.puzzlePiece, [
+  extensions('rozszerzenia', 'Rozszerzenia', AppIcons.puzzlePiece, [
     'Rozszerzenia',
     'Zainstaluj',
     'Pobierz',
@@ -93,16 +93,15 @@ enum SettingsCategory {
     'Baza klientów',
     'Management',
   ]),
-  computer('komputer', 'Ten komputer', 'Ustawienia tylko tego komputera', AppIcons.monitor, [
+  computer('komputer', 'Ten komputer', AppIcons.monitor, [
     'Pełny ekran',
     'Uruchamianie',
   ]);
 
-  const SettingsCategory(this.slug, this.label, this.description, this.icon, this.keywords);
+  const SettingsCategory(this.slug, this.label, this.icon, this.keywords);
 
   final String slug;
   final String label;
-  final String description;
   final AppIconData icon;
 
   /// Nazwy sekcji i wierszy w kategorii: wyszukiwanie w panelu po lewej znajduje kategorię po nich.
@@ -124,12 +123,12 @@ enum SettingsCategory {
     return null;
   }
 
-  /// Dopasowanie do wyszukiwania: null, gdy kategoria nie pasuje; pusty napis, gdy pasuje nazwa albo opis;
-  /// inaczej pierwsza pasująca nazwa wiersza (pokazana pod kategorią zamiast opisu).
+  /// Dopasowanie do wyszukiwania: null, gdy kategoria nie pasuje; pusty napis, gdy pasuje nazwa;
+  /// inaczej pierwsza pasująca nazwa wiersza (pokazana pod kategorią).
   String? match(String query) {
     final q = _fold(query.trim());
     if (q.isEmpty) return '';
-    if (_fold(label).contains(q) || _fold(description).contains(q)) return '';
+    if (_fold(label).contains(q)) return '';
     for (final k in keywords) {
       if (_fold(k).contains(q)) return k;
     }

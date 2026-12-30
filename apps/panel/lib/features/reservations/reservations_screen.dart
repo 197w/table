@@ -334,9 +334,6 @@ class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
                               ? MessageView(
                                   icon: AppIcons.calendarDots,
                                   title: all.isEmpty ? 'Brak rezerwacji' : 'Nic w tym filtrze',
-                                  message: all.isEmpty
-                                      ? 'Rezerwacje z aplikacji pojawią się tu same. Telefoniczne dodasz przyciskiem z plusem u góry.'
-                                      : 'Wybierz inny filtr, żeby zobaczyć pozostałe rezerwacje.',
                                 )
                               : Padding(
                                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
@@ -375,8 +372,7 @@ class _ReservationsScreenState extends ConsumerState<ReservationsScreen> {
                         child: MessageView(
                           icon: AppIcons.squaresFour,
                           title: 'Sala jest pusta',
-                          message:
-                              'Rozstaw stoliki w zakładce „Edycja sali”, a tutaj zobaczysz je razem z rezerwacjami.',
+                          message: 'Stoliki dodaje się w zakładce „Edycja sali”.',
                         ),
                       ),
                       const SizedBox(width: 20),

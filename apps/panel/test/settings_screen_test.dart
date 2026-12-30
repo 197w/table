@@ -93,7 +93,7 @@ void main() {
     expect(SettingsCategory.delivery.match(''), '');
     expect(SettingsCategory.delivery.match('dost'), '');
     expect(SettingsCategory.delivery.match('oplata'), 'Opłata za dostawę');
-    expect(SettingsCategory.reservations.match('zadatek'), '');
+    expect(SettingsCategory.reservations.match('zadatek'), 'Zadatek');
     expect(SettingsCategory.reservations.match('najwieksza'), 'Największa grupa');
     expect(SettingsCategory.delivery.match('glovo'), 'Glovo');
     expect(SettingsCategory.venue.match('zadatek'), isNull);

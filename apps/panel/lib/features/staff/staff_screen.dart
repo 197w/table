@@ -200,13 +200,7 @@ Widget _staffOrEmpty(
     loading: () => const LoadingView(),
     error: (e, _) => ErrorView(error: e, onRetry: onRetry),
     data: (all) => all.isEmpty
-        ? MessageView(
-            icon: AppIcons.users,
-            title: 'Brak pracowników',
-            message: canStaff
-                ? 'Dodaj pracownika przyciskiem w panelu po lewej.'
-                : 'Kierownik jeszcze nie dodał pracowników.',
-          )
+        ? const MessageView(icon: AppIcons.users, title: 'Brak pracowników')
         : build(),
   );
 }
@@ -677,11 +671,6 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
     // Okres z „Ustawień lokalu” i tryb edycji.
     final periodKind = ref.watch(profileProvider(restaurantId)).value?.schedulePeriod ?? 'week';
     final period = schedulePeriod(periodKind, _offset);
-    final unit = switch (periodKind) {
-      'month' => 'miesiąc',
-      'two_weeks' => '2 tygodnie',
-      _ => 'tydzień',
-    };
     final draft = ref.watch(scheduleDraftProvider(restaurantId));
     if (draft.editing && draft.editor != me) {
       // Zalogował się ktoś inny niż osoba, która edytowała: jej niezapisane zmiany znikają.
@@ -777,10 +766,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                   icon: AppIcons.pencil,
                   color: AppColors.accent,
                   text: draft.changes.isEmpty
-                      ? 'Edycja grafiku. Kliknij dzień, żeby przyjąć, zmienić albo odrzucić zgłoszenie, wpisać godziny '
-                            'albo dać wolne. Pracownicy zobaczą zmiany po „Zapisz”.'
-                      : 'Niezapisane zmiany: ${draft.changes.length} (zaznaczone kropką). '
-                            'Pracownicy zobaczą je po „Zapisz”.',
+                      ? 'Edycja grafiku. Pracownicy zobaczą zmiany po „Zapisz”.'
+                      : 'Niezapisane zmiany: ${draft.changes.length}. Pracownicy zobaczą je po „Zapisz”.',
                 ),
               )
             else if (waiting > 0)
@@ -789,15 +776,15 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                 child: _Banner(
                   icon: AppIcons.clock,
                   text: waiting == 1
-                      ? 'Jedno zgłoszenie czeka na decyzję.${canPlan ? ' Kliknij „Edytuj” w panelu, żeby je przyjąć, zmienić albo odrzucić.' : ''}'
-                      : 'Zgłoszenia czekające na decyzję: $waiting.${canPlan ? ' Kliknij „Edytuj” w panelu, żeby je przyjąć, zmienić albo odrzucić.' : ''}',
+                      ? 'Jedno zgłoszenie czeka na decyzję.'
+                      : 'Zgłoszenia czekające na decyzję: $waiting.',
                 ),
               ),
             if (members.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Text(
-                  'Nikogo nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                  'Nikogo nie znaleziono.',
                   textAlign: TextAlign.center,
                   style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                 ),
@@ -844,16 +831,6 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
               ],
             const SizedBox(height: 8),
             const _Legend(),
-            const SizedBox(height: 8),
-            Text(
-              'Pracownicy zgłaszają w aplikacji Table for employees, od której do której mogą pracować '
-              '(okres grafiku: $unit, zmiana i termin zgłaszania w „Ustawieniach lokalu”). Dzień bez zgłoszenia '
-              'to „Niedostępny”: takiej osobie nie da się wpisać zmiany, ale można wysłać propozycję, którą przyjmie '
-              'albo odrzuci w aplikacji. Kliknij „Edytuj” w panelu, żeby przyjąć zgłoszenie (także ze zmienionymi '
-              'godzinami i stanowiskiem na ten dzień), odrzucić je, wysłać propozycję albo dać wolne. Zmiany trafiają '
-              'do pracowników dopiero po „Zapisz”.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-            ),
           ],
         ),
       ),
@@ -1185,7 +1162,7 @@ class _TeamTable extends StatelessWidget {
           child: members.isEmpty
               ? Center(
                   child: Text(
-                    'Nikogo nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    'Nikogo nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )
@@ -1625,11 +1602,6 @@ class _MemberDetailsState extends ConsumerState<_MemberDetails> {
                           ),
                           style: text.titleMedium?.copyWith(fontFeatures: _tabular),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Tym kodem pracownik loguje się w panelu. Widzi go też w aplikacji.',
-                          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                        ),
                       ],
                     ),
                   ),
@@ -1673,9 +1645,9 @@ class _MemberDetailsState extends ConsumerState<_MemberDetails> {
                                 '${Fmt.price(stats.rateGrosze!)}/h',
                     ),
                     ('Sprzedaż', Fmt.price(stats.revenueGrosze), '${stats.ordersClosed} zamkniętych rachunków'),
-                    ('Średni rachunek', stats.ordersClosed == 0 ? '—' : Fmt.price(stats.averageOrder), 'na zamknięty rachunek'),
-                    ('Otwarte stoliki', '${stats.ordersOpened}', 'rachunki otwarte przez pracownika'),
-                    ('Nabite pozycje', '${stats.items}', 'dania i napoje'),
+                    ('Średni rachunek', stats.ordersClosed == 0 ? '—' : Fmt.price(stats.averageOrder), ''),
+                    ('Otwarte stoliki', '${stats.ordersOpened}', ''),
+                    ('Nabite pozycje', '${stats.items}', ''),
                   ];
                   return Wrap(
                     spacing: gap,
@@ -1816,8 +1788,7 @@ class CodeDialog extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Text(
-              'Przekaż go pracownikowi. Tym kodem loguje się na głównym stanowisku. '
-              'Kod widać też w szczegółach pracownika i w jego aplikacji.',
+              'Przekaż go pracownikowi.',
               style: text.bodySmall?.copyWith(color: AppColors.textMuted),
             ),
           ],
@@ -2476,8 +2447,7 @@ class _HoursDialogState extends State<_HoursDialog> {
               Text(
                 widget.staged
                     ? 'Wpis zostanie usunięty po „Zapisz”.'
-                    : 'Pracownik jest niedostępny: nie zgłosił dyspozycyjności na ten dzień. Możesz wysłać mu propozycję '
-                        'godzin (przyjmie ją albo odrzuci w aplikacji) albo dać wolne.',
+                    : 'Pracownik jest niedostępny: nie zgłosił dyspozycyjności na ten dzień.',
                 style: text.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
             const SizedBox(height: 16),
@@ -3101,11 +3071,6 @@ class _MemberSheetState extends ConsumerState<_MemberSheet> {
             decoration: sheetInput(hint: '+48 600 100 200'),
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          'Tym numerem pracownik loguje się w aplikacji Table for employees.',
-          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-        ),
         const SizedBox(height: 24),
         const SheetHeading('Stanowisko'),
         const SizedBox(height: 10),
@@ -3128,11 +3093,6 @@ class _MemberSheetState extends ConsumerState<_MemberSheet> {
         ),
         const SizedBox(height: 24),
         const SheetHeading('Dodatkowe stanowiska', optional: true),
-        const SizedBox(height: 4),
-        Text(
-          'Uprawnienia są sumą wszystkich stanowisk, a w grafiku wybiera się stanowisko na dany dzień.',
-          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-        ),
         const SizedBox(height: 10),
         if (_extraPositions.isNotEmpty) ...[
           Wrap(
@@ -3395,15 +3355,14 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
         ),
     ];
     final added = [for (final p in _permissions) if (system && !locked.contains(p)) p].length;
-    final hint = Text(
-      all
-          ? 'Stanowisko ALL ma zawsze wszystkie uprawnienia, także te dodane w przyszłości.'
-          : system
-          ? 'Stanowisko dodane przez system: nie da się go usunąć ani zmienić jego nazwy. Uprawnień z systemu '
-                '(z kłódką) nie da się odebrać, ale możesz dodać kolejne.'
-          : 'Pracownik widzi i otwiera tylko te zakładki i przyciski, do których ma uprawnienia.',
-      style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-    );
+    final hint = all || system
+        ? Text(
+            all
+                ? 'Stanowisko ALL ma zawsze wszystkie uprawnienia.'
+                : 'Stanowisko systemowe: nazwy i uprawnień z kłódką nie da się zmienić.',
+            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+          )
+        : null;
     final delete = position == null || system
         ? null
         : TextButton(
@@ -3452,7 +3411,7 @@ class _RoleEditorState extends ConsumerState<_RoleEditor> {
         ],
         SheetHeading('Uprawnienia', trailing: '${_permissions.length} z ${StaffPermission.values.length}'),
         const SizedBox(height: 4),
-        hint,
+        ?hint,
         const SizedBox(height: 12),
         for (final card in groupCards) ...[card, const SizedBox(height: 10)],
         if (widget.end && position != null) ...[
@@ -3563,7 +3522,8 @@ class _PermissionGroup extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(p.label, style: text.bodyMedium),
-                              Text(p.description, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                              if (p.note case final note?)
+                                Text(note, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
                             ],
                           ),
                         ),
@@ -3644,7 +3604,7 @@ class _CodeEditDialogState extends ConsumerState<_CodeEditDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Wpisz nowy czterocyfrowy kod albo wylosuj go. Stary kod przestanie działać.',
+              'Stary kod przestanie działać.',
               style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
             ),
             const SizedBox(height: 14),

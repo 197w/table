@@ -294,16 +294,6 @@ class _Empty extends StatelessWidget {
               Glyph(AppIcons.fileText.duotone, size: 44, color: AppColors.textMuted),
               const SizedBox(height: 16),
               Text('Nie ma jeszcze faktur', style: text.titleMedium, textAlign: TextAlign.center),
-              const SizedBox(height: 6),
-              Text(
-                ksef.connected
-                    ? 'KSeF jest połączony i nowe faktury od dostawców pojawią się tutaj same. Możesz też wpisać fakturę '
-                          'ręcznie.'
-                    : 'Połącz KSeF, a faktury od dostawców pojawią się tutaj same, albo wpisz fakturę ręcznie. Panel '
-                          'pokaże, które są do zapłaty i które po terminie.',
-                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-                textAlign: TextAlign.center,
-              ),
               const SizedBox(height: 20),
               Wrap(
                 spacing: 10,

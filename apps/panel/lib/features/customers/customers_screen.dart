@@ -175,7 +175,6 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
           ? const MessageView(
               icon: AppIcons.userList,
               title: 'Brak klientów',
-              message: 'Goście z rezerwacji i zamówień na wynos pojawią się tutaj.',
             )
           : Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 32, 16),
@@ -309,7 +308,7 @@ class _CustomerTable extends StatelessWidget {
           child: customers.isEmpty
               ? Center(
                   child: Text(
-                    'Nikogo nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    'Nikogo nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )

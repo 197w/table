@@ -178,7 +178,6 @@ class _FleetScreenState extends ConsumerState<FleetScreen> {
           ? MessageView(
               icon: AppIcons.car,
               title: 'Brak pojazdów',
-              message: 'Dodaj auto, skuter albo rower. Dostawcę wybiera się na dany dzień w Grafiku albo Dostawach.',
               actionLabel: canEdit ? 'Dodaj pojazd' : null,
               onAction: canEdit ? () => setState(() => _details = (vehicle: null)) : null,
             )
@@ -263,7 +262,7 @@ class _VehicleTable extends StatelessWidget {
           child: vehicles.isEmpty
               ? Center(
                   child: Text(
-                    'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    'Nic nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )

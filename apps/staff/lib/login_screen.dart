@@ -20,7 +20,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  static const _phoneHint = 'Ten sam numer, który podałeś kierownikowi: po nim lokal rozpoznaje, kto zaczyna zmianę.';
+  static const _phoneHint = 'Ten sam numer, który podałeś kierownikowi.';
 
   _Mode _mode = _Mode.login;
 
@@ -170,8 +170,7 @@ class _SmsLoginState extends ConsumerState<_SmsLogin> {
           Text(
             sent
                 ? 'Wpisz kod z SMS-a wysłanego na $_sentTo.'
-                : 'Dla kont założonych numerem telefonu. Po zalogowaniu dodaj e-mail w Koncie: '
-                      'odtąd będziesz logować się e-mailem.',
+                : 'Dla kont założonych numerem telefonu.',
             style: text.bodyLarge?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 28),

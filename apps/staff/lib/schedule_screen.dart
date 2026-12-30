@@ -1347,11 +1347,7 @@ class _DayRow extends StatelessWidget {
         : null;
     final tappable = !past || e != null;
     final title = hours ?? (canEnter ? 'Wpisz godziny pracy' : status.label);
-    final hint = e != null
-        ? null
-        : canEnter
-        ? 'Przełożony przyjmie je, zmieni albo odrzuci.'
-        : past
+    final hint = e != null || canEnter || past
         ? null
         : later
         ? 'Ten okres jeszcze nie jest otwarty do zgłaszania.'
@@ -1660,8 +1656,7 @@ class _HoursSheetState extends ConsumerState<HoursSheet> {
             Text(widget.existing == null ? 'Zgłoś godziny' : 'Zmień zgłoszenie', style: text.titleLarge),
             const SizedBox(height: 4),
             Text(
-              '${Fmt.capitalize(Fmt.dayLong(widget.day))}. Przełożony przyjmie godziny, zmieni je albo odrzuci. '
-              'Po jego decyzji nie zmienisz już tego dnia.',
+              '${Fmt.capitalize(Fmt.dayLong(widget.day))}. Po decyzji przełożonego nie zmienisz już tego dnia.',
               style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
             ),
             if (widget.jobs.length > 1 && widget.existing == null) ...[

@@ -104,14 +104,14 @@ class _RestaurantLocationCardState extends ConsumerState<RestaurantLocationCard>
   }
 
   /// Zdanie pod nazwą wiersza i czy ostrzega.
-  (String, bool) _status(LatLng? point) {
-    if (_placing) return ('Kliknij miejsce na mapie, w którym jest lokal. Mapę przesuniesz myszą.', false);
+  (String?, bool) _status(LatLng? point) {
+    if (_placing) return ('Kliknij miejsce na mapie, w którym jest lokal.', false);
     if (point == null) return ('Lokal nie ma jeszcze położenia na mapie.', true);
     final match = _match;
     if (match == null) {
       return _checked
           ? ('Nie ma tego adresu w państwowej bazie adresów. Sprawdź, czy pinezka stoi we właściwym miejscu.', true)
-          : ('Od tego miejsca liczymy odległość dostaw i „W pobliżu” w aplikacji Table.', false);
+          : (null, false);
     }
     final away = const Distance()(point, match.point);
     if (away <= _toleranceMeters) return ('Zgadza się z adresem: ${match.label}.', false);

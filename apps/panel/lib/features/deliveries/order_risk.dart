@@ -76,10 +76,9 @@ Future<void> showRiskDialog(BuildContext context, OrderRisk risk) {
               const SizedBox(height: 8),
               Text(
                 risk.level == RiskLevel.high
-                    ? 'Sprawdź gościa przed przyjęciem, na przykład zadzwoń pod podany numer. Przy płatności gotówką '
-                          'możesz poprosić o płatność kartą online albo odrzucić zamówienie.'
+                    ? 'Zadzwoń do gościa przed przyjęciem zamówienia.'
                     : risk.level == RiskLevel.medium
-                    ? 'Coś odbiega od zwykłych zamówień. Zwykle wystarczy telefon do gościa.'
+                    ? 'Zwykle wystarczy telefon do gościa.'
                     : 'Nic niepokojącego.',
                 style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),

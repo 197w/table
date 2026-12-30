@@ -638,7 +638,6 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
               child: _PayChoice(
                 icon: AppIcons.timer,
                 label: 'Jak najszybciej',
-                hint: 'Kuchnia zaczyna od razu po przyjęciu.',
                 selected: _when == null,
                 onTap: () {
                   _when = null;
@@ -651,7 +650,6 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
               child: _PayChoice(
                 icon: AppIcons.calendarDots,
                 label: _when == null ? 'Na godzinę' : 'Na ${dayTimeLabel(_when!)}',
-                hint: delivery ? 'Dostawa u klienta o wybranej godzinie.' : 'Odbiór w lokalu o wybranej godzinie.',
                 selected: _when != null,
                 onTap: _scheduleOn,
               ),
@@ -721,7 +719,7 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
               child: _PayChoice(
                 icon: AppIcons.checkCircle,
                 label: 'Opłacone',
-                hint: 'np. przelew albo BLIK. ${delivery ? 'Dostawca' : 'Obsługa'} nic nie pobiera.',
+                hint: 'np. przelew albo BLIK',
                 selected: _paid == true,
                 onTap: () {
                   _paid = true;
@@ -734,7 +732,6 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
               child: _PayChoice(
                 icon: AppIcons.money,
                 label: 'Gotówka',
-                hint: delivery ? 'Klient płaci dostawcy gotówką.' : 'Klient płaci gotówką przy odbiorze.',
                 selected: _paid == false && !_card,
                 onTap: () {
                   _paid = false;
@@ -748,7 +745,6 @@ class _TakeawayFormState extends ConsumerState<TakeawayForm> {
               child: _PayChoice(
                 icon: AppIcons.creditCard,
                 label: 'Karta przy odbiorze',
-                hint: delivery ? 'Klient płaci kartą u dostawcy.' : 'Klient płaci kartą przy odbiorze.',
                 selected: _paid == false && _card,
                 onTap: () {
                   _paid = false;
@@ -799,7 +795,7 @@ class _LookupBox extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: lookup == null
-                ? Text('Po wpisaniu telefonu zobaczysz wcześniejsze zamówienia klienta.', style: muted)
+                ? Text('Wpisz telefon klienta', style: muted)
                 : value == null
                 ? Text(lookup!.hasError ? 'Nie udało się sprawdzić klienta.' : 'Sprawdzam…', style: muted)
                 : Column(
@@ -935,14 +931,14 @@ class _PayChoice extends StatelessWidget {
   const _PayChoice({
     required this.icon,
     required this.label,
-    required this.hint,
+    this.hint,
     required this.selected,
     required this.onTap,
   });
 
   final AppIconData icon;
   final String label;
-  final String hint;
+  final String? hint;
   final bool selected;
   final VoidCallback onTap;
 
@@ -970,7 +966,8 @@ class _PayChoice extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(label, style: text.labelLarge?.copyWith(color: selected ? AppColors.accent : null)),
-                      Text(hint, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                      if (hint case final hint?)
+                        Text(hint, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
                     ],
                   ),
                 ),

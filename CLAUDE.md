@@ -474,7 +474,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Ustawienia lokalu (`/ustawienia`, `SettingsScreen` w `features/profile/profile_screen.dart`; od 9.12.2026, prośba
   użytkownika: „zmień UI Ustawienia, posegreguj je dokładnie, dodaj przyciski np. Dostawy i w nim są wszystkie
   ustawienia” oraz „Dane lokalu przenieś do Ustawienia”) w układzie jak Pracownicy: po lewej `SidePanel`
-  z wyszukiwaniem („Szukaj ustawienia”, bez polskich znaków, `SettingsCategory.match` po nazwie, opisie i słowach
+  z wyszukiwaniem („Szukaj ustawienia”, bez polskich znaków, `SettingsCategory.match` po nazwie i słowach
   kluczowych) i przyciskami kategorii (`SettingsCategory` w `settings_categories.dart`, adres
   `/ustawienia?kategoria=<slug>`, `PanelRoutes.settingsCategory`, ostatnio otwarta w `settingsCategoryProvider`):
   Lokal (`lokal`: widoczność w aplikacji, banner, „Dane lokalu” z kuchnią, opisem i poziomem cen, dane właściciela),
@@ -503,7 +503,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Rozszerzenia (0110, 10.12.2026, prośba użytkownika: „wszystkie zakładki z górnego panelu mają dostać możliwość
   pobrania w Ustawieniach … w stylu rozszerzeń; Management nie da się odinstalować”): Ustawienia lokalu →
   Rozszerzenia (`rozszerzenia`, `ExtensionsSection` w `features/profile/extensions_section.dart`): karty
-  „Zainstalowane” i „Do zainstalowania” (opis, zakładki, „Odinstaluj” z oknem skutków `uninstallEffects`
+  „Zainstalowane” i „Do zainstalowania” (zakładki, „Odinstaluj” z oknem skutków `uninstallEffects`
   albo „Zainstaluj”; tylko kierownik i właściciel). Klucze to nazwy `PanelSection` (reservations, orders, kitchen,
   deliveries, staff, customers); Management jest wbudowany (`removable`). Odinstalowane leżą w
   `restaurants.removed_extensions` (zapis `panel_set_extension`, `panel_my_restaurants` je zwraca,
@@ -534,8 +534,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   i przelewów, wiersze z kwotą i procentem, rabaty, zadatki, kaucja, anulowane) i Petty cash, po prawej „Rozliczenie
   dnia” krok po kroku: Kasa fiskalna, Terminale płatnicze, Gotówka w kasie, Platformy dostaw (gdy są), Gotówka do
   koperty (rozbite na wiersze: raport − online − terminale − przelewy − kaucja) i Notatka; każdy blok ma jedną
-  kontrolę `_DiffChip` („Zgadza się” zielona, żółta „Różnica ±”, szara „Wpisz …”). Formuły są w podpowiedziach przy
-  ikonie „i”, nie w szarych opisach. Zapis w stałym pasku na dole z „Niezapisane zmiany” albo „Zapisano 23:40 ·
+  kontrolę `_DiffChip` („Zgadza się” zielona, żółta „Różnica ±”, szara „Wpisz …”). Bez formuł i opisów pod
+  blokami (od 30.12.2026). Zapis w stałym pasku na dole z „Niezapisane zmiany” albo „Zapisano 23:40 ·
   Kasia” (od 0114 autozapis i „Zakończ dzień”, niżej). Dane i logika zapisu bez zmian (`daySummaryProvider`, `saveDayReport`):
   terminale (kilka, nazwa i kwota), policzona gotówka i notatka (`day_reports`, `panel_save_day_report`), petty cash
   (wydatki i wpłaty z kasy, `petty_cash`, `panel_add_petty`, `panel_delete_petty`); zgodność kwot zielona albo żółta różnica.
@@ -958,6 +958,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   z weryfikacją, trzy oceny, początek treści, data, odpowiedź, „Odpowiedz” albo „Szczegóły”), a opinia w oknie przy
   prawej krawędzi (`_ReviewSheet`: oceny, cała treść, pole odpowiedzi z „Opublikuj odpowiedź” i „Usuń odpowiedź”,
   tylko kierownik i właściciel). Test trzech nowych ekranów: `test/side_sheet_screens_test.dart`.
+- Bez zbędnych opisów, we wszystkich aplikacjach (30.12.2026, prośba użytkownika: „usuń niepotrzebne opisy
+  WSZĘDZIE”; wcześniej to samo prosił dla pojedynczych ekranów): nie piszemy pod tytułem ani polem zdania, które
+  powtarza nazwę, tłumaczy, jak działa funkcja, albo zapowiada „pojawi się tutaj”. `MessageView.message` jest
+  opcjonalne: sam tytuł wystarcza, `message` tylko z powodem albo następnym krokiem. Zostają: skutki nieodwracalnych
+  działań w oknach potwierdzenia, powód blokady albo braku uprawnień, błędy pól, dane i stany, zgody i prywatność
+  (np. co widzi lokal po włączeniu lokalizacji), tryb testowy, sekrety pokazywane raz oraz to, gdzie znaleźć dane
+  w obcym serwisie (Viva, Adyen, KSeF). Uprawnienia mają `note` tylko tam, gdzie sama nazwa nie mówi zakresu
+  (`StaffPermission.note`); w TableDev bez opisów.
 - Zakładki nie mają tytułów ani opisów (`PageHeader`: tylko akcje i rząd zakładek); nazwę widać w menu bocznym.
   Przyciski (`actions`) stoją po prawej w tym samym rzędzie co zakładki i filtry (`below`); osobny rząd nad nimi
   tylko z `actionsInRow: false`. Edycja sali ma same akcje (strefy są na planie).

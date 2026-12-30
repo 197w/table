@@ -530,8 +530,7 @@ class _HistorySummary extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                'Telefon dostawcy nie wysłał trasy tego dnia (starsza wersja Table for employees albo trasa '
-                'sprzed 24.11.2026). Kursy i godziny są z zamówień.',
+                'Brak trasy z telefonu. Kursy i godziny są z zamówień.',
                 style: text.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
             ),

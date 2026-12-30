@@ -66,7 +66,6 @@ class _InventoryStatsViewState extends ConsumerState<InventoryStatsView> {
           return const MessageView(
             icon: AppIcons.package,
             title: 'Brak składników',
-            message: 'Składniki dodaje się w Management → Inwentaryzacja, a ich zużycie w recepturach dań w Menu.',
           );
         }
         final items = [
@@ -79,7 +78,6 @@ class _InventoryStatsViewState extends ConsumerState<InventoryStatsView> {
           return const MessageView(
             icon: AppIcons.funnel,
             title: 'Nic nie znaleziono',
-            message: 'Żaden składnik nie pasuje do zaznaczonych filtrów.',
           );
         }
         final selected =
@@ -104,7 +102,6 @@ class _InventoryStatsViewState extends ConsumerState<InventoryStatsView> {
                       value: '$toOrder',
                       icon: AppIcons.package,
                       color: TileColors.amber,
-                      hint: 'stan doszedł do progu z Inwentaryzacji',
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -271,14 +268,6 @@ class _UsageTable extends StatelessWidget {
                 ),
               ),
             ),
-          const SizedBox(height: 10),
-          Text(
-            'Zużycie to sprzedaż z receptur dań w Menu oraz straty i posiłki pracownicze (bez przekazań do innego '
-            'lokalu i zwrotów). Średnio dziennie liczy się z wybranego okresu albo od dodania składnika, a „Wystarczy '
-            'na” to stan teraz podzielony przez średnie zużycie. „Zamówić” według progu „Powiadom o zamówieniu przy” '
-            'ze składnika w Inwentaryzacji.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
         ],
       ),
     );

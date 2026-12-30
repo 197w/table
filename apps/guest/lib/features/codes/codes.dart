@@ -38,7 +38,7 @@ class MyCodesList extends ConsumerWidget {
           return MessageView(
             icon: AppIcons.sealPercent.duotone,
             title: 'Nie masz jeszcze kodów',
-            message: 'Lokale dają kody rabatowe za wizytę z rezerwacją w aplikacji albo za opinię. Pojawią się tutaj.',
+            message: 'Lokale dają kody za wizytę z rezerwacją albo za opinię.',
             actionLabel: 'Odkrywaj lokale',
             onAction: () => context.go(AppRoutes.discover),
           );

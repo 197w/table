@@ -49,7 +49,6 @@ class GuestCodeRulesTable extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -92,13 +91,7 @@ class GuestCodeRulesTable extends ConsumerWidget {
                           Glyph(_ruleIcon(rule), size: 18, color: rule.active ? _ruleColor(rule) : AppColors.textDisabled),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(rule.title, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
-                                Text(rule.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: muted),
-                              ],
-                            ),
+                            child: Text(rule.title, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
                           ),
                           const SizedBox(width: 12),
                         ],
@@ -171,15 +164,6 @@ class GuestCodeRulesTable extends ConsumerWidget {
           ),
           Divider(height: 1, color: AppColors.ring),
         ],
-        const SizedBox(height: 14),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text(
-            'Gość widzi kod w aplikacji Table w „Moje” → „Kody”. Aktywuje go przy stoliku na 15 minut i pokazuje '
-            'kelnerowi, który wpisuje go przy rachunku. Kodów nie da się przekazać innym osobom.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
-        ),
       ],
     );
   }
@@ -276,7 +260,6 @@ class _GuestCodeRuleSheetState extends ConsumerState<GuestCodeRuleSheet> {
       child: SideSheetFrame(
         end: true,
         title: rule.title,
-        subtitle: 'Kod dla gościa z aplikacji Table',
         onClose: widget.onClose,
         footer: edit
             ? Row(
@@ -287,8 +270,6 @@ class _GuestCodeRuleSheetState extends ConsumerState<GuestCodeRuleSheet> {
               )
             : null,
         children: [
-          Text(rule.description, style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-          const SizedBox(height: 16),
           SheetField(
             label: 'Rabat',
             child: Row(

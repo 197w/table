@@ -181,8 +181,8 @@ class LoginInfoScreen extends ConsumerWidget {
           SettingsGroup(
             title: 'E-mail',
             footer: email == null
-                ? 'Konto założone numerem telefonu. Dodaj e-mail: odtąd zalogujesz się e-mailem, kodem z e-maila i hasłem.'
-                : 'Logujesz się e-mailem, kodem z e-maila i hasłem.',
+                ? 'Dodaj e-mail, żeby się nim logować.'
+                : null,
             children: [
               if (email != null)
                 Padding(

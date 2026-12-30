@@ -1332,9 +1332,7 @@ class ProGate extends StatelessWidget {
     return MessageView(
       icon: AppIcons.lock,
       title: '$feature w planie Pro',
-      message:
-          'Ten lokal ma plan darmowy: goście rezerwują przez przycisk „Zadzwoń”. '
-          'Plan Pro włącza rezerwacje w aplikacji, plan sali i automatyczny dobór stolików.',
+      message: 'Ten lokal ma plan darmowy.',
     );
   }
 }

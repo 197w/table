@@ -184,8 +184,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     _ask(
       title: 'Zweryfikować ${d.restaurant.name}?',
       message:
-          'Lokal przejdzie weryfikację Table. Widoczność w aplikacji włączy potem sam lokal, gdy doda banner. '
-          'Położenie bierzemy z bazy adresów; popraw je, jeśli lokal jest gdzie indziej.',
+          'Położenie jest z bazy adresów: popraw je, jeśli lokal jest gdzie indziej.',
       action: 'Zweryfikuj',
       coordinates: true,
       address: widget.repository.findAddress(d.restaurant.address ?? '', d.restaurant.city ?? ''),
@@ -714,7 +713,7 @@ class _OwnerDetailsGroupState extends State<OwnerDetailsGroup> {
           ),
         const SizedBox(height: 8),
         Text(
-          'Puste pole usuwa wartość. Lokal widzi te dane w panelu (Ustawienia lokalu → Lokal) tylko do odczytu.',
+          'Puste pole usuwa wartość.',
           style: text.bodySmall?.copyWith(color: AppColors.textMuted),
         ),
         const SizedBox(height: 12),

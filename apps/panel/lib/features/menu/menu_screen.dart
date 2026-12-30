@@ -330,7 +330,6 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
           ? MessageView(
               icon: AppIcons.bookOpen,
               title: 'Menu jest puste',
-              message: 'Zacznij od sekcji, na przykład „Przystawki” albo „Dania główne”.',
               actionLabel: editable ? 'Dodaj sekcję' : null,
               onAction: editable ? () => setState(() => _sheet = const _SectionSheetOpen()) : null,
             )
@@ -556,7 +555,7 @@ class _MenuTable extends StatelessWidget {
           child: groups.isEmpty
               ? Center(
                   child: Text(
-                    'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    'Nic nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )
@@ -578,7 +577,7 @@ class _MenuTable extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
                           child: Text(
-                            editable ? 'Brak pozycji. Dodaj pierwsze danie w tej sekcji.' : 'W tej sekcji nie ma jeszcze dań.',
+                            'Brak pozycji',
                             style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                           ),
                         ),
@@ -1112,16 +1111,6 @@ class _SectionSheetState extends ConsumerState<_SectionSheet> {
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        Text(
-          switch (_when) {
-            MenuWhen.always => 'Sekcja jest w menu cały czas.',
-            MenuWhen.season =>
-              'Sekcja jest w menu tylko w wybranym okresie. Poza nim znika u gości, w Zamówieniach i u kelnera.',
-            MenuWhen.event => 'Sekcja jest w menu tylko w czasie wybranego wydarzenia z Kalendarza.',
-          },
-          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-        ),
         if (_when == MenuWhen.season) ...[
           const SizedBox(height: 24),
           const SheetHeading('Okres'),
@@ -1156,12 +1145,6 @@ class _SectionSheetState extends ConsumerState<_SectionSheet> {
               Expanded(child: Text('Powtarzaj co roku', style: text.bodyMedium)),
               Switch(value: _yearly, onChanged: (v) => setState(() => _yearly = v)),
             ],
-          ),
-          Text(
-            _yearly
-                ? 'Liczy się miesiąc i dzień, rok nie ma znaczenia. Okres może przechodzić przez Nowy Rok.'
-                : 'Jednorazowo: od pierwszego do ostatniego dnia włącznie.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 10),
           Text(
@@ -1456,18 +1439,12 @@ class _ItemSheetState extends ConsumerState<_ItemSheet> {
     }
   }
 
-  Widget _switchRow(String title, String hint, bool value, ValueChanged<bool> onChanged) {
+  Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged) {
     final text = Theme.of(context).textTheme;
     return Row(
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: text.titleSmall),
-              Text(hint, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-            ],
-          ),
+          child: Text(title, style: text.titleSmall),
         ),
         Switch(value: value, onChanged: onChanged),
       ],
@@ -1554,7 +1531,6 @@ class _ItemSheetState extends ConsumerState<_ItemSheet> {
         const SizedBox(height: 24),
         _OptionsEditor(
           title: 'Warianty',
-          hint: 'Np. rozmiary: Mała 25 zł, Duża 39 zł. Gość i kelner wybierają jeden.',
           addLabel: 'Dodaj',
           namePlaceholder: 'Duża',
           rows: _variants,
@@ -1563,7 +1539,6 @@ class _ItemSheetState extends ConsumerState<_ItemSheet> {
         const SizedBox(height: 20),
         _OptionsEditor(
           title: 'Dodatki',
-          hint: 'Płatne dodatki doliczane do ceny, np. „Ser +4 zł”. Można wybrać kilka.',
           addLabel: 'Dodaj',
           namePlaceholder: 'Ser',
           rows: _addons,
@@ -1592,14 +1567,12 @@ class _ItemSheetState extends ConsumerState<_ItemSheet> {
         const SizedBox(height: 20),
         _switchRow(
           'Dostępne teraz',
-          'Wyłącz, gdy danie się skończy. Goście zobaczą je jako niedostępne.',
           _available,
           (v) => setState(() => _available = v),
         ),
         const SizedBox(height: 14),
         _switchRow(
           'Pokazuj na kuchni',
-          'Wyłącz dla pozycji, których kuchnia nie robi, np. napojów z baru.',
           _showInKitchen,
           (v) => setState(() => _showInKitchen = v),
         ),
@@ -1626,15 +1599,13 @@ class _ItemSheetState extends ConsumerState<_ItemSheet> {
         const SizedBox(height: 6),
         // Dokładny rozmiar (27.11.2026, prośba użytkownika): jeden plik na wszystkie urządzenia.
         Text(
-          'Wymiary: ${ImageSpec.dish.label}, JPG, PNG albo WEBP. Tak duże jest zdjęcie po powiększeniu w menu, '
-          'w miniaturach aplikacja tylko je zmniejsza. Plik o innych wymiarach panel przytnie od środka do kwadratu '
-          'i dopasuje rozmiar.',
+          'Wymiary: ${ImageSpec.dish.label}, JPG, PNG albo WEBP',
           style: text.bodySmall?.copyWith(color: AppColors.textMuted),
         ),
         const SizedBox(height: 10),
         if (isNew)
           Text(
-            'Zdjęcie dodasz po zapisaniu dania. Goście zobaczą je w aplikacji.',
+            'Zdjęcie dodasz po zapisaniu dania.',
             style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           )
         else
@@ -1734,11 +1705,6 @@ class _RecipeEditor extends StatelessWidget {
               ),
           ],
         ),
-        Text(
-          'Ile czego zużywa jedna porcja, np. wódka 50 ml. Po wysłaniu dania panel odejmuje to ze stanu '
-          'w „Inwentaryzacja” → „Składniki”. Goście tego nie widzą.',
-          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-        ),
         for (final row in rows) ...[
           const SizedBox(height: 10),
           Column(
@@ -1821,7 +1787,7 @@ class _RecipeEditor extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              'Nie ma jeszcze składników. Kliknij „Nowy składnik”, np. mąka 25 kg albo wódka 0,7 l.',
+              'Nie ma jeszcze składników.',
               style: text.bodySmall,
             ),
           ),
@@ -1857,7 +1823,6 @@ class _OptionRow {
 class _OptionsEditor extends StatelessWidget {
   const _OptionsEditor({
     required this.title,
-    required this.hint,
     required this.addLabel,
     required this.namePlaceholder,
     required this.rows,
@@ -1865,7 +1830,6 @@ class _OptionsEditor extends StatelessWidget {
   });
 
   final String title;
-  final String hint;
   final String addLabel;
   final String namePlaceholder;
   final List<_OptionRow> rows;
@@ -1891,7 +1855,6 @@ class _OptionsEditor extends StatelessWidget {
               ),
           ],
         ),
-        Text(hint, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
         for (final row in rows) ...[
           const SizedBox(height: 8),
           Row(

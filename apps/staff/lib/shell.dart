@@ -185,9 +185,6 @@ class _OrdersTab extends ConsumerWidget {
       body: MessageView(
         icon: AppIcons.receipt,
         title: withOrders.isEmpty ? 'Brak uprawnienia do zamówień' : 'Zamówienia po rozpoczęciu zmiany',
-        message: withOrders.isEmpty
-            ? 'Twoje stanowisko nie nabija zamówień. Jeśli to pomyłka, porozmawiaj z przełożonym.'
-            : 'Zeskanuj kod w lokalu, żeby zacząć zmianę. Potem nabijesz tu zamówienia.',
         actionLabel: withOrders.isEmpty ? null : 'Zeskanuj kod',
         onAction: withOrders.isEmpty ? null : onScan,
       ),

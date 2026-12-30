@@ -402,8 +402,8 @@ class _AddEventSheetState extends ConsumerState<AddEventSheet> {
             const SizedBox(height: 6),
             Text(
               _special
-                  ? 'Goście zobaczą je w aplikacji Table nad godzinami otwarcia.'
-                  : 'Widzą je tylko pracownicy, np. spotkanie albo szkolenie.',
+                  ? 'Widzą je goście'
+                  : 'Widzą tylko pracownicy',
               style: text.bodySmall?.copyWith(color: AppColors.textMuted),
             ),
             const SizedBox(height: 4),

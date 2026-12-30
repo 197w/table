@@ -280,7 +280,7 @@ void main() {
     expect(repo.saves.last.correction, 2550);
 
     // Netto wpisane zamiast podatku: ostrzeżenie pod polem.
-    expect(find.text('Wpisz podatek fiskalny z raportu dobowego.'), findsOneWidget);
+    expect(find.text('Podatek z raportu dobowego'), findsOneWidget);
     final tax = find.descendant(
       of: find.ancestor(of: find.text('Netto z raportu'), matching: find.byType(Row)).first,
       matching: find.byType(TextField),

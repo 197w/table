@@ -238,7 +238,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Lokale, zgłoszenia ze strony i zgłoszenia błędów z aplikacji Table. Tylko dla zespołu Table.',
+                  'Tylko dla zespołu Table',
                   style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 24),

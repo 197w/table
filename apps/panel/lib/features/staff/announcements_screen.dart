@@ -125,10 +125,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                 return MessageView(
                   icon: AppIcons.megaphone.duotone,
                   title: canEdit && _filter == _Filter.scheduled ? 'Nic nie czeka na wysłanie' : 'Brak informacji',
-                  message: canEdit
-                      ? 'Napisz informację dla całego zespołu, wybranych stanowisk albo osób. '
-                            'Pracownicy zobaczą ją tutaj i w aplikacji Table for employees.'
-                      : 'Tu pojawią się informacje od kierownika.',
                   actionLabel: canEdit && _filter != _Filter.scheduled ? 'Nowa informacja' : null,
                   onAction: canEdit ? () => _edit(restaurant.id) : null,
                 );
@@ -474,11 +470,11 @@ class _AnnouncementDialogState extends ConsumerState<_AnnouncementDialog> {
               const SizedBox(height: 10),
               switch (_audience) {
                 AnnouncementAudience.all => Text(
-                  'Wszyscy aktywni pracownicy lokalu.',
+                  'Wszyscy aktywni pracownicy',
                   style: text.bodySmall?.copyWith(color: AppColors.textMuted),
                 ),
                 AnnouncementAudience.working => Text(
-                  'Osoby, które w dniu wysłania mają przyjęte godziny w grafiku albo są na zmianie.',
+                  'Osoby z grafiku albo na zmianie w dniu wysłania',
                   style: text.bodySmall?.copyWith(color: AppColors.textMuted),
                 ),
                 AnnouncementAudience.positions =>
@@ -523,8 +519,7 @@ class _AnnouncementDialogState extends ConsumerState<_AnnouncementDialog> {
                 if (publishAt != null) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'Pracownicy zobaczą ją ${dayTimeLabel(publishAt)}. Do tego czasu widzisz ją tylko Ty '
-                    'i inne osoby, które piszą informacje.',
+                    'Pracownicy zobaczą ją ${dayTimeLabel(publishAt)}.',
                     style: text.bodySmall?.copyWith(color: AppColors.textMuted),
                   ),
                 ],

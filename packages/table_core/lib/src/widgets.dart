@@ -69,14 +69,16 @@ class MessageView extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.message,
+    this.message,
     this.actionLabel,
     this.onAction,
   });
 
   final AppIconData icon;
   final String title;
-  final String message;
+
+  /// Tylko gdy tytuł nie wystarcza (powód, następny krok). Bez opisów w stylu „pojawi się tutaj”.
+  final String? message;
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -92,12 +94,14 @@ class MessageView extends StatelessWidget {
             Glyph(icon.duotone, size: 44, color: AppColors.textMuted),
             const SizedBox(height: 16),
             Text(title, style: text.titleMedium, textAlign: TextAlign.center),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-              textAlign: TextAlign.center,
-            ),
+            if (message case final message?) ...[
+              const SizedBox(height: 8),
+              Text(
+                message,
+                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+                textAlign: TextAlign.center,
+              ),
+            ],
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 20),
               SizedBox(

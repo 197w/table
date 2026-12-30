@@ -123,12 +123,12 @@ void main() {
     await tester.pump();
     expect(find.textContaining('Mniej niż ostatnio'), findsNothing);
 
-    // Stuknięcie w napis nad polem (tło) chowa klawiaturę.
+    // Stuknięcie w nagłówek nad polem (tło) chowa klawiaturę.
     await tester.tap(field);
     await tester.pump();
     bool focused() => tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus;
     expect(focused(), isTrue);
-    await tester.tap(find.textContaining('Wpisz przebieg i zrób zdjęcia'));
+    await tester.tap(find.text('Auto'));
     await tester.pump();
     expect(focused(), isFalse);
   });

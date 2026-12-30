@@ -132,8 +132,7 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'Zeskanuj kod aplikacją Table for employees na telefonie prywatnym albo służbowym '
-                            'albo wpisz swój czterocyfrowy kod. Zmiana zacznie się od razu.',
+                            'Zeskanuj kod aplikacją Table for employees albo wpisz swój czterocyfrowy kod.',
                             textAlign: TextAlign.center,
                             style: text.titleMedium?.copyWith(color: AppColors.textMuted, fontSize: 18),
                           ),
@@ -787,8 +786,7 @@ class EndShiftDialog extends ConsumerWidget {
                         Text('Zakończyć zmianę?', style: text.headlineSmall),
                         const SizedBox(height: 6),
                         Text(
-                          '${member.name}: potwierdź swoim czterocyfrowym kodem albo zeskanuj kod '
-                          'aplikacją Table for employees. Zmiana skończy się od razu.',
+                          '${member.name}: wpisz swój czterocyfrowy kod albo zeskanuj kod aplikacją.',
                           style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                         ),
                       ],

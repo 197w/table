@@ -152,7 +152,6 @@ class LikedRestaurantsList extends ConsumerWidget {
           return MessageView(
             icon: AppIcons.heart.duotone,
             title: 'Nie masz jeszcze polubionych lokali',
-            message: 'Stuknij serce przy lokalu, a znajdziesz go tutaj, kiedy będziesz chciał wrócić.',
             actionLabel: 'Odkrywaj lokale',
             onAction: () => context.go(AppRoutes.discover),
           );

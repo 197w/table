@@ -41,14 +41,14 @@ enum _Tool {
   /// Podpowiedź nad paskiem, gdy narzędzie jest wybrane.
   String? get hint => switch (this) {
     _Tool.select =>
-      'Przeciągnij puste miejsce, żeby przesunąć widok, z Shift: zaznacz kilka. Narożnik ściany przeciągasz za punkt.',
-    _Tool.pan => 'Przeciągnij, żeby przesunąć widok. Kółko myszy przybliża.',
+      'Shift i przeciągnięcie: zaznacz kilka.',
+    _Tool.pan => null,
     _Tool.wall =>
-      'Klikaj kolejne narożniki albo wpisz długość i Enter. Esc, dwuklik albo prawy przycisk kończy, Shift: dowolny kąt.',
-    _Tool.room => 'Przeciągnij od narożnika do narożnika: pokój z czterech połączonych ścian.',
-    _Tool.element => 'Przeciągnij, żeby narysować prostokąt. Samo kliknięcie wstawia 2 × 0,6 m.',
-    _Tool.table => 'Kliknij na planie, żeby postawić stolik 4-osobowy.',
-    _Tool.seat => 'Kliknij na planie, żeby postawić miejsce, na przykład hoker przy barze.',
+      'Klikaj narożniki albo wpisz długość i Enter. Esc kończy, Shift: dowolny kąt.',
+    _Tool.room => 'Przeciągnij od narożnika do narożnika.',
+    _Tool.element => 'Przeciągnij, żeby narysować prostokąt.',
+    _Tool.table => 'Kliknij na planie.',
+    _Tool.seat => 'Kliknij na planie.',
   };
 }
 
@@ -1009,9 +1009,7 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
               ? MessageView(
                   icon: AppIcons.squaresFour,
                   title: 'Sala jest pusta',
-                  message: editing
-                      ? 'Dodaj strefę, na przykład „sala”, a potem rozstaw w niej stoliki.'
-                      : 'Kierownik lokalu jeszcze nie narysował sali.',
+                  message: editing ? null : 'Kierownik lokalu jeszcze nie narysował sali.',
                   actionLabel: editing ? 'Dodaj strefę' : null,
                   onAction: editing ? _addZone : null,
                 )
@@ -1511,12 +1509,6 @@ class _FloorScreenState extends ConsumerState<FloorScreen> {
               ),
               const SizedBox(height: 18),
               const _Legend(),
-              const SizedBox(height: 18),
-              Text(
-                'Kliknij stolik, żeby zobaczyć jego rezerwacje na dziś. Kółko myszy przybliża plan, '
-                'a przeciąganie go przesuwa.',
-                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-              ),
             ],
           ),
         ),
@@ -1837,17 +1829,11 @@ class _Library extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     return PanelCard(
       title: 'Dodaj na plan',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Przeciągnij na plan albo kliknij, żeby dodać na środku widoku.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, box) {
               final width = (box.maxWidth - 8) / 2;
@@ -2066,12 +2052,6 @@ class _SelectionInspector extends StatelessWidget {
             button('W poziomie', count >= 3 ? () => onDistribute(Axis.horizontal) : null),
             button('W pionie', count >= 3 ? () => onDistribute(Axis.vertical) : null),
           ]),
-          const SizedBox(height: 14),
-          Text(
-            'Przeciągnij jeden z nich, żeby przesunąć wszystkie. Shift albo Ctrl dodaje do zaznaczenia, '
-            'strzałki przesuwają o 10 cm.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -2214,12 +2194,6 @@ class _ZoneInspectorState extends State<_ZoneInspector> {
           Text('Plan pomieszczenia', style: text.titleSmall),
           const SizedBox(height: 4),
           if (plan == null) ...[
-            Text(
-              'Wgraj rzut lokalu (PNG albo JPG), ustaw jego skalę i odrysuj na nim ściany narzędziem Ściana albo Pokój. '
-              'Plan widać tylko tutaj, w Edycji sali.',
-              style: muted,
-            ),
-            const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: widget.uploading ? null : widget.onUpload,
               icon: const Glyph(AppIcons.image, size: 16),
@@ -2295,8 +2269,7 @@ class _ZoneInspectorState extends State<_ZoneInspector> {
           ],
           const SizedBox(height: 14),
           Text(
-            'Stolików w strefie: ${widget.tableCount}. Kliknij stolik albo ścianę na planie, żeby zmienić '
-            'wymiary. Narożnik ściany przeciągasz za punkt, a połączone ściany idą za nim.',
+            'Stolików w strefie: ${widget.tableCount}',
             style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 12),
@@ -2402,8 +2375,7 @@ class _WallInspectorState extends State<_WallInspector> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Kąt $degrees°. Przeciągnij punkt na końcu ściany, żeby przesunąć narożnik razem z połączonymi ścianami, '
-              'albo samą ścianę, żeby rozciągnąć pokój.',
+              'Kąt $degrees°',
               style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
             ),
             const SizedBox(height: 14),
@@ -2573,14 +2545,6 @@ class _TableInspectorState extends State<_TableInspector> {
               ],
             ],
           ),
-          if (t.isSeat) ...[
-            const SizedBox(height: 12),
-            Text(
-              'Pojedyncze krzesło albo hoker, który gość rezerwuje dla jednej osoby, na przykład przy barze. '
-              'Sąsiednie miejsca z tą samą grupą łączenia system zestawi dla większej grupy.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-            ),
-          ],
           if (!t.isSeat) ...[
           const SizedBox(height: 14),
           SegmentedTabs<TableShape>(
@@ -2624,13 +2588,6 @@ class _TableInspectorState extends State<_TableInspector> {
             ),
           const SizedBox(height: 12),
           Text('Krzesła', style: text.titleSmall),
-          const SizedBox(height: 4),
-          Text(
-            t.chairs == null
-                ? 'Rozstawione automatycznie wzdłuż szerokości. Przeciągnij krzesło, żeby ustawić je po swojemu.'
-                : 'Ustawione ręcznie. Krzesła przesuwają się tylko wokół blatu.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
           if (t.chairs != null)
             Align(
               alignment: Alignment.centerLeft,
@@ -2655,8 +2612,6 @@ class _TableInspectorState extends State<_TableInspector> {
             maxLength: 20,
             decoration: const InputDecoration(
               labelText: 'Grupa łączenia (opcjonalnie)',
-              helperText: 'Stoliki z tą samą grupą system może zestawić dla większej rezerwacji.',
-              helperMaxLines: 2,
               counterText: '',
             ),
             onChanged: (v) => widget.onChanged(
@@ -2671,10 +2626,6 @@ class _TableInspectorState extends State<_TableInspector> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Pierwszeństwo przy doborze', style: text.bodyMedium),
-                    Text(
-                      'Wyższe wybierane wcześniej przy tej samej liczbie miejsc',
-                      style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                    ),
                   ],
                 ),
               ),
@@ -2694,10 +2645,6 @@ class _TableInspectorState extends State<_TableInspector> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Przyjmuje rezerwacje', style: text.bodyMedium),
-                    Text(
-                      'Wyłączony stolik zostaje na planie, ale system go nie dobiera',
-                      style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                    ),
                   ],
                 ),
               ),
@@ -2963,12 +2910,6 @@ class _ElementInspectorState extends State<_ElementInspector> {
                 onPressed: widget.onClose,
               ),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Bar, filar, lada albo donica. Na planie jest jasnoszary, bez napisu, i nie da się go zarezerwować. '
-            'Wymiary i obrót zmienisz też uchwytami na planie. Ściany rysuj narzędziem Ściana albo Pokój.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 14),
           SegmentedTabs<TableShape>(

@@ -127,7 +127,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                             icon: AppIcons.receipt,
                             color: TileColors.green,
                             value: Fmt.price(e.revenueGrosze),
-                            detail: '${e.orders.length} rachunków · stawki VAT, płatności i rabaty',
+                            detail: '${e.orders.length} rachunków',
                             onSave: e.orders.isEmpty
                                 ? null
                                 : ({bool csv = false}) => _save('sprzedaz-rachunki', salesTable(e), csv: csv),
@@ -140,7 +140,6 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                             icon: AppIcons.calendarDots,
                             color: TileColors.blue,
                             value: '$days dni',
-                            detail: 'Zestawienie dzienne z VAT i formami płatności',
                             onSave: e.orders.isEmpty
                                 ? null
                                 : ({bool csv = false}) => _save('sprzedaz-dzienna', dailyTable(e), csv: csv),
@@ -345,7 +344,7 @@ class _ExportCard extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.value,
-    required this.detail,
+    this.detail,
     required this.onSave,
   });
 
@@ -353,7 +352,7 @@ class _ExportCard extends StatelessWidget {
   final AppIconData icon;
   final Color color;
   final String value;
-  final String detail;
+  final String? detail;
 
   /// Zapis pliku: bez argumentu PDF, `csv: true` plik CSV.
   final void Function({bool csv})? onSave;
@@ -376,8 +375,10 @@ class _ExportCard extends StatelessWidget {
                   Text(title, style: text.titleMedium),
                   const SizedBox(height: 2),
                   Text(value, style: text.headlineSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-                  const SizedBox(height: 2),
-                  Text(detail, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                  if (detail case final detail?) ...[
+                    const SizedBox(height: 2),
+                    Text(detail, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                  ],
                 ],
               ),
             ),

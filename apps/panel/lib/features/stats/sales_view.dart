@@ -57,9 +57,6 @@ class SalesView extends ConsumerWidget {
           return MessageView(
             icon: AppIcons.receipt,
             title: filtered ? 'Nic nie znaleziono' : 'Brak sprzedaży w tym okresie',
-            message: filtered
-                ? 'Żaden rachunek z tego okresu nie pasuje do filtrów. Zmień je w panelu po lewej.'
-                : 'Statystyki sprzedaży liczą się z rachunków zamkniętych w zakładce „Zamówienia”.',
           );
         }
         final prevAverage = s.prevOrders == 0 ? 0 : s.prevRevenue ~/ s.prevOrders;

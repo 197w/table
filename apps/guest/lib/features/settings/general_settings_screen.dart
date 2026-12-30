@@ -34,8 +34,6 @@ class GeneralSettingsScreen extends ConsumerWidget {
           SettingsGroup(
             title: 'Jednostki odległości',
             dividerIndent: 14,
-            footer:
-                'Dotyczy odległości do lokali i promienia wyszukiwania w pobliżu.',
             children: [
               for (final option in DistanceUnit.values)
                 SettingsChoiceRow(

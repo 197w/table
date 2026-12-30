@@ -87,9 +87,6 @@ class InventoryDocsTab extends ConsumerWidget {
           return MessageView(
             icon: AppIcons.truck.duotone,
             title: 'Brak dostaw i usunięć',
-            message:
-                'Wpisz dostawę, gdy towar przyjedzie: stan składników zwiększy się sam. Usunięcie (np. przekazanie '
-                'do drugiego lokalu) zmniejsza stan i wymaga powodu.',
             actionLabel: canAdd ? 'Wpisz dostawę' : null,
             onAction: canAdd ? () => onAdd(true) : null,
           );
@@ -333,14 +330,6 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                widget.delivery
-                    ? 'Wpisz, co przyjechało. Stan składników zwiększy się od chwili dostawy.'
-                    : 'Składnik fizycznie zniknął z lokalu, ale nie został sprzedany (np. przekazany do drugiego '
-                          'lokalu). Powód i wyjaśnienie będą widoczne na końcu inwentaryzacji.',
-                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-              ),
-              const SizedBox(height: 16),
               Row(
                 children: [
                   Glyph(AppIcons.calendar, size: 18, color: AppColors.textMuted),
@@ -563,12 +552,6 @@ class InventoryContainersDialog extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'Wpisz wagę pustych pojemników. Gdy w spisie zaznaczysz „w pojemniku”, panel sam odejmie jego wagę '
-              'od wpisanej.',
-              style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-            ),
-            const SizedBox(height: 12),
             if (boxes.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),

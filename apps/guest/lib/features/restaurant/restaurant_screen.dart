@@ -214,7 +214,7 @@ class _PageState extends ConsumerState<_Page> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Text(
-                        'Nikt jeszcze nie ocenił tego lokalu. Twoja opinia będzie pierwsza.',
+                        'Nikt jeszcze nie ocenił tego lokalu.',
                         style: TextStyle(color: AppColors.textMuted),
                       ),
                     );

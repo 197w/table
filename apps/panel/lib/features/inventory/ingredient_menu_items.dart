@@ -142,16 +142,7 @@ class IngredientMenuItems extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Pozycje w menu', style: text.titleSmall),
-                  Text(
-                    'Ile składnika zużywa jedna porcja. Po sprzedaży panel odejmie to ze stanu.',
-                    style: muted,
-                  ),
-                ],
-              ),
+              child: Text('Pozycje w menu', style: text.titleSmall),
             ),
             if (editable && hasDishes) ...[
               const SizedBox(width: 12),

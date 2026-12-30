@@ -26,7 +26,6 @@ class ReservationsScreen extends ConsumerWidget {
         body: MessageView(
           icon: AppIcons.lock,
           title: 'Zaloguj się, żeby zobaczyć rezerwacje',
-          message: 'Po zalogowaniu znajdziesz tu nadchodzące i minione wizyty oraz zamówienia.',
           actionLabel: 'Zaloguj się',
           onAction: () => context.push(AppRoutes.withNext(AppRoutes.login, AppRoutes.reservations)),
         ),
@@ -63,7 +62,6 @@ class ReservationsScreen extends ConsumerWidget {
                   return MessageView(
                     icon: AppIcons.calendarCheck,
                     title: 'Nie masz jeszcze rezerwacji',
-                    message: 'Znajdź lokal z oznaczeniem „Rezerwacja online” i wybierz godzinę.',
                     actionLabel: 'Odkrywaj lokale',
                     onAction: () => context.go(AppRoutes.discover),
                   );

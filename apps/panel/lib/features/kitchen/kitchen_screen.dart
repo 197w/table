@@ -1499,10 +1499,6 @@ class _KitchenSettingsDialogState extends ConsumerState<_KitchenSettingsDialog> 
                 value: ref.watch(kitchenReservationAlertsProvider),
                 onChanged: (v) => ref.read(kitchenReservationAlertsProvider.notifier).set(v),
                 title: Text('Powiadomienia o rezerwacjach', style: text.titleSmall),
-                subtitle: Text(
-                  'Dźwięk i okienko nowej rezerwacji z aplikacji, gdy na tym komputerze jest otwarta kuchnia.',
-                  style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -1510,8 +1506,7 @@ class _KitchenSettingsDialogState extends ConsumerState<_KitchenSettingsDialog> 
             const SizedBox(height: 14),
             Text('Zamówienia na godzinę', style: text.titleSmall),
             Text(
-              'Ile minut przed godziną odbioru albo dostawy zamówienie ma się pojawić w kuchni. '
-              'Do tego czasu czeka w pasku „Zaplanowane”.',
+              'Ile minut wcześniej wchodzą do kuchni.',
               style: text.bodySmall?.copyWith(color: AppColors.textMuted),
             ),
             const SizedBox(height: 8),
@@ -1540,11 +1535,6 @@ class _KitchenSettingsDialogState extends ConsumerState<_KitchenSettingsDialog> 
             Divider(height: 1, color: AppColors.ring),
             const SizedBox(height: 14),
             Text('Co pokazywać na kuchni', style: text.titleSmall),
-            Text(
-              'Odznacz pozycje, których kuchnia nie robi, np. napoje z baru. '
-              'Kelner zobaczy je od razu jako „do wydania”.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-            ),
             const SizedBox(height: 8),
             Expanded(
               child: menu.when(

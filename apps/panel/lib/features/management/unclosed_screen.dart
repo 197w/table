@@ -140,7 +140,6 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
           ? MessageView(
               icon: AppIcons.checkCircle.duotone,
               title: 'Wszystko zamknięte',
-              message: 'Nie ma otwartych rachunków ani niezakończonych zamówień na wynos.',
             )
           : Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 32, 16),
@@ -153,7 +152,6 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
                         child: StatTile(
                           label: 'Niezamknięte',
                           value: '${orders.length}',
-                          hint: 'rachunki i zamówienia na wynos',
                           icon: AppIcons.hourglass,
                           color: TileColors.blue,
                         ),
@@ -175,7 +173,6 @@ class _UnclosedOrdersScreenState extends ConsumerState<UnclosedOrdersScreen> {
                         child: StatTile(
                           label: 'Do rozliczenia',
                           value: Fmt.price(orders.fold(0, (s, o) => s + o.order.netBillGrosze)),
-                          hint: 'suma pozycji z dostawą',
                           icon: AppIcons.receipt,
                           color: TileColors.amber,
                         ),
@@ -244,7 +241,7 @@ class _UnclosedTable extends StatelessWidget {
           child: orders.isEmpty
               ? Center(
                   child: Text(
-                    'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    'Nic nie znaleziono.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )

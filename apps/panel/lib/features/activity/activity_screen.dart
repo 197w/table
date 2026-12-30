@@ -344,7 +344,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> with SingleTick
           at: _machine ? _at : null,
           empty: all.isEmpty
               ? 'Tego dnia nic się nie wydarzyło.'
-              : 'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+              : 'Nic nie znaleziono.',
           selectedOrder: _selectedOrder,
           onOpen: _openEvent,
         ),

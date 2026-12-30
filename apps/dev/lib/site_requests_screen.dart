@@ -141,12 +141,7 @@ class _SiteRequestsScreenState extends State<SiteRequestsScreen> {
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  'Lokale zgłoszone na stronie Table czekają na weryfikację, a zamówienia Pro na fakturę i włączenie.',
-                  style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-                ),
-              ),
+              const Spacer(),
               IconButton(
                 tooltip: 'Odśwież',
                 onPressed: () {

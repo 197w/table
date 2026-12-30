@@ -150,11 +150,11 @@ SettlementBar waiterTotalsBar({required WaiterSettlementMode mode, required List
         : switch (mode) {
             WaiterSettlementMode.live => [
               (label: 'Suma rachunków', grosze: due, hint: billsText(bills), color: null),
-              (label: 'Napiwki do wzięcia z kasy', grosze: tips, hint: 'razem dla kelnerów', color: _tipColor),
+              (label: 'Napiwki do wzięcia z kasy', grosze: tips, hint: ' ', color: _tipColor),
             ],
             WaiterSettlementMode.dayEnd => [
-              (label: 'Napiwki', grosze: tips, hint: 'zostają u kelnerów', color: null),
-              (label: 'Gotówka do oddania', grosze: cash, hint: 'z rachunków', color: null),
+              (label: 'Napiwki', grosze: tips, hint: ' ', color: null),
+              (label: 'Gotówka do oddania', grosze: cash, hint: ' ', color: null),
               (label: 'Suma rachunków', grosze: due, hint: billsText(bills), color: _tipColor),
             ],
           },
@@ -211,7 +211,7 @@ class WaitersTable extends StatelessWidget {
                   child: Text(
                     empty
                         ? 'W tym okresie nie zamknięto żadnego rachunku.'
-                        : 'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                        : 'Nic nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )

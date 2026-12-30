@@ -57,7 +57,7 @@ class WaiterTablesScreen extends ConsumerWidget {
             return const MessageView(
               icon: AppIcons.squaresFour,
               title: 'Lokal nie ma jeszcze stolików',
-              message: 'Kierownik rozstawia stoliki w panelu, w zakładce „Edycja sali”.',
+              message: 'Stoliki dodaje się w panelu, w „Edycja sali”.',
             );
           }
           final zones = <String>[];
@@ -419,7 +419,6 @@ class _TableOrderScreenState extends ConsumerState<TableOrderScreen> {
           ? MessageView(
               icon: AppIcons.forkKnife,
               title: 'Rachunek jest pusty',
-              message: 'Dodaj dania z menu. Rachunek otworzy się sam przy pierwszej pozycji.',
               actionLabel: 'Dodaj z menu',
               onAction: _addFromMenu,
             )
@@ -1323,7 +1322,7 @@ class _MenuPickerScreenState extends ConsumerState<MenuPickerScreen> {
             return const MessageView(
               icon: AppIcons.bookOpen,
               title: 'Menu jest puste',
-              message: 'Kierownik dodaje dania w panelu, w zakładce „Menu”.',
+              message: 'Dania dodaje się w panelu, w „Menu”.',
             );
           }
           final current = withItems.firstWhere((s) => s.id == _sectionId, orElse: () => withItems.first);

@@ -163,7 +163,6 @@ class _WriteReviewScreenState extends ConsumerState<WriteReviewScreen> {
             decoration: const InputDecoration(
               labelText: 'Średnia kwota na osobę (opcjonalnie)',
               suffixText: 'zł',
-              helperText: 'Na tej podstawie ustalamy poziom cen lokalu.',
             ),
           ),
           const SizedBox(height: 16),

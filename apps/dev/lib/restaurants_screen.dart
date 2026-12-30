@@ -273,7 +273,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
             final recent = _RestaurantWidget(
               icon: AppIcons.clockCounterClockwise,
               title: 'Ostatnio wyszukiwane',
-              empty: 'Lokale otwarte z wyszukiwarki pojawią się tutaj.',
+              empty: 'Brak',
               items: [
                 for (final r in home.recent.take(_widgetItems)) (r, r.at == null ? null : whenText(r.at!)),
               ],
@@ -283,7 +283,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
               icon: AppIcons.userCheck,
               title: 'Dodane przez ciebie',
               count: home.addedCount,
-              empty: 'Lokale, które dodasz albo zweryfikujesz, pojawią się tutaj.',
+              empty: 'Brak',
               items: [
                 for (final r in home.added.take(_widgetItems))
                   (r, r.at == null ? null : '${r.addedKind == 'added' ? 'dodany' : 'zweryfikowany'} ${whenText(r.at!)}'),
@@ -613,8 +613,6 @@ class _AddRestaurantSheetState extends State<AddRestaurantSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: AppColors.textMuted);
     final phoneChars = [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))];
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): widget.onClose},
@@ -686,8 +684,6 @@ class _AddRestaurantSheetState extends State<AddRestaurantSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text('Dokładne położenie na mapie ustawisz przy weryfikacji.', style: muted),
           const SizedBox(height: 24),
           const SheetHeading('Właściciel', optional: true),
           const SizedBox(height: 10),
@@ -706,11 +702,6 @@ class _AddRestaurantSheetState extends State<AddRestaurantSheet> {
           SheetField(
             label: 'E-mail',
             child: _input('email', _email, hint: 'wlasciciel@firma.pl', type: TextInputType.emailAddress),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Trafią do „Dane właściciela” na stronie lokalu. Konta właściciela w panelu to nie zakłada.',
-            style: muted,
           ),
         ],
       ),

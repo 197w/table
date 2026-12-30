@@ -546,7 +546,7 @@ class _TableStatsScreenState extends State<TableStatsScreen> {
               entries: shown,
               openId: _editId,
               empty: all.entries.isEmpty
-                  ? 'Nie ma jeszcze wpisów w tym okresie. Dodaj przychód albo koszt przyciskiem „Dodaj wpis”.'
+                  ? 'Nie ma jeszcze wpisów w tym okresie.'
                   : 'Nic nie pasuje do wyszukiwania i filtrów.',
               onOpen: (e) => setState(() {
                 _editId = _editId == e.id ? null : e.id;
@@ -650,7 +650,6 @@ class _TableStatsScreenState extends State<TableStatsScreen> {
                 value: _money(s.perDay),
                 icon: AppIcons.calendar,
                 color: TileColors.green,
-                hint: 'wszystkie lokale razem',
               ),
               StatTile(
                 label: 'Anulowane zamówienia',
@@ -1569,7 +1568,7 @@ class _EntrySheetState extends State<_EntrySheet> {
         const SizedBox(height: 6),
         Text(
           amount == null || amount <= 0
-              ? 'Kwota bez VAT. VAT liczy się osobno ze stawki.'
+              ? 'Kwota bez VAT'
               : vat == null
               ? 'Bez VAT: razem ${_money(amount)}.'
               : 'VAT ${_money(vat)} · brutto ${_money(amount + vat)}',
@@ -1632,7 +1631,7 @@ class _EntrySheetState extends State<_EntrySheet> {
         if (_recurring) ...[
           const SizedBox(height: 6),
           Text(
-            'Liczy się co miesiąc tego samego dnia, najwyżej do dziś.',
+            'Tego samego dnia miesiąca',
             style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
         ],

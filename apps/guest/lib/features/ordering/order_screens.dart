@@ -1551,7 +1551,6 @@ class MyOrdersList extends ConsumerWidget {
           return MessageView(
             icon: AppIcons.shoppingBag,
             title: 'Nie masz jeszcze zamówień',
-            message: 'Zamów z dostawą albo na wynos w lokalu z oznaczeniem „Dostawa” albo „Na wynos”.',
             actionLabel: 'Odkrywaj lokale',
             onAction: () => context.go(AppRoutes.discover),
           );

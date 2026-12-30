@@ -110,8 +110,7 @@ class _ExtensionsSectionState extends ConsumerState<ExtensionsSection> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              'Wszystkie rozszerzenia są zainstalowane. Niepotrzebne odinstalujesz powyżej, np. Dostawy w lokalu '
-              'bez dowozu.',
+              'Wszystkie rozszerzenia są zainstalowane.',
               style: text.bodySmall?.copyWith(color: AppColors.textMuted),
             ),
           )
@@ -144,7 +143,7 @@ class _Heading extends StatelessWidget {
   }
 }
 
-/// Karta rozszerzenia: ikona i nazwa, stan, opis, zakładki i przycisk.
+/// Karta rozszerzenia: ikona i nazwa, stan, zakładki i przycisk.
 class _ExtensionCard extends StatelessWidget {
   const _ExtensionCard({
     required this.section,
@@ -219,8 +218,6 @@ class _ExtensionCard extends StatelessWidget {
                   Tag('ZAINSTALOWANE', color: AppColors.accent),
               ],
             ),
-            const SizedBox(height: 10),
-            Text(section.extensionDescription, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,

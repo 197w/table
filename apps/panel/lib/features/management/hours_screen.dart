@@ -163,7 +163,6 @@ class _HoursScreenState extends ConsumerState<HoursScreen> {
           ? const MessageView(
               icon: AppIcons.users,
               title: 'Brak pracowników',
-              message: 'Pracowników dodaje się w zakładce „Pracownicy”.',
             )
           : TabContent(
               tab: _monthView,

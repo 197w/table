@@ -256,11 +256,6 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
                                       title: everything.isEmpty
                                           ? (_searching ? 'Brak wyników' : 'Brak zamkniętych rachunków')
                                           : 'Nic w tych filtrach',
-                                      message: _searching && everything.isEmpty
-                                          ? 'Szukamy w imieniu, nazwie firmy, telefonie i adresie dostawy.'
-                                          : everything.isEmpty
-                                          ? 'Tego dnia nic tu nie zamknięto ani nie anulowano.'
-                                          : 'Zmień filtry po lewej, żeby zobaczyć pozostałe rachunki.',
                                     )
                                   : ListView.separated(
                                       padding: const EdgeInsets.all(8),
@@ -284,7 +279,6 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
                                     child: MessageView(
                                       icon: AppIcons.receipt,
                                       title: 'Wybierz rachunek',
-                                      message: 'Zobaczysz tu pozycje, płatność i czas obsługi stolika.',
                                     ),
                                   )
                                 : _OrderDetail(order: selected, label: labelOf(selected)),

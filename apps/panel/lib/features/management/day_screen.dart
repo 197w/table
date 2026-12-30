@@ -315,25 +315,6 @@ class _DiffChip extends StatelessWidget {
   }
 }
 
-/// Ikona „i” z podpowiedzią: formuły i wyjaśnienia, które wcześniej wisiały jako długie szare opisy.
-class _Info extends StatelessWidget {
-  const _Info(this.message);
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: message,
-      waitDuration: const Duration(milliseconds: 150),
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Glyph(AppIcons.info, size: 16, color: AppColors.textMuted),
-      ),
-    );
-  }
-}
-
 /// Cztery liczby dnia obok siebie (przy wąskim oknie po dwie w rzędzie).
 class _Tiles extends StatelessWidget {
   const _Tiles(this.children);
@@ -368,10 +349,12 @@ class _Tiles extends StatelessWidget {
 
 /// Karta z tytułem nad zawartością (jak sekcje Ustawień, ale z własną treścią).
 class _TitledCard extends StatelessWidget {
-  const _TitledCard({required this.title, required this.child, this.description});
+  const _TitledCard({required this.title, required this.child, this.note});
 
   final String title;
-  final String? description;
+
+  /// Stan, nie opis działania, np. „Dzień zakończony: kwoty tylko do odczytu.”.
+  final String? note;
   final Widget child;
 
   @override
@@ -386,9 +369,9 @@ class _TitledCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title, style: text.titleMedium),
-              if (description != null) ...[
+              if (note != null) ...[
                 const SizedBox(height: 2),
-                Text(description!, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                Text(note!, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
               ],
             ],
           ),
@@ -439,7 +422,6 @@ class _PaymentsCard extends StatelessWidget {
     );
     return _TitledCard(
       title: 'Jak zapłacono',
-      description: 'Rachunki zamknięte w tym dniu lokalu, do „Zakończ dzień”.',
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
         child: Column(
@@ -505,7 +487,7 @@ class _PaymentsCard extends StatelessWidget {
             detail(
               'Kaucja',
               Fmt.price(s.kaucjaGrosze),
-              hint: s.kaucjaCount > 0 ? _packs(s.kaucjaCount) : 'składniki z kaucją: Inwentaryzacja → Składniki',
+              hint: s.kaucjaCount > 0 ? _packs(s.kaucjaCount) : null,
             ),
             if (s.cancelled > 0) detail('Anulowane i puste', '${s.cancelled}'),
           ],
@@ -517,12 +499,11 @@ class _PaymentsCard extends StatelessWidget {
 
 /// Jeden krok rozliczenia: ikona i tytuł, kontrola (chip) i informacja po prawej, pod spodem wiersze.
 class _Block extends StatelessWidget {
-  const _Block({required this.icon, required this.title, required this.children, this.chip, this.help});
+  const _Block({required this.icon, required this.title, required this.children, this.chip});
 
   final AppIconData icon;
   final String title;
   final Widget? chip;
-  final String? help;
   final List<Widget> children;
 
   @override
@@ -538,7 +519,6 @@ class _Block extends StatelessWidget {
               Glyph(icon.duotone, size: 20, color: AppColors.textMuted),
               const SizedBox(width: 10),
               Text(title, style: text.titleSmall),
-              if (help != null) _Info(help!),
               const Spacer(),
               ?chip,
             ],
@@ -932,13 +912,6 @@ class _DayReportState extends ConsumerState<_DayReport> {
     final cashDiff = countedCash == null || shouldBe == null ? null : countedCash - shouldBe;
     final fromCounts = _counts.isNotEmpty && cashCountsTotal(_counts) == countedCash;
 
-    const cashHelp = 'Powinno być = Do koperty. Petty cash licz osobno.';
-    final envelopeHelp = [
-      'Płatności gotówką = raport dobowy minus terminale, płatności online oraz przelewy i inne.',
-      'Do koperty = płatności gotówką minus korekta sprzedaży, zasilenie petty cash i kaucja.',
-      if (terminals == null || online == null) 'Bez wpisanych terminali i płatności online liczą się kwoty z panelu.',
-    ].join('\n');
-
     final tiles = _Tiles([
       StatTile(
         label: 'Obrót',
@@ -959,32 +932,26 @@ class _DayReportState extends ConsumerState<_DayReport> {
             ? 'Brak zamówień'
             : (avg.fromReport ? 'z netto fiskalnego' : 'szacunek z panelu, uzupełnij kasę fiskalną'),
       ),
-      Tooltip(
-        message: envelopeHelp,
-        child: StatTile(
-          label: 'Do koperty',
-          value: envelope == null ? '—' : _plain(envelope.total),
-          icon: AppIcons.envelope,
-          color: envelope != null && envelope.total < 0 ? TileColors.rose : TileColors.violet,
-          hint: envelope == null ? 'wpisz raport dobowy' : 'gotówka do odłożenia',
-        ),
+      StatTile(
+        label: 'Do koperty',
+        value: envelope == null ? '—' : _plain(envelope.total),
+        icon: AppIcons.envelope,
+        color: envelope != null && envelope.total < 0 ? TileColors.rose : TileColors.violet,
+        hint: envelope == null ? 'wpisz raport dobowy' : null,
       ),
       // Różnica gotówki w kasie (11.12.2026, prośba użytkownika: „w górnym widżecie powinna się wyświetlać różnica”).
-      Tooltip(
-        message: cashHelp,
-        child: StatTile(
-          label: 'Gotówka w kasie',
-          value: cashDiff == null ? '—' : _signed(cashDiff),
-          icon: AppIcons.money,
-          color: cashDiff == null ? TileColors.amber : (cashDiff == 0 ? TileColors.green : TileColors.rose),
-          hint: shouldBe == null
-              ? 'różnica: najpierw wpisz raport dobowy'
-              : countedCash == null
-              ? 'różnica: wpisz policzoną gotówkę'
-              : cashDiff == 0
-              ? 'różnica: zgadza się z „Powinno być”'
-              : 'różnica: policzona ${Fmt.price(countedCash)}, powinno ${Fmt.price(shouldBe)}',
-        ),
+      StatTile(
+        label: 'Gotówka w kasie',
+        value: cashDiff == null ? '—' : _signed(cashDiff),
+        icon: AppIcons.money,
+        color: cashDiff == null ? TileColors.amber : (cashDiff == 0 ? TileColors.green : TileColors.rose),
+        hint: shouldBe == null
+            ? 'najpierw wpisz raport dobowy'
+            : countedCash == null
+            ? 'wpisz policzoną gotówkę'
+            : cashDiff == 0
+            ? 'zgadza się'
+            : 'policzona ${Fmt.price(countedCash)}, powinno ${Fmt.price(shouldBe)}',
       ),
     ]);
 
@@ -998,9 +965,7 @@ class _DayReportState extends ConsumerState<_DayReport> {
     final right = <Widget>[
       _TitledCard(
         title: 'Rozliczenie dnia',
-        description: editable
-            ? 'Wpisz kwoty z raportów i z kasy. Zmiany zapisują się same, a przy każdym kroku widać, czy się zgadza.'
-            : 'Dzień zakończony: kwoty tylko do odczytu.',
+        note: editable ? null : 'Dzień zakończony: kwoty tylko do odczytu.',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1008,7 +973,6 @@ class _DayReportState extends ConsumerState<_DayReport> {
               icon: AppIcons.cashRegister,
               title: 'Kasa fiskalna',
               chip: _DiffChip(expected: s.revenueGrosze, actual: fiscal, empty: 'Wpisz raport'),
-              help: 'Raport dobowy wydrukowany na koniec dnia porównujemy z obrotem w panelu.',
               children: [
                 _Line('Obrót w panelu', _Amount(Fmt.price(s.revenueGrosze))),
                 _Line('Raport dobowy (brutto)', _MoneyField(controller: _fiscal, onChanged: _changed, enabled: editable)),
@@ -1016,16 +980,10 @@ class _DayReportState extends ConsumerState<_DayReport> {
                 _Line(
                   'Netto z raportu',
                   _MoneyField(controller: _fiscalTax, onChanged: _changed, enabled: editable),
-                  sub: taxTooHigh
-                      ? 'Za dużo jak na podatek. Wpisz sam podatek, nie kwotę netto.'
-                      : 'Wpisz podatek fiskalny z raportu dobowego.',
+                  sub: taxTooHigh ? 'Za dużo jak na podatek. Wpisz sam podatek, nie kwotę netto.' : 'Podatek z raportu dobowego',
                   subColor: taxTooHigh ? _warn : null,
                 ),
-                _Line(
-                  'Netto (fiskalny)',
-                  _Amount(netFiscal == null ? '—' : Fmt.price(netFiscal)),
-                  sub: 'Raport dobowy minus podatek. Do średniego rachunku.',
-                ),
+                _Line('Netto (fiskalny)', _Amount(netFiscal == null ? '—' : Fmt.price(netFiscal))),
               ],
             ),
             divider(),
@@ -1033,7 +991,6 @@ class _DayReportState extends ConsumerState<_DayReport> {
               icon: AppIcons.creditCard,
               title: 'Terminale płatnicze',
               chip: _DiffChip(expected: s.expectedCardGrosze, actual: terminals, empty: 'Wpisz terminale'),
-              help: 'Do koperty liczy się kwota z terminali, a bez niej karty z panelu.',
               children: [
                 for (final (i, (name, amount)) in _terminals.indexed)
                   Padding(
@@ -1088,22 +1045,15 @@ class _DayReportState extends ConsumerState<_DayReport> {
               icon: AppIcons.deviceMobile,
               title: 'Płatności online',
               chip: _DiffChip(expected: s.cardOnlineGrosze, actual: online, empty: 'Wpisz online'),
-              help:
-                  'Karta w aplikacji Table i zadatki z rezerwacji. Wpisz kwotę z raportu operatora płatności: '
-                  'do koperty liczy się wtedy ona zamiast kwoty z panelu.',
               children: [
                 _Line('Online w panelu', _Amount(Fmt.price(s.cardOnlineGrosze))),
                 _Line(
                   'Na wynos opłacone online',
                   _Amount(Fmt.price(s.takeawayOnlineGrosze)),
-                  sub: s.takeawayOnlineCount == 0 ? 'Brak takich zamówień.' : ordersWord(s.takeawayOnlineCount),
+                  sub: s.takeawayOnlineCount == 0 ? null : ordersWord(s.takeawayOnlineCount),
                 ),
                 if (s.depositsGrosze > 0) _Line('Zadatki z rezerwacji', _Amount(Fmt.price(s.depositsGrosze))),
-                _Line(
-                  'Płatności online z raportu',
-                  _MoneyField(controller: _online, onChanged: _changed, enabled: editable),
-                  sub: 'Z raportu operatora płatności.',
-                ),
+                _Line('Płatności online z raportu', _MoneyField(controller: _online, onChanged: _changed, enabled: editable)),
               ],
             ),
             if (_platforms.isNotEmpty) ...[
@@ -1112,16 +1062,11 @@ class _DayReportState extends ConsumerState<_DayReport> {
                 icon: AppIcons.moped,
                 title: 'Platformy dostaw',
                 chip: _DiffChip(expected: platforms, actual: onlineUsed, empty: 'Wpisz kwoty'),
-                help: 'Różnica = płatności online minus suma platform dostaw.',
                 children: [
                   for (final e in _platforms.entries)
                     _Line(e.key, _MoneyField(controller: e.value, onChanged: _changed, enabled: editable)),
                   _Line('Razem', _Amount(Fmt.price(platforms ?? 0))),
-                  _Line(
-                    'Różnica',
-                    _Amount(platforms == null ? '—' : _signed(onlineUsed - platforms)),
-                    sub: 'Płatności online minus razem.',
-                  ),
+                  _Line('Różnica', _Amount(platforms == null ? '—' : _signed(onlineUsed - platforms))),
                 ],
               ),
             ],
@@ -1129,25 +1074,24 @@ class _DayReportState extends ConsumerState<_DayReport> {
             _Block(
               icon: AppIcons.envelope,
               title: 'Gotówka do koperty',
-              help: envelopeHelp,
               children: [
                 _Line('Raport dobowy', _Amount(envelope == null ? '—' : Fmt.price(envelope.fiscal))),
-                _Line('− Terminale', _Amount('−${Fmt.price(terminals ?? s.expectedCardGrosze)}')),
+                _Line(
+                  '− Terminale',
+                  _Amount('−${Fmt.price(terminals ?? s.expectedCardGrosze)}'),
+                  sub: terminals == null ? 'z panelu' : null,
+                ),
                 _Line(
                   '− Płatności online',
                   _Amount('−${Fmt.price(onlineUsed)}'),
-                  sub: online == null ? 'z panelu' : 'z raportu operatora',
+                  sub: online == null ? 'z panelu' : null,
                 ),
                 _Line('− Przelewy i inne', _Amount('−${Fmt.price(s.otherGrosze)}')),
                 const SizedBox(height: 4),
                 Divider(height: 1, color: AppColors.ring),
                 _Line('Płatności gotówką', _Amount(envelope == null ? '—' : _plain(envelope.cash))),
                 _Line('− Korekta sprzedaży', _MoneyField(controller: _correction, onChanged: _changed, enabled: editable)),
-                _Line(
-                  '− Zasilenie petty cash',
-                  _Amount('−${Fmt.price(s.pettyInGrosze)}'),
-                  sub: 'Wpłaty w Petty cash z tego dnia.',
-                ),
+                _Line('− Zasilenie petty cash', _Amount('−${Fmt.price(s.pettyInGrosze)}')),
                 _Line('− Kaucja', _Amount('−${Fmt.price(s.kaucjaGrosze)}')),
                 const SizedBox(height: 4),
                 Divider(height: 1, color: AppColors.ring),
@@ -1171,7 +1115,6 @@ class _DayReportState extends ConsumerState<_DayReport> {
                 actual: countedCash,
                 empty: shouldBe == null ? 'Wpisz raport' : 'Wpisz gotówkę',
               ),
-              help: cashHelp,
               children: [
                 _Line('Powinno być', _Amount(shouldBe == null ? '—' : _plain(shouldBe), big: true)),
                 _Line(
@@ -1432,11 +1375,6 @@ class _CloseDayDialog extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 14),
-            Text(
-              'Sprawdź kwoty. W następnym kroku potwierdzisz zakończenie dnia.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-            ),
           ],
         ),
       ),
@@ -1703,9 +1641,7 @@ class _PettySectionState extends ConsumerState<_PettySection> {
     final balance = s.pettyInGrosze - s.pettyOutGrosze;
     return SettingsSection(
       title: 'Petty cash',
-      description: s.petty.isEmpty
-          ? 'Wpłata to zasilenie petty cash z utargu (odejmuje się od „Do koperty”), wydatek idzie z petty cash.'
-          : 'Bilans dnia ${_signed(balance)}. Wpłaty (${Fmt.price(s.pettyInGrosze)}) odejmują się od „Do koperty”.',
+      description: s.petty.isEmpty ? null : 'Bilans dnia ${_signed(balance)}',
       children: [
         if (widget.editable)
           Padding(

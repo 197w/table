@@ -343,11 +343,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             on: !_hidden.contains(kind),
             onChanged: (on) => setState(() => on ? _hidden.remove(kind) : _hidden.add(kind)),
           ),
-        const SizedBox(height: 20),
-        Text(
-          'Skróty: T dziś · D, W, M widok · J i K albo strzałki: poprzedni i następny',
-          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-        ),
       ],
     );
 
@@ -1728,11 +1723,6 @@ class _EventPanelState extends ConsumerState<_EventPanel> {
           const SizedBox(height: 24),
           const SheetHeading('Menu na wydarzenie'),
           const SizedBox(height: 4),
-          Text(
-            'Działy menu tylko na to wydarzenie. Goście, kelnerzy i Zamówienia widzą je tylko w czasie wydarzenia.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 8),
           if (attachedSections.isEmpty && _newSections.isEmpty)
             Text('Bez osobnego menu.', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
           for (final s in attachedSections)
@@ -1801,8 +1791,7 @@ class _EventPanelState extends ConsumerState<_EventPanel> {
           const SheetHeading('Zniżki na sekcje', optional: true),
           const SizedBox(height: 4),
           Text(
-            'Goście zamawiający w aplikacji Table (dostawa i odbiór) płacą mniej za dania z wybranej sekcji menu, ale '
-            'tylko w czasie wydarzenia. Zniżka liczy się od ceny dania razem z wariantem i dodatkami.',
+            'Dostawa i odbiór, tylko w czasie wydarzenia.',
             style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 8),

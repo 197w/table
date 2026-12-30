@@ -215,7 +215,7 @@ class _TeamStatsScreenState extends State<TeamStatsScreen> {
                 StatTile(
                   label: 'Godziny pracy',
                   value: '${_hours(seconds)} h',
-                  hint: worked == 0 ? 'od zalogowania do wylogowania' : 'średnio ${_hours(seconds ~/ worked)} h na osobę',
+                  hint: worked == 0 ? null : 'średnio ${_hours(seconds ~/ worked)} h na osobę',
                   icon: AppIcons.clock,
                   color: TileColors.blue,
                 ),
@@ -235,7 +235,6 @@ class _TeamStatsScreenState extends State<TeamStatsScreen> {
                 StatTile(
                   label: 'Logowania',
                   value: '$sessions',
-                  hint: 'zalogowania w TableDev w okresie',
                   icon: AppIcons.signIn,
                   color: TileColors.violet,
                 ),
@@ -259,7 +258,6 @@ class _TeamStatsScreenState extends State<TeamStatsScreen> {
                 StatTile(
                   label: 'Zamówienia Pro',
                   value: '$pro',
-                  hint: 'włączone albo odrzucone',
                   icon: AppIcons.sealPercent,
                   color: TileColors.green,
                 ),
@@ -269,7 +267,6 @@ class _TeamStatsScreenState extends State<TeamStatsScreen> {
                 StatTile(
                   label: 'Zdalne sterowanie',
                   value: '$remote',
-                  hint: 'otwarte panele lokali',
                   icon: AppIcons.monitor,
                   color: TileColors.blue,
                 ),
@@ -279,7 +276,6 @@ class _TeamStatsScreenState extends State<TeamStatsScreen> {
                 StatTile(
                   label: 'Dodane lokale',
                   value: '$added',
-                  hint: 'ręcznie w Wyszukiwarce',
                   icon: AppIcons.plus,
                   color: TileColors.rose,
                 ),

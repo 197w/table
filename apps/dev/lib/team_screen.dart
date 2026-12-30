@@ -348,7 +348,7 @@ class _TeamScreenState extends State<TeamScreen> {
           members: members,
           empty: all.isEmpty
               ? 'W zespole nie ma jeszcze nikogo.'
-              : 'Nikogo nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+              : 'Nikogo nie znaleziono.',
           positions: positions,
           openId: _memberId,
           onOpen: (m) => setState(() => _memberId = _memberId == m.userId ? null : m.userId),
@@ -867,8 +867,7 @@ class _MemberDetails extends StatelessWidget {
     final note = !canTeam
         ? null
         : m.me
-        ? 'To Ty. Zmienisz tu swoje imię i nazwisko, ale nie stanowisko ani nie usuniesz siebie: zrobi to ktoś '
-              'inny z uprawnieniem „Pracownicy”.'
+        ? 'To Ty: zmienisz tu tylko imię i nazwisko.'
         : !canChange
         ? 'Ta osoba ma uprawnienia, których nie masz, więc nie możesz zmienić jej stanowiska, hasła ani jej usunąć.'
         : null;
@@ -1150,8 +1149,7 @@ class _MemberSheetState extends State<_MemberSheet> {
           ),
           const SizedBox(height: 6),
           Text(
-            'TableDev założy konto z hasłem tymczasowym (ważne 7 dni) i pokaże je raz. Przy pierwszym logowaniu ta '
-            'osoba ustawi własne hasło. Konto Table, które ma już własne hasło, dostanie sam dostęp.',
+            'Hasło tymczasowe zobaczysz raz. Jest ważne 7 dni.',
             style: text.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: 24),
@@ -1182,16 +1180,13 @@ class _MemberSheetState extends State<_MemberSheet> {
                 ChoiceCard(icon: AppIcons.plus, title: 'Nowe stanowisko', onTap: newPosition),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            _noPosition
-                ? 'Wybierz stanowisko.'
-                : chosen == null
-                ? 'Stanowisko decyduje, które części TableDev ta osoba zobaczy. Widać tylko stanowiska, które możesz '
-                      'nadać.'
-                : 'Uprawnienia: ${_permissionSummary(chosen)}',
-            style: text.bodySmall?.copyWith(color: _noPosition ? AppColors.error : AppColors.textMuted),
-          ),
+          if (_noPosition || chosen != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _noPosition ? 'Wybierz stanowisko.' : 'Uprawnienia: ${_permissionSummary(chosen!)}',
+              style: text.bodySmall?.copyWith(color: _noPosition ? AppColors.error : AppColors.textMuted),
+            ),
+          ],
         ],
         if (editing && member.mustChangePassword && widget.onReset != null) ...[
           const SizedBox(height: 24),
@@ -1331,16 +1326,14 @@ class _PositionSheetState extends State<_PositionSheet> {
       groups.putIfAbsent(p.group, () => []).add(p);
     }
     final hint = system
-        ? 'CEO ma zawsze wszystkie uprawnienia, także te dodane w przyszłości. Nie da się go zmienić ani '
-              'usunąć.'
+        ? 'CEO ma zawsze wszystkie uprawnienia. Nie da się go zmienić ani usunąć.'
         : !editable && position != null && position.mine
         ? 'To Twoje stanowisko. Zmienić je może ktoś inny z uprawnieniem „Stanowiska”.'
         : !editable && !widget.my.contains(DevPermission.positions.key)
         ? 'Zmieniać stanowiska może osoba z uprawnieniem „Stanowiska”.'
         : !editable
         ? 'To stanowisko ma uprawnienia, których nie masz, więc nie możesz go zmienić.'
-        : 'Osoba na tym stanowisku widzi i otwiera tylko te części TableDev, do których ma uprawnienia. Nadać '
-              'możesz tylko uprawnienia, które masz sam.';
+        : 'Nadasz tylko uprawnienia, które masz sam.';
 
     return SideSheetFrame(
       end: widget.end,
@@ -1501,7 +1494,6 @@ class _PermissionGroup extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(p.label, style: text.bodyMedium),
-                              Text(p.description, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
                             ],
                           ),
                         ),

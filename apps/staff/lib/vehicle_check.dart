@@ -268,12 +268,6 @@ class _VehicleCheckScreenState extends ConsumerState<VehicleCheckScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
-                Text(
-                  widget.end
-                      ? 'Wpisz przebieg i zrób zdjęcia auta dookoła, zanim zakończysz zmianę.'
-                      : 'Zanim weźmiesz pierwszy kurs: wybierz auto, wpisz przebieg i zrób zdjęcia dookoła.',
-                  style: text.bodyLarge?.copyWith(color: AppColors.textMuted),
-                ),
                 const SizedBox(height: 16),
                 const SectionHeader('Auto', top: 0),
                 if (widget.end && vehicle != null)

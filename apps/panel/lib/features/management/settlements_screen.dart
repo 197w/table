@@ -426,7 +426,7 @@ class _RunsTable extends StatelessWidget {
                   child: Text(
                     empty
                         ? 'W tym okresie nie było kursów dostawców.'
-                        : 'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                        : 'Nic nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )

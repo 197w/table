@@ -250,16 +250,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             return MessageView(
               icon: AppIcons.package.duotone,
               title: 'Brak składników',
-              message: 'Składniki dodaje kierownik w panelu: Management → Inwentaryzacja.',
+              message: 'Składniki dodaje kierownik w panelu.',
             );
           }
           if (inv.countId == null) {
             return MessageView(
               icon: AppIcons.clipboardText.duotone,
               title: 'Żadna inwentaryzacja nie trwa',
-              message:
-                  'Zacznij spis w ${widget.job.restaurantName}. Ilości zapisują się od razu, więc możecie liczyć '
-                  'w kilka osób, także w panelu na komputerze.',
               actionLabel: 'Zacznij inwentaryzację',
               onAction: _busy ? null : _start,
             );

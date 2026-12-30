@@ -111,14 +111,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           value: _EndBy.app,
           icon: AppIcons.doorOpen,
           title: 'Zakończ w aplikacji',
-          subtitle: 'Zmiana skończy się od razu',
           color: AppColors.error,
         ),
         const SheetOption(
           value: _EndBy.scan,
           icon: AppIcons.qrCode,
           title: 'Zeskanuj kod z panelu',
-          subtitle: 'Kod z „Zakończ zmianę” na komputerze w lokalu',
         ),
       ],
     );
@@ -192,8 +190,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         icon: AppIcons.userMinus,
                         title: 'Nie jesteś jeszcze na liście pracowników',
                         message:
-                            'Poproś kierownika, żeby w panelu Table dodał Cię w zakładce „Pracownicy” '
-                            'z numerem ${phone == null ? 'telefonu, którym się logujesz' : '+$phone'}.',
+                            'Kierownik dodaje Cię w panelu w „Pracownicy”, z numerem '
+                            '${phone == null ? 'telefonu, którym się logujesz' : '+$phone'}.',
                         actionLabel: 'Sprawdź ponownie',
                         onAction: _refresh,
                       ),

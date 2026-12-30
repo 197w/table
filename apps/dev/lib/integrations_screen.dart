@@ -165,20 +165,13 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
 
-    Widget heading(String title, String description, {Widget? action}) => Padding(
+    Widget heading(String title, {Widget? action}) => Padding(
       padding: const EdgeInsets.only(top: 28, bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: text.titleMedium),
-                const SizedBox(height: 2),
-                Text(description, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-              ],
-            ),
+            child: Text(title, style: text.titleMedium),
           ),
           ?action,
         ],
@@ -205,29 +198,20 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
           padding: const EdgeInsets.fromLTRB(28, 22, 28, 40),
           children: [
             Text('Integracje', style: text.headlineSmall),
-            const SizedBox(height: 6),
-            Text(
-              'Boty, np. OpenBot, mogą dostawać każde nowe zgłoszenie (webhook) i same czytać oraz oznaczać '
-              'zgłoszenia (API z tokenem). Oba sposoby działają osobno albo razem.',
-              style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-            ),
-            heading('Jak podłączyć bota', 'Krok po kroku'),
+            heading('Jak podłączyć bota'),
             card([
               Text('1. Webhook: TableDev wysyła nowe zgłoszenie do bota', style: text.labelLarge),
               const SizedBox(height: 4),
               Text(
-                'Dodaj webhook z adresem wejścia bota (to, co bot podaje jako „webhook” albo „hook URL”) i jego '
-                'tokenem. Format „Wiadomość dla bota” wysyła {"message": "…", "name": "TableDev"} z nagłówkiem '
-                'Authorization: Bearer <token>, jak wejście „agent” w botach typu OpenClaw (/hooks/agent). Format '
-                '„JSON” wysyła całe zgłoszenie: {"event", "message", "report"}. „Wyślij próbę” sprawdza połączenie.',
+                '„Wiadomość dla bota”: {"message": "…", "name": "TableDev"} · „JSON”: {"event", "message", "report"} · '
+                'nagłówek Authorization: Bearer <token>',
                 style: text.bodySmall?.copyWith(color: AppColors.textMuted, height: 1.5),
               ),
               const SizedBox(height: 14),
               Text('2. API: bot czyta zgłoszenia i zmienia ich stan', style: text.labelLarge),
               const SizedBox(height: 4),
               Text(
-                'Utwórz token poniżej i daj go botowi razem z adresem API. Bot wysyła nagłówek '
-                'Authorization: Bearer tdv_…, a zmiany zapisuje w notatce z nazwą tokenu.',
+                'Nagłówek Authorization: Bearer tdv_…',
                 style: text.bodySmall?.copyWith(color: AppColors.textMuted, height: 1.5),
               ),
               code(_apiUrl, 'Adres API'),
@@ -246,7 +230,6 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
             ]),
             heading(
               'Webhooki',
-              'Nowe zgłoszenia wysyłane od razu pod adres bota',
               action: FilledButton.icon(
                 onPressed: _editWebhook,
                 icon: const Glyph(AppIcons.plus, size: 16),
@@ -269,7 +252,6 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
                 ),
             heading(
               'Tokeny API',
-              'Dostęp botów do zgłoszeń przez API',
               action: FilledButton.icon(
                 onPressed: _newToken,
                 icon: const Glyph(AppIcons.key, size: 16),
@@ -586,7 +568,7 @@ class _TokenNameDialogState extends State<_TokenNameDialog> {
       child: TextField(
         controller: _name,
         autofocus: true,
-        decoration: const InputDecoration(labelText: 'Nazwa', helperText: 'Np. nazwa bota. Widać ją w notatkach zgłoszeń.'),
+        decoration: const InputDecoration(labelText: 'Nazwa', hintText: 'np. OpenBot'),
         onSubmitted: (v) => Navigator.pop(context, v.trim()),
       ),
     ),

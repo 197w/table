@@ -200,8 +200,7 @@ class _FiscalPageState extends ConsumerState<FiscalPage> {
       children: [
         SettingsSection(
           title: 'Drukarka fiskalna albo kasoterminal',
-          description: 'Na tym komputerze. Paragon dostaje to, co nabito w zamówieniu: pozycje ze stawkami VAT z menu, '
-              'rabat, formy płatności i NIP firmy.',
+          description: 'Na tym komputerze',
           footer: Wrap(
             spacing: 8,
             children: [
@@ -217,12 +216,12 @@ class _FiscalPageState extends ConsumerState<FiscalPage> {
             ),
             SettingsRow(
               title: 'Adres IP drukarki',
-              description: 'Drukarka w sieci lokalu (kabel albo Wi-Fi). Adres jest w menu drukarki, w ustawieniach sieci.',
+              description: 'Jest w menu drukarki, w ustawieniach sieci.',
               trailing: _SettingField(value: s.host, hint: '192.168.1.60', width: 200, onCommit: (v) => _set(s.copyWith(host: v))),
             ),
             SettingsRow(
               title: 'Port',
-              description: 'Domyślnie 6001 dla protokołu XML Novitus.',
+              description: 'Domyślnie 6001',
               trailing: _SettingField(
                 value: '${s.port}',
                 width: 100,
@@ -232,7 +231,7 @@ class _FiscalPageState extends ConsumerState<FiscalPage> {
             ),
             SettingsRow(
               title: 'Stawka VAT dostawy',
-              description: 'Opłata za dostawę na paragonie. Stawkę potwierdza księgowość lokalu.',
+              description: 'Stawkę potwierdza księgowość lokalu.',
               trailing: SegmentedTabs<int>(
                 options: const [(8, '8%'), (23, '23%'), (5, '5%')],
                 selected: s.deliveryVat,
@@ -241,8 +240,7 @@ class _FiscalPageState extends ConsumerState<FiscalPage> {
             ),
             SettingsRow(
               title: 'Kasa główna: paragony za wszystkie rachunki',
-              description: 'Ten komputer sam drukuje paragon za każdy opłacony rachunek lokalu zamknięty od włączenia: '
-                  'w panelu, u kelnera w telefonie i przy wydaniu zamówienia na wynos. Włącz tylko na jednym komputerze.',
+              description: 'Włącz tylko na jednym komputerze.',
               trailing: Switch(value: s.auto, onChanged: s.configured ? (v) => _set(s.copyWith(auto: v)) : null),
             ),
             if (_status != null) SettingsRow(title: 'Stan drukarki', description: _status),
@@ -250,16 +248,11 @@ class _FiscalPageState extends ConsumerState<FiscalPage> {
         ),
         const SizedBox(height: 24),
         const SettingsSection(
-          title: 'Jak to działa',
+          title: 'Ważne',
           children: [
             _Note([
-              'Każdy rachunek dostaje najwyżej jeden paragon: przed wydrukiem rezerwuje się w bazie, więc dwa komputery '
-                  'go nie zdublują. Wydrukowany paragon ma numer z drukarki w Historii zamówień.',
-              'Bez kasy głównej paragon drukuje się ręcznie: Historia zamówień → rachunek → „Wydrukuj paragon”.',
-              'Stawki VAT drukarki (A, B, C…) panel odczytuje sam i dopasowuje do stawek z menu.',
               'Testy rób na drukarce przed fiskalizacją albo w trybie szkoleniowym. Paragon z drukarki fiskalnej '
                   'trafia do urzędu skarbowego. „Wydruk niefiskalny” nie rejestruje sprzedaży.',
-              'Posnet i Elzab nie mają publicznej dokumentacji protokołu. Dodamy je, gdy lokal dostanie ją od producenta.',
             ]),
           ],
         ),
@@ -314,8 +307,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       children: [
         SettingsSection(
           title: 'Terminal płatniczy',
-          description: 'Na tym komputerze. Przy zamknięciu rachunku kartą panel wysyła kwotę na terminal i zapisuje '
-              'płatność dopiero, gdy terminal ją przyjmie.',
+          description: 'Na tym komputerze',
           footer: Wrap(
             spacing: 8,
             children: [
@@ -330,7 +322,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
           children: [
             SettingsRow(
               title: 'Operator',
-              description: provider?.devices ?? 'Terminale z publicznym API. Inni operatorzy po umowie partnerskiej.',
+              description: provider?.devices,
               trailing: SegmentedTabs<TerminalProvider?>(
                 options: [(null, 'Brak'), for (final p in TerminalProvider.values) (p, p.label)],
                 selected: provider,
@@ -341,8 +333,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
               SettingsRow(
                 title: provider == TerminalProvider.viva ? 'Konto demo' : 'Konto testowe',
                 description: s.test
-                    ? 'Płatności bez prawdziwych pieniędzy. Wyłącz, gdy lokal przejdzie na konto produkcyjne.'
-                    : 'Konto produkcyjne: terminal pobiera prawdziwe pieniądze.',
+                    ? 'Płatności bez prawdziwych pieniędzy.'
+                    : 'Terminal pobiera prawdziwe pieniądze.',
                 trailing: Switch(value: s.test, onChanged: (v) => _set(s.copyWith(test: v))),
               ),
             if (provider == TerminalProvider.viva) ...[
@@ -394,20 +386,6 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                 trailing: _SettingField(value: s.cashRegisterId, width: 200, onCommit: (v) => _set(s.copyWith(cashRegisterId: v))),
               ),
             if (_status != null) SettingsRow(title: 'Połączenie', description: _status),
-          ],
-        ),
-        const SizedBox(height: 24),
-        const SettingsSection(
-          title: 'Jak to działa',
-          children: [
-            _Note([
-              'Zamknięcie rachunku kartą (całość albo wybrane pozycje) otwiera okno płatności: terminal pokazuje kwotę '
-                  'z napiwkiem, a panel czeka na wynik. „Przerwij” działa, dopóki gość nie przyłożył karty.',
-              'Przy podziale „Równo” na osoby kartę przyjmuje się na terminalu ręcznie, jak dotąd.',
-              'Klucze operatora zostają tylko na tym komputerze. Wpisuje je lokal ze swojego konta u operatora.',
-              'Polscy operatorzy (eService, Polcard, Elavon, PeP, PayTel) nie mają publicznej dokumentacji; ich terminale '
-                  'dodamy po umowie partnerskiej.',
-            ]),
           ],
         ),
       ],

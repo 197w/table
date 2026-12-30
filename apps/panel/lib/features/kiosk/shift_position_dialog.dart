@@ -58,7 +58,7 @@ class _ShiftPositionDialogState extends ConsumerState<ShiftPositionDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${widget.member.name}, wybierz stanowisko na tę zmianę. Zapytamy znowu dopiero przy następnej.',
+                '${widget.member.name}, wybierz stanowisko na tę zmianę.',
                 style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: 16),

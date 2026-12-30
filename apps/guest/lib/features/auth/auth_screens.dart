@@ -318,8 +318,7 @@ class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen> {
     return _AuthScaffold(
       title: 'Konto bez e-maila',
       subtitle:
-          'Dla kont założonych numerem telefonu. Po zalogowaniu dodaj e-mail w ustawieniach konta: '
-          'odtąd będziesz logować się e-mailem.',
+          'Dla kont założonych numerem telefonu.',
       children: [
         _PhoneField(
           controller: _phone,

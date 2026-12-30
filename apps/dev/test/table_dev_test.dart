@@ -1011,7 +1011,7 @@ void main() {
     // Siebie: samo imię i nazwisko, bez stanowiska.
     await tester.tap(find.text('dev@table.test').last);
     await tester.pumpAndSettle();
-    expect(find.textContaining('To Ty. Zmienisz tu swoje imię i nazwisko'), findsOneWidget);
+    expect(find.textContaining('To Ty: zmienisz tu tylko imię i nazwisko'), findsOneWidget);
     await tester.tap(find.widgetWithText(OutlinedButton, 'Edytuj'));
     await tester.pumpAndSettle();
     expect(find.text('Swoje stanowisko zmieni ktoś inny z uprawnieniem „Pracownicy”.'), findsOneWidget);

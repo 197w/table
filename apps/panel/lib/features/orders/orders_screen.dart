@@ -486,7 +486,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   return const MessageView(
                     icon: AppIcons.squaresFour,
                     title: 'Sala jest pusta',
-                    message: 'Rozstaw stoliki w zakładce „Edycja sali”, a tutaj nabijesz do nich zamówienia.',
+                    message: 'Stoliki dodaje się w zakładce „Edycja sali”.',
                   );
                 }
                 // Rachunek, do którego trafiają dania z menu: stolika albo szkicu na wynos.
@@ -577,8 +577,6 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                   child: MessageView(
                                     icon: AppIcons.receipt,
                                     title: 'Wybierz stolik',
-                                    message: 'Stoliki z otwartym rachunkiem mają kwotę przy numerze. '
-                                        'Dostawę i odbiór przyjmiesz przyciskiem „Nowe zamówienie”.',
                                   ),
                                 )
                               : _OrderPanel(
@@ -1061,7 +1059,7 @@ class _MenuPanel extends StatelessWidget {
             return const MessageView(
               icon: AppIcons.bookOpen,
               title: 'Menu jest puste',
-              message: 'Kierownik dodaje dania w zakładce „Menu”. Potem pojawią się tutaj.',
+              message: 'Dania dodaje się w zakładce „Menu”.',
             );
           }
           final current = withItems.firstWhere(
@@ -1126,7 +1124,6 @@ class _MenuPanel extends StatelessWidget {
                     ? const MessageView(
                         icon: AppIcons.search,
                         title: 'Nic nie pasuje',
-                        message: 'Spróbuj innej nazwy dania.',
                       )
                     : GridView.builder(
                         padding: const EdgeInsets.all(14),
@@ -1396,11 +1393,6 @@ class _AddItemDialogState extends State<_AddItemDialog> {
                 const SizedBox(height: 18),
               ],
               Text('Składniki', style: text.titleSmall),
-              const SizedBox(height: 4),
-              Text(
-                'Ile składnika: normalnie, podwójnie albo potrójnie. Kuchnia zobaczy zmianę na bilecie.',
-                style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-              ),
               const SizedBox(height: 8),
               for (final r in _ingredients)
                 Padding(
@@ -1780,7 +1772,7 @@ class _OrderPanel extends StatelessWidget {
                 ? const MessageView(
                     icon: AppIcons.forkKnife,
                     title: 'Rachunek jest pusty',
-                    message: 'Stuknij danie w menu. Rachunek otworzy się sam przy pierwszej pozycji.',
+                    message: 'Stuknij danie w menu.',
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -1965,7 +1957,7 @@ class _TakeawayPanel extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Text(
-                      'Stuknij danie w menu, żeby dodać je do zamówienia.',
+                      'Stuknij danie w menu.',
                       textAlign: TextAlign.center,
                       style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                     ),
@@ -2237,10 +2229,7 @@ class _SplitBar extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Tooltip(
-              message: 'Nowe pozycje trafią na rachunek wybranej osoby. Przy zamykaniu zapłaci za nie osobno.',
-              child: Text('Dla:', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
-            ),
+            child: Text('Dla:', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -2363,7 +2352,7 @@ class _GuestsDialogState extends State<_GuestsDialog> {
             if (widget.canSkip) ...[
               const SizedBox(height: 10),
               Text(
-                'Możesz pominąć, ale pominięcia liczą się w statystykach zespołu.',
+                'Pominięcia liczą się w statystykach zespołu.',
                 style: text.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
             ],

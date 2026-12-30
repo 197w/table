@@ -136,7 +136,6 @@ class _ReviewsScreenState extends ConsumerState<ReviewsScreen> {
           ? const MessageView(
               icon: AppIcons.chatCircle,
               title: 'Brak opinii',
-              message: 'Goście mogą ocenić lokal po wizycie. Opinie pojawią się tutaj.',
             )
           : Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 32, 16),
@@ -279,7 +278,7 @@ class _ReviewTable extends StatelessWidget {
           child: reviews.isEmpty
               ? Center(
                   child: Text(
-                    'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    'Nic nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )

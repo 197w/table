@@ -216,7 +216,6 @@ void main() {
     await tester.tap(find.text('Na koniec dnia'));
     await tester.pumpAndSettle();
     expect(repo.saved, [WaiterSettlementMode.dayEnd]);
-    expect(find.textContaining('na koniec dnia'), findsWidgets);
     await tester.pump(const Duration(seconds: 10));
   });
 

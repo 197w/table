@@ -48,8 +48,6 @@ class VehicleDayPicker extends ConsumerWidget {
       initialValue: vehicles.any((v) => v.id == mine) ? mine : null,
       decoration: const InputDecoration(
         labelText: 'Auto tego dnia',
-        helperText: 'Zapisuje się od razu. Dostawca zrobi zdjęcia i wpisze przebieg przed pierwszym kursem.',
-        helperMaxLines: 2,
       ),
       items: [
         const DropdownMenuItem<String?>(value: null, child: Text('Bez auta')),
@@ -111,7 +109,6 @@ class VehicleChecksList extends ConsumerWidget {
             child: MessageView(
               icon: AppIcons.camera.duotone,
               title: 'Brak kontroli',
-              message: 'Dostawca robi zdjęcia i wpisuje przebieg w Table for employees na początku i końcu zmiany.',
             ),
           )
         else

@@ -712,23 +712,22 @@ class DevLogin {
 /// w Table, przy okazji dodaj stanowiska”), jak [StaffPermission] w panelu. Klucze takie same jak
 /// `private.dev_all_permissions()`; nowe dopisujemy w obu miejscach. Baza pilnuje każdego w funkcjach `dev_*`.
 enum DevPermission {
-  restaurants('restaurants', 'Lokale', 'Lokale', 'Wyszukiwarka lokali, strona lokalu i jego statystyki'),
-  ownerDetails('owner_details', 'Lokale', 'Dane właściciela', 'Zmiana danych właściciela na stronie lokalu'),
-  requests('requests', 'Lokale', 'Zgłoszenia ze strony', 'Weryfikacja nowych lokali i zamówienia planu Pro'),
-  remote('remote', 'Lokale', 'Zdalne sterowanie', 'Otwieranie panelu lokalu z prawami właściciela'),
-  reports('reports', 'Aplikacje', 'Błędy i problemy', 'Zgłoszenia błędów i problemów ze wszystkich aplikacji'),
-  integrations('integrations', 'Aplikacje', 'Integracje', 'Webhooki i tokeny API dla botów'),
-  team('team', 'Zespół', 'Pracownicy', 'Dodawanie osób, hasła tymczasowe, zmiana stanowiska i usuwanie'),
-  positions('positions', 'Zespół', 'Stanowiska', 'Tworzenie stanowisk i zmiana ich uprawnień'),
-  finances('finances', 'Statystyki', 'Finanse Table', 'Przychody i koszty Table, średnie i wynik (0120)'),
-  stats('stats', 'Statystyki', 'Statystyki lokali', 'Liczby lokali i obrót wszystkich lokali (0120)');
+  restaurants('restaurants', 'Lokale', 'Lokale'),
+  ownerDetails('owner_details', 'Lokale', 'Dane właściciela'),
+  requests('requests', 'Lokale', 'Zgłoszenia ze strony'),
+  remote('remote', 'Lokale', 'Zdalne sterowanie'),
+  reports('reports', 'Aplikacje', 'Błędy i problemy'),
+  integrations('integrations', 'Aplikacje', 'Integracje'),
+  team('team', 'Zespół', 'Pracownicy'),
+  positions('positions', 'Zespół', 'Stanowiska'),
+  finances('finances', 'Statystyki', 'Finanse Table'),
+  stats('stats', 'Statystyki', 'Statystyki lokali');
 
-  const DevPermission(this.key, this.group, this.label, this.description);
+  const DevPermission(this.key, this.group, this.label);
 
   final String key;
   final String group;
   final String label;
-  final String description;
 
   static DevPermission? byKey(String key) => values.where((p) => p.key == key).firstOrNull;
 }

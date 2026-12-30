@@ -222,8 +222,6 @@ class _DiscountsScreenState extends ConsumerState<DiscountsScreen> {
             ? MessageView(
                 icon: AppIcons.sealPercent,
                 title: 'Brak kodów',
-                message: 'Jeden kod dla wielu gości: gość wpisuje go przy rezerwacji w aplikacji Table '
-                    'albo kelner przy rachunku.',
                 actionLabel: canEdit ? 'Nowy kod' : null,
                 onAction: canEdit ? () => setState(() => _details = (code: null)) : null,
               )
@@ -321,7 +319,7 @@ class _CodeTable extends StatelessWidget {
           child: codes.isEmpty
               ? Center(
                   child: Text(
-                    'Nic nie znaleziono. Zmień wyszukiwanie albo filtry po lewej.',
+                    'Nic nie znaleziono.',
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
                 )
@@ -767,10 +765,7 @@ class _CodeSheetState extends ConsumerState<_CodeSheet> {
               inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
               textAlign: TextAlign.right,
               style: const TextStyle(fontFeatures: _tabular),
-              decoration: sheetInput(hint: 'Puste: od każdej kwoty', suffix: 'zł').copyWith(
-                helperText: 'Rabat działa dopiero od tej kwoty rachunku (przed rabatem).',
-                helperMaxLines: 2,
-              ),
+              decoration: sheetInput(hint: 'Puste: od każdej kwoty', suffix: 'zł'),
             ),
           ),
           const SizedBox(height: 14),

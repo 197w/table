@@ -269,11 +269,6 @@ class _AccountHeader extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text('Nie jesteś zalogowany', style: text.titleMedium),
-              const SizedBox(height: 4),
-              Text(
-                'Zaloguj się, żeby rezerwować stoliki, dodawać opinie i zarządzać powiadomieniami.',
-                style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-              ),
               const SizedBox(height: 16),
               FilledButton(onPressed: onTap, child: const Text('Zaloguj się')),
             ],

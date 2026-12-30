@@ -60,7 +60,6 @@ class _TeamStatsScreenState extends ConsumerState<TeamStatsScreen> {
                 return const MessageView(
                   icon: AppIcons.chartBarHorizontal,
                   title: 'Brak danych',
-                  message: 'Statystyki pojawią się po pierwszych zmianach zespołu.',
                 );
               }
               final seconds = people.fold(0, (sum, s) => sum + s.seconds);

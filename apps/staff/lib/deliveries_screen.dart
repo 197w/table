@@ -50,8 +50,8 @@ class DeliveriesTab extends ConsumerWidget {
           icon: AppIcons.moped,
           title: couriers.isEmpty ? 'Nie rozwozisz zamówień' : 'Kursy po rozpoczęciu zmiany',
           message: couriers.isEmpty
-              ? 'Kursy dostają osoby na stanowisku Dostawca. Jeśli to pomyłka, porozmawiaj z przełożonym.'
-              : 'Zeskanuj kod w lokalu, żeby zacząć zmianę. Kto pierwszy zacznie zmianę, dostaje pierwszy kurs.',
+              ? 'Kursy dostają osoby na stanowisku Dostawca.'
+              : null,
           actionLabel: couriers.isEmpty ? null : 'Zeskanuj kod',
           onAction: couriers.isEmpty ? null : onScan,
         ),
@@ -88,8 +88,8 @@ class LocationGateView extends ConsumerWidget {
       icon: AppIcons.gpsSlash,
       title: title,
       message:
-          'Na zmianie dostawcy lokal widzi Twoją pozycję i trasę kursów (także gdy jesteś w nawigacji). Bez tego nie '
-          'zobaczysz kursów. Po końcu zmiany aplikacja przestaje wysyłać pozycję.',
+          'Na zmianie lokal widzi Twoją pozycję i trasę kursów, także gdy jesteś w nawigacji. Po końcu zmiany '
+          'aplikacja przestaje wysyłać pozycję.',
       actionLabel: action,
       onAction: () async {
         try {
@@ -308,7 +308,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
             return const MessageView(
               icon: AppIcons.moped,
               title: 'Nie jesteś w kolejce dostawców',
-              message: 'Kursy dostają osoby na stanowisku Dostawca. Twoje stanowisko widzi tylko podgląd.',
+              message: 'Kursy dostają osoby na stanowisku Dostawca.',
             );
           }
           return RefreshIndicator(
@@ -864,7 +864,7 @@ class _ProblemBox extends StatelessWidget {
                           style: text.titleSmall?.copyWith(color: color, fontWeight: FontWeight.w700),
                         ),
                         Text(
-                          'Zgłoszone o ${hm(problem.createdAt)} · lokal widzi to w Dostawach',
+                          'Zgłoszone o ${hm(problem.createdAt)}',
                           style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
                         ),
                         if (problem.note != null) ...[
@@ -1065,11 +1065,6 @@ class _QueueCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Semantics(header: true, child: Text('Kolejka dostawców', style: text.titleMedium)),
-            const SizedBox(height: 2),
-            Text(
-              'Kto dłużej czeka, dostaje następny kurs.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-            ),
             const SizedBox(height: 8),
             for (final q in board.queue)
               Padding(
@@ -1161,7 +1156,6 @@ class _HandOverSheet extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             leading: Glyph(AppIcons.arrowsClockwise, size: 22, color: AppColors.accent),
             title: const Text('Następny wolny w kolejce'),
-            subtitle: const Text('Baza wybierze osobę, która najdłużej czeka'),
             onTap: () => Navigator.pop(context, ''),
           ),
           if (others.isNotEmpty) Divider(height: 1, color: AppColors.ring),
@@ -1170,7 +1164,7 @@ class _HandOverSheet extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               leading: Glyph(AppIcons.users, size: 22, color: AppColors.textMuted),
               title: Text(q.name),
-              subtitle: Text(q.busy ? 'W kursie, dostanie go jako kolejny' : 'Wolny'),
+              subtitle: Text(q.busy ? 'W kursie' : 'Wolny'),
               onTap: () => Navigator.pop(context, q.memberId),
             ),
           if (others.isEmpty)

@@ -426,12 +426,7 @@ class _PrintersScreenState extends ConsumerState<PrintersScreen> {
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                             child: Text(
-                              _preview
-                                  ? 'Tak wydrukuje drukarka: ${template.widthMm} × ${template.heightMm} mm, 203 dpi, '
-                                        'czarne i białe punkty.'
-                                  : '${template.widthMm} × ${template.heightMm} mm · przeciągnij element, żeby go '
-                                        'przesunąć, róg powiększa i zmniejsza, kółko nad elementem obraca; strzałki '
-                                        'o 0,5 mm (Shift o 5 mm), R obraca o 90°, Delete usuwa, Ctrl+D duplikuje.',
+                              '${template.widthMm} × ${template.heightMm} mm',
                               textAlign: TextAlign.center,
                               style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
                             ),
@@ -503,19 +498,15 @@ class _DeviceSummary extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: AppColors.textMuted);
     final String title;
-    final String body;
+    final String? body;
     if (fiscal) {
       final s = ref.watch(fiscalSettingsProvider);
       title = s.configured ? s.title : 'Nie ustawiona';
-      body = s.configured
-          ? (s.auto ? 'Kasa główna: drukuje paragony za wszystkie opłacone rachunki lokalu.' : 'Paragony drukuje się ręcznie z Historii zamówień.')
-          : 'Wpisz adres drukarki fiskalnej Novitus w sieci lokalu.';
+      body = s.configured && s.auto ? 'Kasa główna' : null;
     } else {
       final s = ref.watch(terminalSettingsProvider);
       title = s.configured ? s.title : 'Nie ustawiony';
-      body = s.configured
-          ? 'Zamknięcie rachunku kartą wysyła kwotę na terminal.'
-          : 'Wybierz operatora i wpisz dane z konta u operatora.';
+      body = null;
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -523,7 +514,7 @@ class _DeviceSummary extends ConsumerWidget {
         _GroupTitle(fiscal ? 'Drukarka fiskalna' : 'Terminal płatniczy', subtitle: 'na tym komputerze', first: true),
         Text(title, style: text.bodyMedium),
         const SizedBox(height: 4),
-        Text(body, style: muted),
+        if (body != null) Text(body, style: muted),
       ],
     );
   }
@@ -619,12 +610,11 @@ class _CheckRow extends StatelessWidget {
   }
 }
 
-/// Przełącznik w wierszu panelu z opisem pod spodem.
+/// Przełącznik w wierszu panelu.
 class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({required this.title, required this.value, required this.onChanged, this.description});
+  const _SwitchRow({required this.title, required this.value, required this.onChanged});
 
   final String title;
-  final String? description;
   final bool value;
   final ValueChanged<bool>? onChanged;
 
@@ -634,18 +624,8 @@ class _SwitchRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: text.bodyMedium),
-                if (description != null)
-                  Text(description!, style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
-              ],
-            ),
-          ),
+          Expanded(child: Text(title, style: text.bodyMedium)),
           const SizedBox(width: 8),
           Switch(value: value, onChanged: onChanged),
         ],
@@ -837,23 +817,13 @@ class _PrinterSectionState extends ConsumerState<_PrinterSection> {
         const SizedBox(height: 12),
         _SwitchRow(
           title: 'Obróć o 180°',
-          description: 'Gdy etykieta wychodzi do góry nogami.',
           value: settings.rotate,
           onChanged: (v) => _set(settings.copyWith(rotate: v)),
         ),
         PanelAction(label: _testing ? 'Drukowanie…' : 'Wydruk testowy', onTap: _testing ? () {} : _test),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            'Drukuje etykietę z edytora (także niezapisaną) z przykładowym zamówieniem.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
-        ),
         const _GroupTitle('Kiedy drukować', subtitle: 'na tym komputerze'),
         _SwitchRow(
           title: 'Sam po przyjęciu zamówienia',
-          description: 'Dostawy i odbiór osobisty przyjęte w panelu albo w aplikacji pracownika. Ręcznie: '
-              'przycisk drukarki na karcie zamówienia w Dostawach i Odbiorze.',
           value: settings.autoPrint,
           onChanged: settings.configured ? (v) => _set(settings.copyWith(autoPrint: v)) : null,
         ),
@@ -887,8 +857,6 @@ class _DriverSection extends StatelessWidget {
         const _GroupTitle('Dane dla dostawcy', subtitle: 'wspólne dla lokalu'),
         _SwitchRow(
           title: 'Drukuj przy dostawach',
-          description: 'Jedna etykieta na każdą dostawę: adres, telefon, płatność i kod QR z nawigacją. Drukuje się '
-              'razem z etykietami dań, przy odbiorze osobistym nie.',
           value: enabled,
           onChanged: editable ? onChanged : null,
         ),
@@ -929,15 +897,7 @@ class _RulesSection extends StatelessWidget {
             onChanged: (p) => onChanged(t.copyWith(per: p)),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 10),
-          child: Text(
-            t.per == LabelPer.item
-                ? 'Każda sztuka dania dostaje swoją etykietę, np. 3 pizze = 3 etykiety (1/3, 2/3, 3/3).'
-                : 'Jedna etykieta na torbę, z listą dań w polu „Wszystkie dania”.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
-        ),
+        const SizedBox(height: 10),
         const _Caption('Zamówienia'),
         _CheckRow(
           label: 'Dostawa',
@@ -958,15 +918,14 @@ class _RulesSection extends StatelessWidget {
               value: t.sections.contains(s.id),
               onChanged: editable ? (v) => toggleSection(s.id, v) : null,
             ),
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              t.sections.isEmpty
-                  ? 'Nic nie zaznaczone: etykietę dostaje każde danie, które robi kuchnia (bez napojów).'
-                  : 'Etykiety tylko dla dań z zaznaczonych działów.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+          if (t.sections.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Bez zaznaczenia: wszystkie dania z kuchni',
+                style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+              ),
             ),
-          ),
         ],
         if (!editable)
           Padding(
@@ -1643,18 +1602,11 @@ class _TemplateInspector extends StatelessWidget {
               ),
           ],
         ),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            'Taki jak etykiety w drukarce. Elementy nie zmieniają rozmiaru razem z etykietą.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
-        ),
         const SizedBox(height: 20),
         Text('Elementy', style: text.titleSmall),
         const SizedBox(height: 6),
         if (t.elements.isEmpty)
-          Text('Pusta etykieta. Dodaj tekst, linię albo kod QR przyciskami nad etykietą.', style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
+          Text('Pusta etykieta', style: text.bodySmall?.copyWith(color: AppColors.textMuted)),
         for (final e in t.elements.reversed)
           InkWell(
             onTap: () => onSelect(e.id),
@@ -1840,7 +1792,6 @@ class _ElementInspectorState extends State<_ElementInspector> {
           ),
           _SwitchRow(
             title: 'Zmniejsz, gdy się nie mieści',
-            description: 'Długie nazwy dań i adresy zmieszczą się w polu.',
             value: e.fit,
             onChanged: on ? (v) => widget.onChanged(e.copyWith(fit: v)) : null,
           ),
@@ -1857,27 +1808,10 @@ class _ElementInspectorState extends State<_ElementInspector> {
           const SizedBox(height: 8),
           _SwitchRow(
             title: 'Wypełniona na czarno',
-            description: 'Pod białym napisem albo jako pasek.',
             value: e.fill,
             onChanged: on ? (v) => widget.onChanged(e.copyWith(fill: v)) : null,
           ),
         ],
-        if (e.type == LabelElementType.logo)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              'Logo lokalu, w odcieniach szarości z punktów. Najlepiej wychodzi ciemne logo na przezroczystym tle.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-            ),
-          ),
-        if (e.type == LabelElementType.line)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              'Linia pozioma: grubość to wysokość, pionowa: szerokość.',
-              style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-            ),
-          ),
         Text('Położenie i rozmiar', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
         const SizedBox(height: 8),
         Row(
@@ -1954,13 +1888,6 @@ class _ElementInspectorState extends State<_ElementInspector> {
               icon: const Glyph(AppIcons.arrowsClockwise, size: 18),
             ),
           ],
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            'Położenie i rozmiar to element przed obrotem; obraca się wokół swojego środka.',
-            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-          ),
         ),
       ],
     );

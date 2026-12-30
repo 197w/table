@@ -112,8 +112,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SideSheetFrame), findsNothing);
     expect(find.text('Po zrealizowanej rezerwacji'), findsOneWidget);
-    expect(find.text('Po opinii'), findsOneWidget);
-    await tester.tap(find.text('Po opinii'));
+    expect(find.text('Po zweryfikowanej opinii'), findsOneWidget);
+    await tester.tap(find.text('Po zweryfikowanej opinii'));
     await tester.pumpAndSettle();
     _expectEndSheet(tester, guestRuleSheetWidth);
     expect(find.text('Wydawaj kody'), findsOneWidget);

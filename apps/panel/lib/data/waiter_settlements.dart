@@ -8,17 +8,14 @@ import 'providers.dart';
 /// Kiedy kelnerzy rozliczają się z kasą (Ustawienia lokalu → Rozliczenia, 0126; 21.12.2026, prośba użytkownika).
 enum WaiterSettlementMode {
   /// Pieniądze z każdego rachunku trafiają do kasy od razu, a kelner bierze z niej swoje napiwki.
-  live('live', 'Na bieżąco', 'Pieniądze z każdego rachunku idą od razu do kasy. W Rozliczeniach widać, ile napiwków '
-      'kelner ma wziąć z kasy.'),
+  live('live', 'Na bieżąco'),
 
   /// Kelner oddaje pieniądze na koniec dnia: liczy się suma jego zamkniętych rachunków.
-  dayEnd('day_end', 'Na koniec dnia', 'Kelner rozlicza się raz, na koniec dnia. W Rozliczeniach widać sumę wszystkich '
-      'jego zamkniętych rachunków.');
+  dayEnd('day_end', 'Na koniec dnia');
 
-  const WaiterSettlementMode(this.db, this.label, this.description);
+  const WaiterSettlementMode(this.db, this.label);
   final String db;
   final String label;
-  final String description;
 
   static WaiterSettlementMode fromDb(Object? value) =>
       values.firstWhere((m) => m.db == value, orElse: () => WaiterSettlementMode.live);

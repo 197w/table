@@ -69,17 +69,6 @@ enum PanelSection {
   /// Klucz w bazie (`restaurants.removed_extensions`, 0110) to [name]. Management jest wbudowany.
   bool get removable => this != management;
 
-  /// Opis rozszerzenia w Ustawieniach → Rozszerzenia.
-  String get extensionDescription => switch (this) {
-    reservations => 'Rezerwacje stolików z aplikacji Table i od obsługi, plan sali na żywo, lista oczekujących.',
-    orders => 'Rachunki przy stolikach, historia zamówień, kompletowanie, odbiór osobisty i faktury od dostawców.',
-    kitchen => 'Ekran kuchni z bilecikami, czasami i dźwiękiem nowego zamówienia.',
-    deliveries => 'Zamówienia z dostawą, mapa kursów z trasami i flota aut dostawców.',
-    staff => 'Zespół i stanowiska, grafik, statystyki zespołu i informacje dla pracowników.',
-    customers => 'Baza klientów z historią i notatkami oraz opinie gości.',
-    management => 'Podsumowanie dnia, kalendarz, menu, inwentaryzacja, statystyki, kody rabatowe i eksport.',
-  };
-
   /// Co się zmieni po odinstalowaniu (okno potwierdzenia).
   String get uninstallEffects => switch (this) {
     reservations => 'Goście nie zarezerwują stolika w aplikacji Table (zobaczą „Zadzwoń”), a lista oczekujących '

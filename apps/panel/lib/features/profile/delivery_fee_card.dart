@@ -183,18 +183,13 @@ class _DeliveryFeeCardState extends ConsumerState<DeliveryFeeCard> {
 
     return SettingsSection(
       title: 'Opłata za dostawę',
-      description:
-          'Jedna opłata albo strefy według odległości. Odległość liczymy w linii prostej od lokalu do adresu '
-          'dostawy, z adresu na mapie.',
       footer: widget.editable
           ? FilledButton(onPressed: _busy || !_dirty ? null : _save, child: const Text('Zapisz opłatę'))
           : null,
       children: [
         SettingsRow(
           title: 'Sposób liczenia',
-          description: _byDistance
-              ? 'Każda strefa ma swoją opłatę. Dalej niż ostatnia strefa lokal nie dowozi: Table nie przyjmie zamówienia.'
-              : 'Ta sama opłata za każdą dostawę.',
+          description: _byDistance ? 'W linii prostej od lokalu.' : null,
           trailing: IgnorePointer(
             ignoring: !enabled,
             child: SegmentedTabs<bool>(
@@ -207,15 +202,11 @@ class _DeliveryFeeCardState extends ConsumerState<DeliveryFeeCard> {
           ),
         ),
         if (!_byDistance)
-          SettingsRow(title: 'Kwota za dostawę', description: '0 zł: dostawa gratis.', trailing: money(_flat))
+          SettingsRow(title: 'Kwota za dostawę', trailing: money(_flat))
         else ...[
           for (final (i, t) in _tiers.indexed)
             SettingsRow(
               title: i == 0 ? 'Strefa 1 (najbliżej)' : 'Strefa ${i + 1}',
-              description: switch (i) {
-                0 => 'Od lokalu do tej odległości.',
-                _ => 'Od ${_kmField(parseKm(_tiers[i - 1].km.text) ?? 0)} km do tej odległości.',
-              },
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

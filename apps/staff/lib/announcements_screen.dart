@@ -111,7 +111,6 @@ class AnnouncementsScreen extends ConsumerWidget {
                       child: MessageView(
                         icon: AppIcons.megaphone.duotone,
                         title: 'Brak informacji',
-                        message: 'Tu pojawią się informacje od kierownika lokalu.',
                       ),
                     ),
                   ],

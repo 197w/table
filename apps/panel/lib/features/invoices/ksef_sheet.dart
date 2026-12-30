@@ -255,7 +255,7 @@ class _KsefSheetState extends ConsumerState<KsefSheet> {
         'wystawiają faktury.'),
     _step(2, 'Utwórz token', 'W części „Tokeny” zaznacz tylko „przeglądanie faktur”. Token widać raz, więc skopiuj go '
         'od razu.'),
-    _step(3, 'Wklej go tutaj', 'Token trafia prosto na serwer Table i leży tam zaszyfrowany. Panel go już nie pokaże.'),
+    _step(3, 'Wklej go tutaj', 'Panel go już nie pokaże.'),
     const SizedBox(height: 4),
     SheetField(
       label: 'NIP firmy',
@@ -359,24 +359,16 @@ class _KsefSheetState extends ConsumerState<KsefSheet> {
             if (s.connectedAt != null) _fact('Połączony', syncedText(s.connectedAt!, now)),
             _fact('Ostatnie pobranie', s.lastSyncAt == null ? 'jeszcze nie było' : syncedText(s.lastSyncAt!, now)),
             if (s.pendingDetails > 0)
-              _fact('Bez pozycji', '${invoicesText(s.pendingDetails)}. Pozycje i terminy dojdą same: KSeF ogranicza liczbę '
-                  'pobrań na godzinę.'),
+              _fact('Bez pozycji', '${invoicesText(s.pendingDetails)}. Dojdą same.'),
             if (s.lastError != null)
               _fact('Problem', s.lastError!, color: s.broken ? AppColors.error : AppColors.warning),
-            const SizedBox(height: 10),
-            Text(
-              'Nowe faktury zakupu pobierają się raz na dobę, w nocy, i zawsze gdy klikniesz „Pobierz teraz”. Termin '
-              'i zapłatę prowadzisz w Table; do KSeF nic nie wysyłamy.',
-              style: muted,
-            ),
             const SizedBox(height: 20),
           ],
           if (form)
             ..._form()
           else if (!s.connected)
             Text(
-              'Po połączeniu faktury od dostawców wchodzą na listę same, z pozycjami i terminem płatności. Połączyć KSeF '
-              'może kierownik albo właściciel, zalogowany na swoje konto w panelu.',
+              'KSeF łączy kierownik albo właściciel, zalogowany na swoje konto w panelu.',
               style: muted,
             ),
         ],

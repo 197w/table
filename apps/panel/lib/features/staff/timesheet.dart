@@ -99,10 +99,7 @@ class WorkingNow extends ConsumerWidget {
       icon: AppIcons.timer,
       iconColor: TileColors.green,
       child: open.isEmpty
-          ? Text(
-              'Zmianę zaczyna się w „Wejdź na zmianę”: kodem QR z aplikacji Table for employees albo kodem pracownika.',
-              style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-            )
+          ? const SizedBox.shrink()
           : Wrap(
               spacing: 10,
               runSpacing: 10,

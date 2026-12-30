@@ -95,7 +95,6 @@ class _ReportBugScreenState extends ConsumerState<ReportBugScreen> {
           Text('Co poszło nie tak?', style: text.headlineMedium),
           const SizedBox(height: 8),
           Text(
-            'Opisz, co działo się tuż przed błędem i co zobaczyłeś na ekranie. '
             'Do zgłoszenia dołączymy wersję aplikacji i system telefonu.',
             style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
           ),
