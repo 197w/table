@@ -130,6 +130,10 @@ Z użytkownikiem rozmawiamy po polsku. Teksty w aplikacjach i komentarze w kodzi
   - Android: Galaxy S23 podłączony do Windowsa.
   - iOS: iPhone 14 użytkownika przez MacBooka Air M2 (od 19.09.2026 na jego prośbę). Darmowe konto Apple,
     więc wersja na telefonie działa 7 dni od podpisu.
+    Bez Maca (30.12.2026, prośba użytkownika o plik obu aplikacji): ręczny workflow „Pliki na iPhone'a”
+    (`.github/workflows/ios-ipa.yml`) buduje `Table.ipa` i `Table-for-employees.ipa` bez podpisu, z konfiguracją
+    z sekretów; pliki są tylko w artefaktach uruchomienia (14 dni). Podpisuje je i wgrywa Sideloadly na Windowsie
+    kontem Apple użytkownika, więc limity są te same: 7 dni i 3 aplikacje.
   - Projekt Xcode gościa ma `DEVELOPMENT_TEAM = KHS3GJSPNL` (Personal Team użytkownika). Nie usuwać tej linii.
 - **Panel restauracji: każda aktualizacja na oba systemy:** Windows na tym komputerze, macOS na MacBooku.
 - Sesja Claude na Macu robi `git pull` i uruchamia aplikacje. Flutter na obu komputerach w wersji 3.47.4.
