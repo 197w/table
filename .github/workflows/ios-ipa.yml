@@ -1,0 +1,81 @@
+# Pliki .ipa aplikacji dla gości i Table for employees, bez podpisu Apple. Uruchamiane ręcznie.
+#
+# Pliku bez podpisu iPhone sam nie zainstaluje: podpisuje go dopiero program, którym wgrywa się aplikację
+# (na przykład Sideloadly na Windowsie), kontem Apple właściciela telefonu. Plik jest tylko w artefaktach
+# tego uruchomienia (prywatne repozytorium), nie trafia do publicznego katalogu.
+#
+# Maszyna macOS zużywa minuty 10 razy szybciej niż Linux, dlatego to zadanie nie rusza samo przy zmianach.
+name: Pliki na iPhone'a
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    name: ${{ matrix.file }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: guest
+            file: Table
+            bundle: pl.table.app
+          - app: staff
+            file: Table-for-employees
+            bundle: pl.table.tableStaff
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
+      FILE: ${{ matrix.file }}
+      BUNDLE: ${{ matrix.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.4
+          channel: stable
+          cache: true
+
+      - name: Wersja Xcode i iOS SDK
+        run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+
+      - run: flutter pub get
+
+      - name: Budowanie bez podpisu
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+            --dart-define="SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY" \
+            --dart-define="MAPBOX_TOKEN=$MAPBOX_TOKEN"
+
+      - name: Plik .ipa
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          [ "$id" = "$BUNDLE" ] || { echo "Zły identyfikator aplikacji: $id"; exit 1; }
+          # Aplikacja bez adresu bazy się kompiluje, ale nie działa, dlatego sprawdzamy to tutaj.
+          LC_ALL=C grep -aqF "$SUPABASE_URL" "$app/Frameworks/App.framework/App" || { echo "Brak konfiguracji w aplikacji"; exit 1; }
+          mkdir -p ipa/Payload
+          ditto "$app" ipa/Payload/Runner.app
+          (cd ipa && zip -qry "$GITHUB_WORKSPACE/$FILE.ipa" Payload)
+          ls -la "$GITHUB_WORKSPACE/$FILE.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}.ipa
+          retention-days: 14
+          compression-level: 0
