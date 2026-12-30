@@ -40,11 +40,12 @@ String hoursText(Duration d) {
 /// Różnica czasu ze znakiem, np. „+0:15” albo „−1:05”.
 String diffText(Duration d) => '${d.isNegative ? '−' : '+'}${hoursText(d.abs())}';
 
-/// Dopisanie albo poprawa zmiany. Zwraca true po zapisie.
-Future<void> openShiftDialog(BuildContext context, List<StaffMember> members, {StaffShift? shift}) async {
-  final saved = await showDialog<bool>(
-    context: context,
-    builder: (_) => ShiftDialog(members: members, shift: shift),
+/// Dopisanie albo poprawa zmiany w oknie z prawej.
+Future<void> openShiftSheet(BuildContext context, List<StaffMember> members, {StaffShift? shift}) async {
+  final saved = await showEndSheet<bool>(
+    context,
+    width: 440,
+    builder: (_) => ShiftSheet(members: members, shift: shift),
   );
   if (saved == true && context.mounted) showMessage(context, 'Zmiana zapisana.');
 }
@@ -210,7 +211,7 @@ class ShiftTile extends ConsumerWidget {
             IconButton(
               tooltip: 'Popraw',
               icon: const Glyph(AppIcons.pencil, size: 16),
-              onPressed: () => openShiftDialog(context, members, shift: s),
+              onPressed: () => openShiftSheet(context, members, shift: s),
             ),
             DeleteButton(
               tooltip: 'Usuń',
@@ -623,17 +624,17 @@ class _MonthHoursState extends ConsumerState<MonthHours> {
 
 /// Ręczne dopisanie albo poprawa zmiany co do minuty, np. gdy pracownik zapomniał zeskanować kod.
 /// Poprawka zapamiętuje godziny sprzed niej (żółte na liście, z różnicą).
-class ShiftDialog extends ConsumerStatefulWidget {
-  const ShiftDialog({super.key, required this.members, this.shift});
+class ShiftSheet extends ConsumerStatefulWidget {
+  const ShiftSheet({super.key, required this.members, this.shift});
 
   final List<StaffMember> members;
   final StaffShift? shift;
 
   @override
-  ConsumerState<ShiftDialog> createState() => _ShiftDialogState();
+  ConsumerState<ShiftSheet> createState() => _ShiftSheetState();
 }
 
-class _ShiftDialogState extends ConsumerState<ShiftDialog> {
+class _ShiftSheetState extends ConsumerState<ShiftSheet> {
   late String? _memberId = widget.shift?.memberId;
   late DateTime _day = dateOnly(widget.shift?.startedAt.toLocal() ?? DateTime.now());
   late TimeOfDay _start = TimeOfDay.fromDateTime(widget.shift?.startedAt.toLocal() ?? DateTime.now());
@@ -722,133 +723,135 @@ class _ShiftDialogState extends ConsumerState<ShiftDialog> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final s = widget.shift;
-    return AlertDialog(
-      title: Text(s == null ? 'Dopisz zmianę' : 'Popraw zmianę'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PanelSelect<String>(
-              initialValue: _memberId,
-              decoration: const InputDecoration(labelText: 'Pracownik'),
-              items: [
-                for (final m in widget.members.where((m) => m.active || m.id == _memberId))
-                  DropdownMenuItem(value: m.id, child: Text(m.name)),
-              ],
-              onChanged: s == null ? (v) => setState(() => _memberId = v) : null,
-            ),
-            const SizedBox(height: 16),
-            Text('Początek', style: text.labelLarge?.copyWith(color: AppColors.textMuted)),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final picked = await _pickDay(_day);
-                      if (picked == null) return;
-                      // Dzień końca przesuwa się razem z początkiem, żeby długość zmiany została.
-                      final days = DateTime.utc(picked.year, picked.month, picked.day)
-                          .difference(DateTime.utc(_day.year, _day.month, _day.day))
-                          .inDays;
-                      setState(() {
-                        _day = dateOnly(picked);
-                        _endDay = DateTime(_endDay.year, _endDay.month, _endDay.day + days);
-                      });
-                    },
-                    icon: const Glyph(AppIcons.calendar, size: 16),
-                    label: Text(Fmt.capitalize(Fmt.dayShort(_day))),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 110,
-                  child: OutlinedButton(
-                    onPressed: () async {
-                      final t = await pickTime(context, initial: _start, minuteStep: 1, title: 'Początek zmiany');
-                      if (t != null) setState(() => _start = t);
-                    },
-                    child: Text(_fmt(_start), style: const TextStyle(fontFeatures: _tabular)),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text('Koniec', style: text.labelLarge?.copyWith(color: AppColors.textMuted)),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _end == null
-                        ? null
-                        : () async {
-                            final picked = await _pickDay(_endLabelDay);
-                            if (picked != null) setState(() => _endDay = dateOnly(picked));
-                          },
-                    icon: const Glyph(AppIcons.calendar, size: 16),
-                    label: Text(_end == null ? 'Zmiana trwa' : Fmt.capitalize(Fmt.dayShort(_endLabelDay))),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 110,
-                  child: OutlinedButton(
-                    onPressed: () async {
-                      final t = await pickTime(
-                        context,
-                        initial: _end ?? _start,
-                        minuteStep: 1,
-                        allowEndOfDay: true,
-                        title: 'Koniec zmiany',
-                      );
-                      if (t != null) setState(() => _end = t);
-                    },
-                    child: Text(_end == null ? 'Trwa' : _fmt(_end!), style: const TextStyle(fontFeatures: _tabular)),
-                  ),
-                ),
-              ],
-            ),
-            if (_ended case final ended?)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Text(
-                  ended.isAfter(_at(_day, _start))
-                      ? 'Czas zmiany: ${hoursText(ended.difference(_at(_day, _start)))} h'
-                      : 'Koniec zmiany musi być po jej początku.',
-                  style: text.bodyMedium?.copyWith(
-                    fontFeatures: _tabular,
-                    color: ended.isAfter(_at(_day, _start)) ? AppColors.textMuted : AppColors.error,
-                  ),
-                ),
-              ),
-            if (s != null && s.isEdited) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: editedColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'Przed poprawką: ${Fmt.dayShort(s.originalStartedAt!)} ${_hm(s.originalStartedAt!)} – '
-                  '${_endText(s.originalStartedAt!, s.originalEndedAt, open: 'trwała')}',
-                  style: text.bodyMedium?.copyWith(color: editedColor, fontFeatures: _tabular),
-                ),
-              ),
+    return SideSheetFrame(
+      end: true,
+      title: s == null ? 'Dopisz zmianę' : 'Popraw zmianę',
+      onClose: () => Navigator.pop(context, false),
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
+            child: const Text('Anuluj'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz')),
+        ],
+      ),
+      children: [
+        SheetField(
+          label: 'Pracownik',
+          child: PanelSelect<String>(
+            initialValue: _memberId,
+            decoration: sheetInput(),
+            items: [
+              for (final m in widget.members.where((m) => m.active || m.id == _memberId))
+                DropdownMenuItem(value: m.id, child: Text(m.name)),
             ],
+            onChanged: s == null ? (v) => setState(() => _memberId = v) : null,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text('Początek', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final picked = await _pickDay(_day);
+                  if (picked == null) return;
+                  // Dzień końca przesuwa się razem z początkiem, żeby długość zmiany została.
+                  final days = DateTime.utc(picked.year, picked.month, picked.day)
+                      .difference(DateTime.utc(_day.year, _day.month, _day.day))
+                      .inDays;
+                  setState(() {
+                    _day = dateOnly(picked);
+                    _endDay = DateTime(_endDay.year, _endDay.month, _endDay.day + days);
+                  });
+                },
+                icon: const Glyph(AppIcons.calendar, size: 16),
+                label: Text(Fmt.capitalize(Fmt.dayShort(_day))),
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 110,
+              child: OutlinedButton(
+                onPressed: () async {
+                  final t = await pickTime(context, initial: _start, minuteStep: 1, title: 'Początek zmiany');
+                  if (t != null) setState(() => _start = t);
+                },
+                child: Text(_fmt(_start), style: const TextStyle(fontFeatures: _tabular)),
+              ),
+            ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
-          child: const Text('Anuluj'),
+        const SizedBox(height: 12),
+        Text('Koniec', style: text.labelMedium?.copyWith(color: AppColors.textMuted)),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _end == null
+                    ? null
+                    : () async {
+                        final picked = await _pickDay(_endLabelDay);
+                        if (picked != null) setState(() => _endDay = dateOnly(picked));
+                      },
+                icon: const Glyph(AppIcons.calendar, size: 16),
+                label: Text(_end == null ? 'Zmiana trwa' : Fmt.capitalize(Fmt.dayShort(_endLabelDay))),
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 110,
+              child: OutlinedButton(
+                onPressed: () async {
+                  final t = await pickTime(
+                    context,
+                    initial: _end ?? _start,
+                    minuteStep: 1,
+                    allowEndOfDay: true,
+                    title: 'Koniec zmiany',
+                  );
+                  if (t != null) setState(() => _end = t);
+                },
+                child: Text(_end == null ? 'Trwa' : _fmt(_end!), style: const TextStyle(fontFeatures: _tabular)),
+              ),
+            ),
+          ],
         ),
-        FilledButton(onPressed: _busy ? null : _save, child: const Text('Zapisz')),
+        if (_ended case final ended?)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              ended.isAfter(_at(_day, _start))
+                  ? 'Czas zmiany: ${hoursText(ended.difference(_at(_day, _start)))} h'
+                  : 'Koniec zmiany musi być po jej początku.',
+              style: text.bodyMedium?.copyWith(
+                fontFeatures: _tabular,
+                color: ended.isAfter(_at(_day, _start)) ? AppColors.textMuted : AppColors.error,
+              ),
+            ),
+          ),
+        if (s != null && s.isEdited) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: editedColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              'Przed poprawką: ${Fmt.dayShort(s.originalStartedAt!)} ${_hm(s.originalStartedAt!)} – '
+              '${_endText(s.originalStartedAt!, s.originalEndedAt, open: 'trwała')}',
+              style: text.bodyMedium?.copyWith(color: editedColor, fontFeatures: _tabular),
+            ),
+          ),
+        ],
       ],
     );
   }

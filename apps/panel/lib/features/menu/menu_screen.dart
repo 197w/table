@@ -1338,9 +1338,9 @@ class _ItemSheetState extends ConsumerState<_ItemSheet> {
 
   /// Nowy składnik prosto z okna dania. Trafia do „Inwentaryzacja” → „Składniki”.
   Future<void> _newIngredient() async {
-    final id = await showDialog<String>(
-      context: context,
-      builder: (_) => InventoryItemDialog(restaurantId: widget.restaurantId, canDelete: false, menuLinks: false),
+    final id = await showEndSheet<String>(
+      context,
+      builder: (_) => InventoryItemSheet(restaurantId: widget.restaurantId, canDelete: false, menuLinks: false),
     );
     if (id == null || !mounted) return;
     ref.invalidate(inventoryItemsProvider(widget.restaurantId));

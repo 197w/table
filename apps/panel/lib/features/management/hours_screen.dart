@@ -110,7 +110,7 @@ class _HoursScreenState extends ConsumerState<HoursScreen> {
             onReset: _week == thisWeek ? null : () => setState(() => _week = thisWeek),
           ),
         if (canEdit && all.isNotEmpty)
-          PanelAction(label: 'Dopisz zmianę', onTap: () => openShiftDialog(context, all)),
+          PanelAction(label: 'Dopisz zmianę', onTap: () => openShiftSheet(context, all)),
       ],
       children: [
         if (all.isNotEmpty) ...[

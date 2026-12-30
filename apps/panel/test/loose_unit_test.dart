@@ -8,7 +8,7 @@ import 'package:table_panel/data/models.dart';
 import 'package:table_panel/features/inventory/inventory_docs.dart';
 
 void main() {
-  testWidgets('dostawa: luzem w dwóch polach (kilogramy i gramy), suma się przelicza', (tester) async {
+  testWidgets('dostawa: kilogramy i gramy w dwóch polach, jednostkę widać też w pustym, suma się przelicza', (tester) async {
     await tester.runAsync(() async {
       final loader = FontLoader('packages/table_core/Geist');
       for (final weight in ['Regular', 'Medium', 'SemiBold']) {
@@ -49,14 +49,23 @@ void main() {
     await tester.tap(find.text('Otwórz'));
     await tester.pumpAndSettle();
 
+    // Bez napisu „luzem”, za to z jednostką widoczną, zanim ktoś coś wpisze.
+    expect(find.text('luzem'), findsNothing);
+    for (final unit in ['kg', 'g']) {
+      final shown = tester.widget<AnimatedOpacity>(
+        find.ancestor(of: find.text(unit), matching: find.byType(AnimatedOpacity)).first,
+      );
+      expect(shown.opacity, 1, reason: unit);
+    }
+
     await tester.tap(find.byType(DropdownMenu<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mąka').last);
     await tester.pumpAndSettle();
 
     final packages = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'pełne op.');
-    final loose = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'luzem');
-    // Dwa pola luzem: kilogramy po lewej, gramy po prawej.
+    final loose = find.byWidgetPredicate((w) => w is TextField && const ['kg', 'g'].contains(w.decoration?.suffixText));
+    // Dwa pola reszty: kilogramy po lewej, gramy po prawej.
     expect(loose, findsNWidgets(2));
     expect(find.text('kg'), findsOneWidget);
     expect(find.text('g'), findsOneWidget);

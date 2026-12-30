@@ -497,6 +497,46 @@ Widget tableHead(BuildContext context, String label, int flex, {TextAlign align 
 /// Szerokość okna obok panelu.
 const sideSheetWidth = 368.0;
 
+/// Otwiera okno z prawej krawędzi, nad całym panelem (30.12.2026, prośba użytkownika o Składniki, „Popraw zmianę” i Listę
+/// oczekujących: „niech otwierają się z prawej i niech nakładają się na pozostałe elementy”). Treść to [SideSheetFrame]
+/// z `end: true`. Zamyka je „Zamknij”, Esc albo kliknięcie obok, a `Navigator.pop` zwraca wynik jak w `showDialog`.
+Future<T?> showEndSheet<T>(BuildContext context, {required WidgetBuilder builder, double width = 480}) {
+  final themes = InheritedTheme.capture(from: context, to: Navigator.of(context, rootNavigator: true).context);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Zamknij',
+    barrierColor: const Color(0x66000000),
+    transitionDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 240),
+    transitionBuilder: (_, animation, _, child) => SlideTransition(
+      position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(
+        CurvedAnimation(parent: animation, curve: AppMotion.easeOut, reverseCurve: Curves.easeIn),
+      ),
+      child: child,
+    ),
+    pageBuilder: (context, _, _) => themes.wrap(
+      Align(
+        alignment: Alignment.centerRight,
+        child: SizedBox(
+          width: width.clamp(0, MediaQuery.sizeOf(context).width).toDouble(),
+          height: double.infinity,
+          child: Material(
+            color: AppColors.surface,
+            // Na tablecie pasek systemu i klawiatura nie zasłaniają pól.
+            child: SafeArea(
+              left: false,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+                child: Builder(builder: builder),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// Ramka okna obok panelu: tytuł z „Zamknij”, przewijana treść i przycisk na dole.
 class SideSheetFrame extends StatelessWidget {
   const SideSheetFrame({

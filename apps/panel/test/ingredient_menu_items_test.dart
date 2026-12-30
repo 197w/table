@@ -11,6 +11,7 @@ import 'package:table_panel/data/providers.dart';
 import 'package:table_panel/data/repository.dart';
 import 'package:table_panel/features/inventory/ingredient_menu_items.dart';
 import 'package:table_panel/features/inventory/inventory_screen.dart';
+import 'package:table_panel/shared/side_panel.dart';
 
 MenuItem _dish(String id, String name, [List<RecipeLine> recipe = const []]) => MenuItem(
   id: id,
@@ -121,9 +122,9 @@ Future<(_Repo, _Links)> _open(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () async => _result = await showDialog<String>(
-                context: context,
-                builder: (_) => InventoryItemDialog(restaurantId: 'r1', item: item),
+              onPressed: () async => _result = await showEndSheet<String>(
+                context,
+                builder: (_) => InventoryItemSheet(restaurantId: 'r1', item: item),
               ),
               child: const Text('Otwórz'),
             ),
@@ -229,7 +230,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Dodaj'));
     await tester.pumpAndSettle();
-    expect(find.byType(InventoryItemDialog), findsOneWidget);
+    expect(find.byType(InventoryItemSheet), findsOneWidget);
 
     links.fails = false;
     await tester.tap(find.widgetWithText(FilledButton, 'Zapisz'));

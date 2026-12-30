@@ -166,7 +166,6 @@ class _DocLine {
   String? itemId;
   final packages = TextEditingController();
 
-
   /// Luzem w dwóch polach: kilogramy (litry) i gramy (mililitry, sztuki).
   final large = TextEditingController();
   final loose = TextEditingController();
@@ -434,9 +433,10 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                           textAlign: TextAlign.right,
                           onChanged: (_) => setState(() {}),
+                          // Jednostkę widać zawsze, także w pustym polu (30.12.2026, prośba użytkownika).
                           decoration: InputDecoration(
                             isDense: true,
-                            hintText: 'luzem',
+                            floatingLabelBehavior: FloatingLabelBehavior.always,
                             suffixText: _item(l.itemId)?.unit.looseLargeLabel ?? 'kg',
                           ),
                         ),
@@ -452,7 +452,7 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             isDense: true,
-                            hintText: 'luzem',
+                            floatingLabelBehavior: FloatingLabelBehavior.always,
                             suffixText: _item(l.itemId)?.unit.portion.label ?? 'g',
                           ),
                         ),

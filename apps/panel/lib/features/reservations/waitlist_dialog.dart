@@ -5,6 +5,7 @@ import 'package:table_core/table_core.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/side_panel.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -31,9 +32,10 @@ class WaitlistButton extends ConsumerWidget {
           child: GlowButton(
             icon: AppIcons.hourglass,
             tooltip: 'Lista oczekujących',
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => WaitlistDialog(restaurantId: restaurantId, day: day),
+            onPressed: () => showEndSheet<void>(
+              context,
+              width: 520,
+              builder: (_) => WaitlistSheet(restaurantId: restaurantId, day: day),
             ),
           ),
         ),
@@ -61,9 +63,9 @@ class WaitlistButton extends ConsumerWidget {
 }
 
 /// Lista oczekujących dnia: gość, liczba osób, godziny, notatka. Lokal proponuje godzinę (gość widzi ją
-/// w aplikacji Table i rezerwuje) albo usuwa gościa z listy.
-class WaitlistDialog extends ConsumerWidget {
-  const WaitlistDialog({super.key, required this.restaurantId, required this.day});
+/// w aplikacji Table i rezerwuje) albo usuwa gościa z listy. Okno z prawej ([showEndSheet]).
+class WaitlistSheet extends ConsumerWidget {
+  const WaitlistSheet({super.key, required this.restaurantId, required this.day});
 
   final String restaurantId;
   final DateTime day;
@@ -108,83 +110,76 @@ class WaitlistDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final async = ref.watch(waitlistProvider((restaurantId: restaurantId, day: day)));
-    return AlertDialog(
-      title: Text('Lista oczekujących · ${Fmt.dayShort(day)}'),
-      content: SizedBox(
-        width: 560,
-        child: async.when(
-          skipLoadingOnReload: true,
-          loading: () => const SizedBox(height: 120, child: LoadingView()),
-          error: (e, _) => Text(errorText(e), style: text.bodyMedium?.copyWith(color: AppColors.error)),
-          data: (entries) => entries.isEmpty
-              ? Padding(
+    return SideSheetFrame(
+      end: true,
+      title: 'Lista oczekujących',
+      subtitle: Fmt.capitalize(Fmt.dayShort(day)),
+      onClose: () => Navigator.pop(context),
+      children: async.when(
+        skipLoadingOnReload: true,
+        loading: () => const [SizedBox(height: 120, child: LoadingView())],
+        error: (e, _) => [Text(errorText(e), style: text.bodyMedium?.copyWith(color: AppColors.error))],
+        data: (entries) => entries.isEmpty
+            ? [
+                Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Text(
                     'Nikt nie czeka na stolik tego dnia.',
                     textAlign: TextAlign.center,
                     style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
                   ),
-                )
-              : SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (i, e) in entries.indexed) ...[
-                        if (i > 0) Divider(height: 1, color: AppColors.ring),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Row(
+                ),
+              ]
+            : [
+                for (final (i, e) in entries.indexed) ...[
+                  if (i > 0) Divider(height: 1, color: AppColors.ring),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(e.guestName, style: text.titleSmall),
-                                    Text(
-                                      [
-                                        Fmt.people(e.partySize),
-                                        '${e.from}–${e.to}',
-                                        ?(e.guestPhone == null ? null : Fmt.phone(e.guestPhone)),
-                                        if (e.guestVisits > 0) '${e.guestVisits} wizyt',
-                                      ].join(' · '),
-                                      style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
-                                    ),
-                                    if (e.note != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 2),
-                                        child: Text('„${e.note}”', style: text.bodySmall),
-                                      ),
-                                    if (e.offered)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 4),
-                                        child: Tag('PROPOZYCJA ${e.offeredTime ?? ''}', color: AppColors.accent),
-                                      ),
-                                  ],
+                              Text(e.guestName, style: text.titleSmall),
+                              Text(
+                                [
+                                  Fmt.people(e.partySize),
+                                  '${e.from}–${e.to}',
+                                  ?(e.guestPhone == null ? null : Fmt.phone(e.guestPhone)),
+                                  if (e.guestVisits > 0) '${e.guestVisits} wizyt',
+                                ].join(' · '),
+                                style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
+                              ),
+                              if (e.note != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text('„${e.note}”', style: text.bodySmall),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                onPressed: () => _offer(context, ref, e),
-                                child: Text(e.offered ? 'Zmień godzinę' : 'Zaproponuj godzinę'),
-                              ),
-                              DeleteButton(
-                                tooltip: 'Usuń z listy',
-                                onPressed: () => _remove(context, ref, e),
-                              ),
+                              if (e.offered)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Tag('PROPOZYCJA ${e.offeredTime ?? ''}', color: AppColors.accent),
+                                ),
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () => _offer(context, ref, e),
+                          child: Text(e.offered ? 'Zmień godzinę' : 'Zaproponuj godzinę'),
+                        ),
+                        DeleteButton(
+                          tooltip: 'Usuń z listy',
+                          onPressed: () => _remove(context, ref, e),
+                        ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-        ),
+                ],
+              ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Zamknij')),
-      ],
     );
   }
 }

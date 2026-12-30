@@ -958,6 +958,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   z weryfikacją, trzy oceny, początek treści, data, odpowiedź, „Odpowiedz” albo „Szczegóły”), a opinia w oknie przy
   prawej krawędzi (`_ReviewSheet`: oceny, cała treść, pole odpowiedzi z „Opublikuj odpowiedź” i „Usuń odpowiedź”,
   tylko kierownik i właściciel). Test trzech nowych ekranów: `test/side_sheet_screens_test.dart`.
+- Okna z prawej nad całym panelem (30.12.2026, prośba użytkownika: „wyświetlanie szczegółów w Składniki i Popraw zmianę,
+  lista oczekujących w rezerwacjach niech otwierają się z prawej i niech nakładają się na pozostałe elementy”):
+  `showEndSheet` w `shared/side_panel.dart` (treść to `SideSheetFrame(end: true)`, zamyka „Zamknij”, Esc albo
+  kliknięcie obok, `Navigator.pop` zwraca wynik jak w `showDialog`). Tak otwierają się składnik (`InventoryItemSheet`,
+  też „Nowy składnik” w Menu), „Popraw zmianę” i „Dopisz zmianę” (`ShiftSheet`) oraz Lista oczekujących
+  (`WaitlistSheet`); wcześniej okna na środku. Nowe okno ze szczegółami albo edycją robimy tak samo, na środku zostają
+  krótkie pytania i potwierdzenia. Test: `test/end_sheet_test.dart`.
 - Bez zbędnych opisów, we wszystkich aplikacjach (30.12.2026, prośba użytkownika: „usuń niepotrzebne opisy
   WSZĘDZIE”; wcześniej to samo prosił dla pojedynczych ekranów): nie piszemy pod tytułem ani polem zdania, które
   powtarza nazwę, tłumaczy, jak działa funkcja, albo zapowiada „pojawi się tutaj”. `MessageView.message` jest
@@ -1194,7 +1201,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
 - Lista oczekujących (0052, `waitlist_entries`): gość zapisuje się, gdy nie ma wolnych godzin (przedział godzin,
   notatka; najwyżej 3 miejsca naraz; okno `features/booking/waitlist_sheet.dart`, godziny „Od” i „Do” kółkami co pół
   godziny w godzinach otwarcia), w „Moje” widzi wpis i propozycję lokalu. Panel → Rezerwacje: przycisk z liczbą
-  oczekujących, okno z gośćmi, „Zaproponuj godzinę” (`panel_offer_waitlist`) i usuwanie; rezerwacja gościa w tym lokalu
+  oczekujących, okno z prawej z gośćmi, „Zaproponuj godzinę” (`panel_offer_waitlist`) i usuwanie; rezerwacja gościa w tym lokalu
   tego dnia zamyka wpis (trigger).
 - Rezerwacje odświeżają się na żywo (Supabase Realtime na tabeli `reservations`).
   Nowa rezerwacja z aplikacji: dźwięk i powiadomienie Table z przyciskiem „Pokaż” (`ReservationAlerts`), systemowe
@@ -1666,7 +1673,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   i `inventory_count` („Wpisywanie ilości składników”), grupa „Inwentaryzacja”. W spisie pełne opakowania i obok „Luzem” (od 20.11.2026, prośba użytkownika: zamiast „reszty” kilogramy albo
   gramy; od 24.11.2026 w dwóch kolumnach: po lewej pełne kilogramy albo litry, po prawej gramy, mililitry albo sztuki,
   zależnie od składnika, `InventoryUnit.splitLoose` / `joinLoose` / `looseLargeLabel`; w spisie i w oknie dostawy;
-  zapis dalej w g/ml/szt, `InventoryUnit.looseText` pisze od 1000 kilogramy i litry) reszta
+  zapis dalej w g/ml/szt, `InventoryUnit.looseText` pisze od 1000 kilogramy i litry; w oknie dostawy od 30.12.2026 bez
+  napisu „luzem”, za to z jednostką widoczną także w pustym polu, prośba użytkownika) reszta
   w g/ml/szt (`inventory_count_lines.packages`, `loose`; `quantity` = opakowania z resztą, 6 miejsc po przecinku),
   „Razem” w mniejszej jednostce (np. mąka 50 kg: 1 op. + 2500 g = 52 500 g).
   Od 0071 (wszystko liczy się samo z ruchów `inventory_movements`, rodzaje sale, delivery, removal):
@@ -1709,7 +1717,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   sprzedaż, dostawy, usunięcia, stan „powinno być” i różnicę. Warianty dania mają tę samą recepturę.
   Od strony składnika (0127, 22.12.2026, prośba użytkownika: „możliwość podłączenia składnika z pozycją w menu od razu
   przy dodawaniu i edytowaniu składnika, składnik może występować w kilku pozycjach”): okno składnika
-  (`InventoryItemDialog`) ma „Pozycje w menu” (`features/inventory/ingredient_menu_items.dart`): „Połącz” otwiera wybór
+  (`InventoryItemSheet`) ma „Pozycje w menu” (`features/inventory/ingredient_menu_items.dart`): „Połącz” otwiera wybór
   z wyszukiwaniem i polami wyboru w działach (`DishPickerDialog`), przy każdej pozycji ilość na porcję i jednostka. Zapis
   `panel_set_ingredient_menu_items` (`data/ingredient_links.dart`, uprawnienie `menu_edit`, bez niego lista tylko do
   odczytu) zastępuje połączenia tego składnika, inne składniki dań zostają. Menu wczytuje się świeże przy otwarciu

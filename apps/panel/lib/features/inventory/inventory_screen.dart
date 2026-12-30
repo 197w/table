@@ -10,6 +10,7 @@ import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_menu.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/side_panel.dart';
 import 'ingredient_menu_items.dart';
 import 'inventory_docs.dart';
 import 'inventory_pdf.dart';
@@ -139,9 +140,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   }
 
   Future<void> _editItem(String restaurantId, List<InventoryItem> items, [InventoryItem? item]) async {
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (_) => InventoryItemDialog(
+    final saved = await showEndSheet<String>(
+      context,
+      builder: (_) => InventoryItemSheet(
         restaurantId: restaurantId,
         item: item,
         locations: {
@@ -1364,9 +1365,9 @@ class _CountDialog extends StatelessWidget {
 /// Dodanie albo zmiana składnika: nazwa, jednostka, opakowanie (nazwa i pojemność), lokalizacja i zwykły pojemnik
 /// do ważenia, pozycje w menu, które go zużywają ([IngredientMenuItems], 0127). Przy zmianie także usuwanie. Zwraca
 /// numer zapisanego (albo usuniętego) składnika, null po anulowaniu.
-/// Używa go też okno dania w Menu („Nowy składnik”).
-class InventoryItemDialog extends ConsumerStatefulWidget {
-  const InventoryItemDialog({
+/// Używa go też okno dania w Menu („Nowy składnik”). Okno z prawej ([showEndSheet], 30.12.2026).
+class InventoryItemSheet extends ConsumerStatefulWidget {
+  const InventoryItemSheet({
     super.key,
     required this.restaurantId,
     this.item,
@@ -1390,10 +1391,10 @@ class InventoryItemDialog extends ConsumerStatefulWidget {
   final bool menuLinks;
 
   @override
-  ConsumerState<InventoryItemDialog> createState() => _InventoryItemDialogState();
+  ConsumerState<InventoryItemSheet> createState() => _InventoryItemSheetState();
 }
 
-class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
+class _InventoryItemSheetState extends ConsumerState<InventoryItemSheet> {
   static const _packs = ['zgrzewka', 'worek', 'puszka', 'butelka', 'karton', 'skrzynka', 'opakowanie'];
 
   late final _name = TextEditingController(text: widget.item?.name ?? '');
@@ -1556,30 +1557,49 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
     final packLabel = _pack.text.trim().isEmpty ? 'opakowanie' : _pack.text.trim();
     final capacityNow = parseInventoryNumber(_capacity.text);
     final reorderNow = _reorder.text.trim().isEmpty ? null : parseInventoryNumber(_reorder.text);
-    return AlertDialog(
-      title: Text(widget.item == null ? 'Nowy składnik' : 'Składnik'),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
+    // Składnik już zapisany, a połączenia z menu nie: lista za oknem ma go pokazać.
+    void close() => Navigator.pop(context, _savedNow ? _id : null);
+    return SideSheetFrame(
+      end: true,
+      title: widget.item == null ? 'Nowy składnik' : 'Składnik',
+      onClose: close,
+      footer: Row(
+        children: [
+          if (widget.item != null && widget.canDelete)
+            TextButton(
+              onPressed: _busy ? null : _delete,
+              style: TextButton.styleFrom(foregroundColor: AppColors.error),
+              child: const Text('Usuń'),
+            ),
+          const Spacer(),
+          TextButton(
+            onPressed: close,
+            style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
+            child: Text(_savedNow ? 'Zamknij' : 'Anuluj'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _busy ? null : _save, child: Text(_id == null ? 'Dodaj' : 'Zapisz')),
+        ],
+      ),
+      children: [
+        // Jedna kolumna, a nie osobne pozycje listy: pole poza ekranem też istnieje, więc błąd da się do niego przewinąć.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SheetField(
+              label: 'Nazwa',
+              child: TextField(
                 controller: _name,
                 autofocus: widget.item == null,
                 maxLength: 80,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  labelText: 'Nazwa',
-                  hintText: 'Na przykład: Wódka Wyborowa',
-                  errorText: _nameError,
-                ),
+                decoration: sheetInput(hint: 'Na przykład: Wódka Wyborowa').copyWith(errorText: _nameError),
               ),
-              const SizedBox(height: 8),
-              Text('Jednostka', style: text.titleSmall),
-              const SizedBox(height: 8),
-              Align(
+            ),
+            const SizedBox(height: 16),
+            SheetField(
+              label: 'Jednostka',
+              child: Align(
                 alignment: Alignment.centerLeft,
                 child: SegmentedTabs<InventoryUnit>(
                   options: [for (final u in InventoryUnit.values) (u, u.label)],
@@ -1587,82 +1607,86 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
                   onChanged: (u) => setState(() => _unit = u),
                 ),
               ),
-              if (widget.details) ...[
-                const SizedBox(height: 16),
-                TextField(
+            ),
+            if (widget.details) ...[
+              const SizedBox(height: 16),
+              SheetField(
+                label: 'Opakowanie',
+                child: TextField(
                   controller: _pack,
                   maxLength: 30,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Opakowanie',
-                    hintText: 'Na przykład: zgrzewka, worek, puszka',
-                    counterText: '',
-                  ),
+                  decoration: sheetInput(hint: 'Na przykład: zgrzewka, worek, puszka'),
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final p in _packs)
-                      ChoiceChip(
-                        label: Text(p),
-                        selected: _pack.text.trim() == p,
-                        onSelected: (_) => setState(() => _pack.text = p),
-                      ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 16),
-              TextField(
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in _packs)
+                    ChoiceChip(
+                      label: Text(p),
+                      selected: _pack.text.trim() == p,
+                      onSelected: (_) => setState(() => _pack.text = p),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 16),
+            SheetField(
+              label: pieces ? 'Sztuk w: $packLabel' : 'Ile ma: $packLabel',
+              child: TextField(
                 controller: _capacity,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                 onSubmitted: (_) => _save(),
-                decoration: InputDecoration(
-                  labelText: pieces ? 'Sztuk w: $packLabel' : 'Ile ma: $packLabel',
-                  hintText: pieces ? 'Na przykład: 1 albo 12 (zgrzewka)' : 'Na przykład: 0,7 albo 25',
-                  suffixText: _unit.label,
-                  errorText: _capacityError,
-                ),
+                decoration: sheetInput(
+                  hint: pieces ? 'Na przykład: 1 albo 12 (zgrzewka)' : 'Na przykład: 0,7 albo 25',
+                  suffix: _unit.label,
+                ).copyWith(errorText: _capacityError),
               ),
-              if (widget.menuLinks) ...[
-                const SizedBox(height: 16),
-                IngredientMenuItems(
-                  key: _linksKey,
-                  draft: _links,
-                  unit: _unit,
-                  editable: ref.watch(memberPermissionsProvider).contains(StaffPermission.menuEdit.key),
-                  showErrors: _linkErrors,
-                  error: _menuError,
-                  onChanged: () => setState(() {}),
-                  onRetry: () {
-                    setState(() => _menuError = null);
-                    _loadMenu();
-                  },
-                ),
-              ],
-              if (widget.details) ...[
-                const SizedBox(height: 16),
-                // Próg zamówienia (0086, 11.11.2026, prośba użytkownika).
-                TextField(
+            ),
+            if (widget.menuLinks) ...[
+              const SizedBox(height: 16),
+              IngredientMenuItems(
+                key: _linksKey,
+                draft: _links,
+                unit: _unit,
+                editable: ref.watch(memberPermissionsProvider).contains(StaffPermission.menuEdit.key),
+                showErrors: _linkErrors,
+                error: _menuError,
+                onChanged: () => setState(() {}),
+                onRetry: () {
+                  setState(() => _menuError = null);
+                  _loadMenu();
+                },
+              ),
+            ],
+            if (widget.details) ...[
+              const SizedBox(height: 16),
+              // Próg zamówienia (0086, 11.11.2026, prośba użytkownika).
+              SheetField(
+                label: 'Powiadom o zamówieniu przy (opcjonalnie)',
+                child: TextField(
                   controller: _reorder,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _save(),
-                  decoration: InputDecoration(
-                    labelText: 'Powiadom o zamówieniu przy (opcjonalnie)',
-                    hintText: pieces ? 'Na przykład: 24' : 'Na przykład: 5',
-                    suffixText: _unit.label,
-                    errorText: _reorderError,
-                    helperText: reorderNow != null && capacityNow != null && capacityNow > 0
-                        ? 'To ${packCount((reorderNow / capacityNow * 10).round() / 10, _pack.text.trim().isEmpty ? null : _pack.text.trim())}'
-                        : null,
-                  ),
+                  decoration:
+                      sheetInput(hint: pieces ? 'Na przykład: 24' : 'Na przykład: 5', suffix: _unit.label).copyWith(
+                        errorText: _reorderError,
+                        helperText: reorderNow != null && capacityNow != null && capacityNow > 0
+                            ? 'To ${packCount((reorderNow / capacityNow * 10).round() / 10, _pack.text.trim().isEmpty ? null : _pack.text.trim())}'
+                            : null,
+                      ),
                 ),
-                const SizedBox(height: 16),
-                Autocomplete<String>(
+              ),
+              const SizedBox(height: 16),
+              SheetField(
+                label: 'Lokalizacja (opcjonalnie)',
+                child: Autocomplete<String>(
                   initialValue: TextEditingValue(text: _location.text),
                   optionsBuilder: (value) {
                     final q = value.text.trim().toLowerCase();
@@ -1674,68 +1698,52 @@ class _InventoryItemDialogState extends ConsumerState<InventoryItemDialog> {
                     focusNode: focus,
                     maxLength: 60,
                     onChanged: (v) => _location.text = v,
-                    decoration: const InputDecoration(
-                      labelText: 'Lokalizacja (opcjonalnie)',
-                      hintText: 'Na przykład: Chłodnia, Magazyn suchy, Bar',
-                      counterText: '',
-                    ),
+                    decoration: sheetInput(hint: 'Na przykład: Chłodnia, Magazyn suchy, Bar'),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(pieces ? 'Kaucja za sztukę' : 'Kaucja za opakowanie', style: text.titleSmall),
-                    ),
-                    const SizedBox(width: 12),
-                    Switch(
-                      value: _deposit != null,
-                      onChanged: (v) => setState(() => _deposit = v ? 50 : null),
-                    ),
-                  ],
-                ),
-                if (_deposit != null) ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SegmentedTabs<int>(
-                      options: const [(50, '0,50 zł'), (100, '1,00 zł')],
-                      selected: _deposit == 100 ? 100 : 50,
-                      onChanged: (v) => setState(() => _deposit = v),
-                    ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(pieces ? 'Kaucja za sztukę' : 'Kaucja za opakowanie', style: text.titleSmall),
+                  ),
+                  const SizedBox(width: 12),
+                  Switch(
+                    value: _deposit != null,
+                    onChanged: (v) => setState(() => _deposit = v ? 50 : null),
                   ),
                 ],
-                if (weighed && containers.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  PanelSelect<String?>(
+              ),
+              if (_deposit != null) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SegmentedTabs<int>(
+                    options: const [(50, '0,50 zł'), (100, '1,00 zł')],
+                    selected: _deposit == 100 ? 100 : 50,
+                    onChanged: (v) => setState(() => _deposit = v),
+                  ),
+                ),
+              ],
+              if (weighed && containers.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                SheetField(
+                  label: 'Zwykle ważony w pojemniku',
+                  child: PanelSelect<String?>(
                     initialValue: containers.any((c) => c.id == _containerId) ? _containerId : null,
-                    decoration: const InputDecoration(labelText: 'Zwykle ważony w pojemniku'),
+                    decoration: sheetInput(),
                     items: [
                       const DropdownMenuItem<String?>(value: null, child: Text('Bez pojemnika')),
                       for (final c in containers) DropdownMenuItem<String?>(value: c.id, child: Text(c.label)),
                     ],
                     onChanged: (v) => setState(() => _containerId = v),
                   ),
-                ],
+                ),
               ],
             ],
-          ),
+          ],
         ),
-      ),
-      actions: [
-        if (widget.item != null && widget.canDelete)
-          TextButton(
-            onPressed: _busy ? null : _delete,
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text('Usuń'),
-          ),
-        TextButton(
-          // Składnik już zapisany, a połączenia z menu nie: lista za oknem ma go pokazać.
-          onPressed: () => Navigator.pop(context, _savedNow ? _id : null),
-          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
-          child: Text(_savedNow ? 'Zamknij' : 'Anuluj'),
-        ),
-        FilledButton(onPressed: _busy ? null : _save, child: Text(_id == null ? 'Dodaj' : 'Zapisz')),
       ],
     );
   }

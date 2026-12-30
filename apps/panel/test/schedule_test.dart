@@ -90,7 +90,7 @@ void main() {
       ProviderScope(
         child: MaterialApp(
           home: Scaffold(
-            body: ShiftDialog(
+            body: ShiftSheet(
               members: const [StaffMember(id: 'm1', name: 'Anna Kowalska', color: 0, active: true)],
               shift: shift,
             ),

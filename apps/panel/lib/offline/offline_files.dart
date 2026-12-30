@@ -32,6 +32,10 @@ class DiskOfflineFiles implements OfflineFiles {
 
   static const _folders = 4;
 
+  /// Pliki `lock` zajęte przez ten program. Na macOS, Linuksie i Androidzie blokada pliku działa na cały program, więc
+  /// drugie otwarcie w tym samym dostałoby zajęty folder.
+  static final _taken = <String>{};
+
   static Future<DiskOfflineFiles> open(Directory support) async {
     DiskOfflineFiles? own;
     for (var n = 1; n <= _folders; n++) {
@@ -51,18 +55,20 @@ class DiskOfflineFiles implements OfflineFiles {
         await own.append(line);
       }
       if (lines.isNotEmpty) await left.rewriteQueue(const []);
-      await lock.close();
+      await left.close();
     }
     if (own == null) throw const FileSystemException('Brak wolnego folderu na pliki tymczasowe.');
     return own;
   }
 
   static Future<RandomAccessFile?> _tryLock(File file) async {
+    if (!_taken.add(file.path)) return null;
     RandomAccessFile? handle;
     try {
       handle = await file.open(mode: FileMode.append);
       return await handle.lock(FileLock.exclusive);
     } on FileSystemException {
+      _taken.remove(file.path);
       await handle?.close();
       return null;
     }
@@ -152,7 +158,10 @@ class DiskOfflineFiles implements OfflineFiles {
     if (await _book.exists()) await _book.delete();
   });
 
-  Future<void> close() => _serial(() => _lock.close());
+  Future<void> close() => _serial(() async {
+    await _lock.close();
+    _taken.remove(_file('lock').path);
+  });
 }
 
 /// Pliki w pamięci (testy i komputer bez dostępu do dysku).
