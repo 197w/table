@@ -38,6 +38,7 @@ import '../features/stats/stats_screen.dart';
 import 'idle_logout.dart';
 import '../data/models.dart';
 import '../data/providers.dart';
+import '../offline/offline_bar.dart';
 import '../shared/panel_widgets.dart';
 import 'panel_sync.dart';
 import 'panel_theme.dart';
@@ -144,14 +145,14 @@ class _PanelAppState extends ConsumerState<PanelApp>
       // Zrzut ekranu do „Zgłoś problem” obejmuje panel z oknami, bez powiadomień Table.
       builder: (context, child) {
         // Zdalne sterowanie z TableDev (0120): zmiany zespołu Table odświeżają dane panelu w lokalu.
-        final panel = PanelSync(
-          child: IdleLogout(
-            location: () => _router.routerDelegate.currentConfiguration.uri.path,
-            navigators: [_rootNavigator, _shellNavigator],
-            child: RepaintBoundary(key: panelScreenKey, child: child ?? const SizedBox.shrink()),
-          ),
+        final screen = IdleLogout(
+          location: () => _router.routerDelegate.currentConfiguration.uri.path,
+          navigators: [_rootNavigator, _shellNavigator],
+          child: RepaintBoundary(key: panelScreenKey, child: child ?? const SizedBox.shrink()),
         );
-        return remote ? panel : ToastHost(child: panel);
+        if (remote) return PanelSync(child: screen);
+        // Bez internetu panel działa dalej na plikach z tego komputera; pasek mówi, ile zmian czeka na bazę.
+        return ToastHost(child: PanelSync(child: OfflineBar(navigator: _rootNavigator, child: screen)));
       },
       ),
     );

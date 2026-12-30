@@ -24,7 +24,11 @@ Future<void> main() async {
     return;
   }
 
-  await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabasePublishableKey);
+  await Supabase.initialize(
+    url: Env.supabaseUrl,
+    publishableKey: Env.supabasePublishableKey,
+    httpClient: panelHttpClient,
+  );
   // Na tablecie pełny panel restauracji, tak jak na komputerze (logowanie kontem lokalu, pracownicy kodem albo QR).
   if (isTabletScreen) {
     await runPanelOnTablet();

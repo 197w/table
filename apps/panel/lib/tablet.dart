@@ -10,6 +10,12 @@ import 'app/app.dart';
 import 'app/panel_sync.dart';
 import 'app/reservation_alerts.dart';
 import 'data/providers.dart';
+import 'offline/offline_client.dart';
+import 'offline/panel_offline.dart';
+
+/// Klient HTTP do `Supabase.initialize` w Table for employees: na tablecie panel działa z nim też bez internetu, na
+/// telefonie tylko przepuszcza zapytania.
+OfflineClient get panelHttpClient => PanelOffline.client;
 
 /// Tablet: krótszy bok ekranu ma co najmniej 600 punktów (telefony mają mniej).
 bool get isTabletScreen {
@@ -26,6 +32,8 @@ Future<void> runPanelOnTablet() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pl_PL');
   Intl.defaultLocale = 'pl_PL';
+  await PanelOffline.load();
+  PanelOffline.resume();
   // Dźwięki panelu leżą w pakiecie table_panel, a nie w aplikacji, która go uruchamia.
   AudioCache.instance = AudioCache(prefix: 'packages/table_panel/assets/');
   await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);

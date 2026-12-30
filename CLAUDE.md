@@ -206,7 +206,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0128, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0130, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -1714,6 +1714,33 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   `panel_set_ingredient_menu_items` (`data/ingredient_links.dart`, uprawnienie `menu_edit`, bez niego lista tylko do
   odczytu) zastępuje połączenia tego składnika, inne składniki dań zostają. Menu wczytuje się świeże przy otwarciu
   okna; w oknie otwartym z Menu („Nowy składnik”) tej części nie ma. Test: `test/ingredient_menu_items_test.dart`.
+- Tryb offline (0130, 30.12.2026, prośba użytkownika: „w momencie kiedy system Table w restauracji jest offline, wszystkie
+  rzeczy mają się zapisywać w plikach tymczasowych, kiedy system w restauracji ponownie będzie online, wszystko ma pojawić
+  się w bazie”). Komputery i tablety; telefony pracowników bez zmian (tam klient tylko przepuszcza zapytania).
+  Kod w `apps/panel/lib/offline/`. `OfflineClient` to klient HTTP podany do `Supabase.initialize`, więc ekrany
+  i `repository.dart` nic o nim nie wiedzą:
+  - Z internetem zapisuje kopie odczytów, a zmiany wysyła przez `panel_apply(klucz, funkcja, argumenty)`. Baza pamięta
+    klucz (`private.client_ops`), więc powtórka po zerwanym połączeniu nie doda dania ani płatności drugi raz.
+  - Bez internetu odczyty idą z kopii, a `OrderBook` (`order_book.dart`) liczy na miejscu rachunki, kuchnię, wydawanie,
+    dostawy, płatności i sumy dnia tak samo jak baza. Zmiana reguły w SQL (rachunek, kuchnia, dostawy, paragon) wymaga
+    tej samej zmiany w `order_book.dart`.
+  - Zmiany czekają w `kolejka.jsonl` w folderze danych aplikacji (`offline`), kopie w `kopia.json` i `odczyty`. Drugi
+    panel na tym samym komputerze dostaje własny folder. Po powrocie internetu kolejka idzie po kolei, z godzinami,
+    kiedy to się naprawdę stało (`private.op_time`), i z numerem rachunku nadanym przez panel. Wylogowanie kasuje kopie,
+    ale nie kolejkę; zmiany wysyła tylko to samo konto.
+  - Nowa funkcja `panel_*`, która zapisuje, wymaga wpisu w `offline_calls.dart` (pokazywana od razu, tylko w kolejce
+    albo odmowa z powodem), a funkcja, która tylko czyta (`stable`), wpisu w `readCalls`. Bez wpisu panel bez internetu
+    jej odmówi. W bazie nic nie trzeba dopisywać: `panel_apply` wykona każdą funkcję `panel_*`, która zapisuje,
+    z uprawnieniami wołającego.
+  - Pracownik loguje się kodem bez internetu tylko tam, gdzie robił to wcześniej z internetem (na dysku jest skrót kodu,
+    nie kod). Bez internetu nie ma: zakończenia dnia, kodów rabatowych, kart podarunkowych, logowania kodem QR,
+    odblokowania hasłem lokalu, rozliczeń kelnerów i kierowców, wystawiania faktur i wysyłania zdjęć.
+  - Każdy komputer pracuje wtedy osobno: kuchnia na innym komputerze zobaczy te zamówienia po powrocie internetu.
+  - Pasek na górze (`offline_bar.dart`): „Brak internetu. Zapisane na tym komputerze: 7”, potem „Wysyłam do bazy: 2 z 7”.
+    Zmiany odrzucone przez bazę czekają pod „Pokaż” z powodem, „Spróbuj ponownie” i usuwaniem. Pasek co 30 minut pobiera
+    też dane potrzebne do pracy w razie przerwy.
+  - Testy: `test/offline_client_test.dart` (przerwa, zgubiona odpowiedź, wiszące połączenie, restart, nagłe wyłączenie),
+    `test/offline_bar_test.dart`.
 
 ## TableDev i zgłoszenia błędów
 

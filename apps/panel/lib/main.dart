@@ -14,6 +14,7 @@ import 'app/platform.dart';
 import 'app/reservation_alerts.dart';
 import 'app/updater.dart';
 import 'data/providers.dart';
+import 'offline/panel_offline.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,10 +44,14 @@ Future<void> main() async {
 
   final themeSetting = await ThemeSettingNotifier.load();
 
+  // Bez internetu panel czyta i zapisuje w plikach na tym komputerze, a potem wysyła wszystko do bazy.
+  await PanelOffline.load();
   await Supabase.initialize(
     url: Env.supabaseUrl,
     publishableKey: Env.supabasePublishableKey,
+    httpClient: PanelOffline.client,
   );
+  PanelOffline.resume();
 
   // Nieobsłużone błędy trafiają same do TableDev (`report_app_issue`), z wersją, systemem i dziennikiem zdarzeń.
   String? version;
