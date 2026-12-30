@@ -11,7 +11,7 @@ import 'package:table_panel/features/deliveries/deliveries_screen.dart';
 import 'package:table_panel/features/orders/takeaway_form.dart';
 
 // 02.12.2026, prośby użytkownika: dostarczone na zielono do „Kierowca w lokalu”, czas na kursie, „Edytuj” przez
-// 5 minut (wraca do „W przygotowaniu” na żółto), komentarze dla pracowników po numerze telefonu.
+// 5 minut (wraca do „Oczekujące” na żółto), komentarze dla pracowników po numerze telefonu.
 
 TakeawayOrder _order(String fulfillment, {Map<String, dynamic> extra = const {}}) => TakeawayOrder.fromJson({
   'id': 'o1',
@@ -85,7 +85,7 @@ void main() {
     expect(courseClock(_order('ready'), now), isNull);
   });
 
-  test('„Edytuj” przez 5 minut od „Gotowe”, potem kurs w edycji na żółto w „W przygotowaniu”', () {
+  test('„Edytuj” przez 5 minut od „Gotowe”, potem kurs w edycji na żółto w „Oczekujące”', () {
     final ready = _order('ready', extra: {'ready_at': '2026-12-02T17:37:00Z'});
     expect(ready.editableUntil(now)!.toUtc(), DateTime.utc(2026, 12, 2, 17, 42));
     final onTheWay = _order('on_the_way', extra: {'ready_at': '2026-12-02T17:36:00Z'});
@@ -96,25 +96,66 @@ void main() {
 
     final editing = _order('accepted', extra: {'editing_since': '2026-12-02T17:39:00Z'});
     expect(editing.editing, isTrue);
-    expect(editing.canEditInPreparation, isFalse);
-    // W „W przygotowaniu” bez edycji: „Edytuj” odblokowuje zmianę kierowcy (0104).
-    expect(_order('accepted').canEditInPreparation, isTrue);
-    expect(_order('ready', extra: {'ready_at': '2026-12-02T17:39:00Z'}).canEditInPreparation, isFalse);
-    // Kuchnia zbiła wszystko, więc wraca do „W przygotowaniu”, nie do „Nowe”.
+    // Kierowcę wybiera się w „Oczekujące” od razu, bez „Edytuj” (30.12.2026); w „Gotowe i w drodze” dopiero, gdy
+    // kurs został bez kierowcy.
+    expect(editing.canChooseCourier, isTrue);
+    expect(_order('accepted').canChooseCourier, isTrue);
+    expect(_order('ready', extra: {'courier_member': 'm1'}).canChooseCourier, isFalse);
+    expect(_order('ready').canChooseCourier, isTrue);
+    expect(_order('on_the_way', extra: {'courier_member': 'm1'}).canChooseCourier, isFalse);
+    // Kuchnia zbiła wszystko, więc wraca do „Oczekujące”, nie do „Nowe”.
     expect(editing.inPreparingColumn, isTrue);
     expect(editing.inNewColumn, isFalse);
   });
 
-  test('lista dostawców: wszyscy dostawcy dnia, wybrać można tylko na zmianie i z autem (0103)', () {
+  test('niedostarczone: czeka na powrót kierowcy z powodem anulacji, potem zakończone (0129)', () {
+    Map<String, dynamic> cancelled({String? courier = 'm1', String? returned}) => {
+      'courier_member': courier,
+      'courier_returned_at': returned,
+      'picked_up_at': '2026-12-02T17:20:00Z',
+      'reject_reason': 'Nie dostarczono: klient nie otworzył drzwi',
+      'delivery_problems': [
+        {'id': 'p1', 'reason': 'delay', 'created_at': '2026-12-02T17:25:00Z', 'resolved_at': '2026-12-02T17:26:00Z'},
+        {
+          'id': 'p2',
+          'reason': 'no_open',
+          'note': 'Dzwoniłem trzy razy',
+          'created_at': '2026-12-02T17:35:00Z',
+          'resolved_at': '2026-12-02T17:35:00Z',
+          'member': {'name': 'Wiktor'},
+        },
+      ],
+    };
+    final o = _order('cancelled', extra: cancelled());
+    expect(o.undelivered, isTrue);
+    expect(o.awaitingReturn, isTrue);
+    expect(o.done, isFalse);
+    expect(o.problem!.text, 'Klient nie otworzył drzwi · Dzwoniłem trzy razy');
+    expect(courseClock(o, now)!.text, 'Na kursie 20 min');
+
+    final back = _order('cancelled', extra: cancelled(returned: '2026-12-02T17:39:00Z'));
+    expect(back.awaitingReturn, isFalse);
+    expect(back.done, isTrue);
+
+    // Anulowane w panelu albo przez gościa nie ma kierowcy: od razu zakończone.
+    final byPanel = _order('cancelled', extra: cancelled(courier: null));
+    expect(byPanel.undelivered, isFalse);
+    expect(byPanel.done, isTrue);
+  });
+
+  test('kierowcy do wyboru: na zmianie i z autem, także „Bez zdjęć” (0129)', () {
     final onShift = Courier.fromJson({'member_id': 'm1', 'name': 'Wiktor', 'busy': true, 'has_vehicle': true, 'on_shift': true});
     final offShift = Courier.fromJson({'member_id': 'm2', 'name': 'Tomasz', 'busy': false, 'has_vehicle': false, 'on_shift': false});
     final noCar = Courier.fromJson({'member_id': 'm3', 'name': 'Ola', 'busy': false, 'has_vehicle': false, 'on_shift': true});
     expect(onShift.choiceLabel, 'Wiktor · w kursie');
     expect(onShift.selectable, isTrue);
-    expect(offShift.choiceLabel, 'Tomasz · nie na zmianie');
     expect(offShift.selectable, isFalse);
-    expect(noCar.choiceLabel, 'Ola · bez auta');
     expect(noCar.selectable, isFalse);
+    final noPhotos = Courier.fromJson({
+      'member_id': 'm5', 'name': 'Ewa', 'busy': false, 'has_vehicle': true, 'on_shift': true, 'photos': false,
+    });
+    expect(noPhotos.choiceLabel, 'Ewa · Bez zdjęć');
+    expect(noPhotos.selectable, isTrue);
     // Starsza baza bez on_shift: na zmianie.
     expect(Courier.fromJson({'member_id': 'm4', 'name': 'X', 'busy': false}).onShift, isTrue);
   });

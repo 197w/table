@@ -245,8 +245,8 @@ class DeliveryBoard {
     this.returning = false,
   });
 
-  /// Dostarczyłem na tej zmianie, a w lokalu jeszcze nie zaznaczono na komputerze, że wróciłem (0102): następny
-  /// kurs dopiero po powrocie (02.12.2026, prośba użytkownika).
+  /// Dostarczyłem (albo anulowałem w drodze, 0129) na tej zmianie, a w lokalu jeszcze nie zaznaczono na komputerze,
+  /// że wróciłem (0102): następny kurs dopiero po powrocie (02.12.2026, prośba użytkownika).
   final bool returning;
 
   final String restaurantName;
@@ -304,6 +304,16 @@ class DeliveriesRepository {
   /// Problem w drodze (tylko kurs „W drodze”; „Inny problem” z opisem). Lokal dostaje powiadomienie w Dostawach.
   Future<void> reportProblem(String orderId, String memberId, DeliveryProblemReason reason, {String? note}) => _guard(
     () => _db.rpc<void>('staff_delivery_problem', params: {
+      'p_order_id': orderId,
+      'p_member_id': memberId,
+      'p_reason': reason.key,
+      'p_note': note,
+    }),
+  );
+
+  /// „Powód anulacji zamówienia”: kurs w drodze, którego nie dostarczyłem (0129).
+  Future<void> cancel(String orderId, String memberId, DeliveryProblemReason reason, {String? note}) => _guard(
+    () => _db.rpc<void>('staff_delivery_cancel', params: {
       'p_order_id': orderId,
       'p_member_id': memberId,
       'p_reason': reason.key,

@@ -26,7 +26,6 @@ DaySummary _summary({DayReport? report}) => DaySummary(
   cancelled: 3,
   pettyOutGrosze: 4500,
   pettyInGrosze: 20000,
-  tipsCashGrosze: 6000,
   tipsCardGrosze: 9000,
   discountsGrosze: 12000,
   discountsCount: 4,
@@ -188,8 +187,8 @@ void main() {
     expect(find.text('Zgadza się'), findsNWidgets(2));
     expect(find.text('Różnica −${Fmt.price(3900)}'), findsOneWidget);
     expect(find.text('−${Fmt.price(3900)}'), findsOneWidget);
-    // Napiwki gotówką są poza „Powinno być”.
-    expect(find.text('Napiwki gotówką'), findsOneWidget);
+    // Napiwki widać tylko w Rozliczeniu kelnerów (30.12.2026, prośba użytkownika).
+    expect(find.textContaining(RegExp('napiw', caseSensitive: false)), findsNothing);
 
     // Liczenie nominałami wpisuje sumę do „Policzona gotówka”.
     await tester.tap(find.text('Policz nominały'));

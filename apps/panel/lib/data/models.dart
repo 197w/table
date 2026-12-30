@@ -2292,7 +2292,7 @@ enum TakeawayStage {
   draft('draft', 'Szkic'),
   awaitingPayment('awaiting_payment', 'Czeka na płatność'),
   placed('placed', 'Nowe'),
-  accepted('accepted', 'W przygotowaniu'),
+  accepted('accepted', 'Oczekujące'),
   ready('ready', 'Gotowe'),
   onTheWay('on_the_way', 'W drodze'),
   delivered('delivered', 'Zakończone'),
@@ -2373,7 +2373,8 @@ class TakeawayOrder {
   final int number;
   final TakeawayStage stage;
 
-  /// Problem zgłoszony przez kierowcę z drogi (0109, „Problem” w Table for employees), jeszcze nierozwiązany.
+  /// Problem zgłoszony przez kierowcę z drogi (0109, „Problem” w Table for employees), jeszcze nierozwiązany,
+  /// a przy niedostarczonym powód anulacji (0129).
   final DeliveryProblem? problem;
 
   /// Kiedy oznaczono „Gotowe” (od tego liczy się 5 minut na edycję kursu).
@@ -2383,7 +2384,7 @@ class TakeawayOrder {
   /// Dostawa: kiedy panel zaznaczył, że kierowca wrócił do lokalu (0102). Null przy dostarczonym: czeka na powrót.
   final DateTime? courierReturnedAt;
 
-  /// Kurs cofnięty do edycji („Edytuj”, 0102): w „W przygotowaniu” na żółto do „Gotowe”.
+  /// Kurs cofnięty do edycji („Edytuj”, 0102): w „Oczekujące” na żółto do „Zatwierdź”.
   final DateTime? editingSince;
 
   /// Ile czasu na „Edytuj” od oznaczenia „Gotowe” (02.12.2026, prośba użytkownika: „limit max 5 minut”).
@@ -2392,17 +2393,23 @@ class TakeawayOrder {
   /// Dostarczone, ale kierowca jeszcze nie wrócił: karta na zielono w „Gotowe i w drodze” z „Kierowca w lokalu”
   /// (02.12.2026, prośba użytkownika: „kurs dostarczony nie znika, zapala się na zielono; żeby zakończyć realizację,
   /// trzeba zaznaczyć, że kierowca jest już w lokalu”).
-  bool get awaitingReturn => kind == OrderKind.delivery && stage == TakeawayStage.delivered && courierReturnedAt == null;
+  bool get awaitingReturn =>
+      kind == OrderKind.delivery && (stage == TakeawayStage.delivered || undelivered) && courierReturnedAt == null;
+
+  /// Kierowca nie dostarczył („Powód anulacji zamówienia” w Table for employees, 0129, 30.12.2026). Powód jest
+  /// w [problem], a gość widzi [rejectReason]. Anulowane w panelu albo przez gościa nie mają kierowcy.
+  bool get undelivered => kind == OrderKind.delivery && stage == TakeawayStage.cancelled && courierId != null;
 
   /// Zakończone dla Dostaw (zakładka „Zakończone dziś”): dostawa dopiero po powrocie kierowcy.
   bool get done => stage.finished && !awaitingReturn;
 
-  /// W edycji kursu (wróciło z „Gotowe i w drodze” albo „Edytuj” w „W przygotowaniu”).
+  /// W edycji kursu: wróciło z „Gotowe i w drodze” do „Oczekujące”.
   bool get editing => stage == TakeawayStage.accepted && editingSince != null;
 
-  /// „Edytuj” w „W przygotowaniu”: dostawa zbita na kuchni, jeszcze nie w edycji. Kierowcę zmienia się tylko
-  /// w edycji (02.12.2026, prośba użytkownika: „nie możesz edytować kierowców bez kliknięcia Edytuj”; 0104).
-  bool get canEditInPreparation => kind == OrderKind.delivery && inPreparingColumn && editingSince == null;
+  /// „Wybierz kierowcę” na karcie: w „Oczekujące” od razu, bez „Edytuj” (30.12.2026, prośba użytkownika), a przy
+  /// gotowym tylko, gdy kierowca zszedł ze zmiany i kurs został bez nikogo.
+  bool get canChooseCourier =>
+      kind == OrderKind.delivery && (inPreparingColumn || (stage == TakeawayStage.ready && courierId == null));
 
   /// Do kiedy można jeszcze edytować kurs (zmienić kierowcę, dołączyć dostawę). Null: już nie.
   DateTime? editableUntil(DateTime now) {
@@ -2499,7 +2506,8 @@ class TakeawayOrder {
   }
 
   /// Kolumna w Dostawach (02.12.2026, prośba użytkownika): „Nowe” to do przyjęcia i przyjęte, które kuchnia
-  /// jeszcze robi, „W przygotowaniu” to przyjęte, które kuchnia już zbiła (pakowanie), dalej gotowe i w drodze.
+  /// jeszcze robi, „Oczekujące” (do 30.12.2026 „W przygotowaniu”) to przyjęte, które kuchnia już zbiła, dalej
+  /// gotowe i w drodze.
   bool get inNewColumn => stage == TakeawayStage.placed || (stage == TakeawayStage.accepted && !kitchenDone);
   bool get inPreparingColumn => stage == TakeawayStage.accepted && kitchenDone;
 
@@ -2549,15 +2557,16 @@ class TakeawayOrder {
     deliveredAt: _toDateOrNull(json['delivered_at']),
     courierReturnedAt: _toDateOrNull(json['courier_returned_at']),
     editingSince: _toDateOrNull(json['editing_since']),
-    problem: _openProblem(json['delivery_problems']),
+    problem: _currentProblem(json['delivery_problems'], cancelled: json['fulfillment'] == 'cancelled'),
   );
 
-  /// Najnowszy nierozwiązany problem z listy `delivery_problems` zamówienia.
-  static DeliveryProblem? _openProblem(Object? rows) {
+  /// Najnowszy nierozwiązany problem z listy `delivery_problems` zamówienia, a przy anulowanym najnowszy wpis:
+  /// powód, z którym kierowca je anulował.
+  static DeliveryProblem? _currentProblem(Object? rows, {required bool cancelled}) {
     if (rows is! List) return null;
     final open = [
       for (final r in rows)
-        if (r is Map && r['resolved_at'] == null) r,
+        if (r is Map && (cancelled || r['resolved_at'] == null)) r,
     ]..sort((a, b) => '${b['created_at']}'.compareTo('${a['created_at']}'));
     return open.isEmpty ? null : DeliveryProblem.fromJson(open.first);
   }
@@ -2746,6 +2755,7 @@ class Courier {
     required this.name,
     required this.busy,
     this.hasVehicle = true,
+    this.photos = true,
     this.onShift = true,
   });
 
@@ -2753,15 +2763,18 @@ class Courier {
   final String name;
   final bool busy;
 
-  /// Ma auto na tej zmianie (zrobił kontrolę auta) albo lokal nie ma floty. Bez auta nie dostaje kursów, także
-  /// ręcznie z panelu (0101, 02.12.2026: „dopóki nie masz wybranego auta, nie można brać kursów”).
+  /// Ma auto na dziś (przypisane w Grafiku albo Dostawach, albo wybrane w kontroli auta) albo lokal nie ma floty.
+  /// Bez auta nie dostaje kursów, także ręcznie (0101, 02.12.2026).
   final bool hasVehicle;
 
-  /// Na zmianie. Dostawców dnia spoza zmiany lista pokazuje, ale nie da się ich wybrać (0103, 02.12.2026:
-  /// „przy edytowaniu pole do wybrania kierowcy jest puste” – były tylko osoby na zmianie).
+  /// Zrobił na tej zmianie kontrolę auta ze zdjęciami. Bez niej status „Bez zdjęć”: kurs da się mu przydzielić
+  /// ręcznie, a kolejka go pomija (0129, 30.12.2026, prośba użytkownika).
+  final bool photos;
+
+  /// Na zmianie.
   final bool onShift;
 
-  /// Można mu dać kurs: na zmianie i z autem.
+  /// Można mu dać kurs: na zmianie i z autem. Innych „Wybierz kierowcę” nie pokazuje (30.12.2026, prośba użytkownika).
   bool get selectable => onShift && hasVehicle;
 
   factory Courier.fromJson(Map<String, dynamic> json) => Courier(
@@ -2769,12 +2782,12 @@ class Courier {
     name: json['name'] as String,
     busy: json['busy'] == true,
     hasVehicle: json['has_vehicle'] != false,
+    photos: json['photos'] != false,
     onShift: json['on_shift'] != false,
   );
 
-  /// „Anna · wolny”, „Anna · w kursie”, „Anna · bez auta”, „Anna · nie na zmianie” (lista wyboru dostawcy).
-  String get choiceLabel =>
-      '$name · ${!onShift ? 'nie na zmianie' : !hasVehicle ? 'bez auta' : busy ? 'w kursie' : 'wolny'}';
+  /// „Anna · wolny”, „Anna · w kursie”, „Anna · Bez zdjęć” (lista wyboru kierowcy).
+  String get choiceLabel => [name, if (busy) 'w kursie', if (!photos) 'Bez zdjęć', if (!busy && photos) 'wolny'].join(' · ');
 }
 
 /// Bilecik na ekranie kuchni: pozycje jednego stolika wysłane za jednym razem.
@@ -2819,6 +2832,14 @@ class KitchenTicket {
 
   /// Zamówienie na godzinę, którego pora wejścia do kuchni ([sentAt]) jeszcze nie przyszła.
   bool upcomingAt(DateTime now) => scheduledFor != null && sentAt.isAfter(now);
+
+  /// Czy zapowiedź widać już w pasku „Zaplanowane”: tylko w dniu zamówienia (30.12.2026, prośba użytkownika:
+  /// „czasówki w kuchni niech pokazują się tego dnia, w którym jest czasówka, a nie te, które są na jutro”). Dzień
+  /// liczy się do zamknięcia dnia z ustawień [close], a zamówienie tuż po północy widać na 3 godziny przed kuchnią.
+  bool plannedAt(DateTime now, [Duration close = Duration.zero]) =>
+      upcomingAt(now) &&
+      (businessDayOf(scheduledFor!, close) == businessDayOf(now, close) ||
+          sentAt.difference(now) <= const Duration(hours: 3));
 
   /// Komentarz do zamówienia na wynos (od gościa albo dla kuchni i dostawcy).
   final String? note;
@@ -3333,8 +3354,6 @@ class TeamStat {
     this.rateGrosze,
     this.earningsGrosze,
     this.contract = Contract.zlecenie,
-    this.tipsCashGrosze = 0,
-    this.tipsCardGrosze = 0,
     this.guests = 0,
     this.guestsSkipped = 0,
   });
@@ -3343,10 +3362,6 @@ class TeamStat {
   final String name;
   final String? position;
   final bool active;
-
-  /// Napiwki z płatności, które przyjął pracownik: gotówką i kartą (z innymi).
-  final int tipsCashGrosze;
-  final int tipsCardGrosze;
 
   /// Goście przy stolikach, które otworzył, i ile razy pominął wpisanie ich liczby.
   final int guests;
@@ -3381,8 +3396,6 @@ class TeamStat {
     rateGrosze: json['rate'] == null ? null : _toInt(json['rate']),
     earningsGrosze: json['earnings'] == null ? null : _toInt(json['earnings']),
     contract: Contract.from(json['contract']),
-    tipsCashGrosze: _toInt(json['tips_cash']),
-    tipsCardGrosze: _toInt(json['tips_card']),
     guests: _toInt(json['guests']),
     guestsSkipped: _toInt(json['guests_skipped']),
   );
@@ -3399,15 +3412,13 @@ enum TeamPeriod {
   final String label;
 }
 
-/// Całość okresu w statystykach zespołu: obrót lokalu, goście, pominięcia i napiwki.
+/// Całość okresu w statystykach zespołu: obrót lokalu, goście i pominięcia.
 class TeamSummary {
   const TeamSummary({
     this.revenueGrosze = 0,
     this.tables = 0,
     this.guests = 0,
     this.skipped = 0,
-    this.tipsCashGrosze = 0,
-    this.tipsCardGrosze = 0,
   });
 
   final int revenueGrosze;
@@ -3418,16 +3429,12 @@ class TeamSummary {
 
   /// Rachunki, przy których pominięto liczbę gości.
   final int skipped;
-  final int tipsCashGrosze;
-  final int tipsCardGrosze;
 
   factory TeamSummary.fromJson(Map<String, dynamic> json) => TeamSummary(
     revenueGrosze: _toInt(json['revenue']),
     tables: _toInt(json['tables']),
     guests: _toInt(json['guests']),
     skipped: _toInt(json['skipped']),
-    tipsCashGrosze: _toInt(json['tips_cash']),
-    tipsCardGrosze: _toInt(json['tips_card']),
   );
 }
 
@@ -5057,8 +5064,6 @@ class DaySummary {
     required this.pettyOutGrosze,
     required this.pettyInGrosze,
     required this.petty,
-    this.tipsGrosze = 0,
-    this.tipsCashGrosze = 0,
     this.tipsCardGrosze = 0,
     this.discountsGrosze = 0,
     this.discountsCount = 0,
@@ -5097,9 +5102,8 @@ class DaySummary {
   /// Zamknięcie dnia lokalu „HH:MM”.
   final String dayClose;
 
-  /// Napiwki ze wszystkich płatności, w tym gotówką i kartą (karta przechodzi przez terminal).
-  final int tipsGrosze;
-  final int tipsCashGrosze;
+  /// Napiwki kartą z rachunków sprzed 21.12.2026 (0126: karta nie ma napiwku), tylko do porównania z terminalami.
+  /// Podsumowanie dnia ich nie pokazuje i nie są w obrocie (30.12.2026, prośba użytkownika).
   final int tipsCardGrosze;
 
   /// Łączna kwota użytych rabatów (kody rabatowe odjęte od rachunków i zamówień) i liczba rachunków z rabatem.
@@ -5124,7 +5128,7 @@ class DaySummary {
   final List<PettyEntry> petty;
   final DayReport? report;
 
-  /// Kwota z terminali: płatności kartą z napiwkami.
+  /// Ile powinno być z terminali.
   int get expectedCardGrosze => cardGrosze + tipsCardGrosze;
 
   factory DaySummary.fromJson(Map<String, dynamic> json) => DaySummary(
@@ -5139,8 +5143,6 @@ class DaySummary {
     cancelled: _toInt(json['cancelled']),
     pettyOutGrosze: _toInt(json['petty_out']),
     pettyInGrosze: _toInt(json['petty_in']),
-    tipsGrosze: _toInt(json['tips']),
-    tipsCashGrosze: _toInt(json['tips_cash']),
     tipsCardGrosze: _toInt(json['tips_card']),
     discountsGrosze: _toInt(json['discounts']),
     discountsCount: _toInt(json['discounts_count']),

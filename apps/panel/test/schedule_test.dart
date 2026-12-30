@@ -144,18 +144,16 @@ void main() {
       expect(unavailable.status.label, 'Niedostępny');
     });
 
-    test('statystyki zespołu z napiwkami i gośćmi', () {
+    test('statystyki zespołu z gośćmi', () {
       final t = TeamStat.fromJson({
         'member_id': 'm1',
         'name': 'Ola',
         'active': true,
         'seconds': 3600,
-        'tips_cash': 600,
-        'tips_card': 250,
         'guests': 12,
         'guests_skipped': 2,
       });
-      expect(t.tipsCashGrosze + t.tipsCardGrosze, 850);
+      expect(t.guests, 12);
       expect(t.guestsSkipped, 2);
       final sum = TeamSummary.fromJson({'revenue': 440000, 'guests': 30, 'skipped': 3, 'tables': 12});
       expect(sum.revenueGrosze, 440000);

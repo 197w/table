@@ -133,7 +133,8 @@ class ReservationAlerts {
     }
   }
 
-  /// Kierowca zgłosił problem z drogi (0109, „Problem” w Table for employees): powiadomienie zawsze, dźwięk bez
+  /// Kierowca zgłosił problem z drogi (0109, „Problem” w Table for employees) albo anulował zamówienie z powodem
+  /// (0129): powiadomienie zawsze, dźwięk bez
   /// wyciszenia, systemowe, gdy panel jest w tle.
   Future<void> onDeliveryProblem(TakeawayOrder order, DeliveryProblem problem, {required bool muted}) async {
     if (!muted) {
@@ -144,12 +145,12 @@ class ReservationAlerts {
       }
     }
     final details = [
-      problem.reason.label,
+      order.undelivered ? problem.reason.cancelLabel : problem.reason.label,
       ?problem.courierName,
       ?problem.note,
       ?order.address,
     ].join(' · ');
-    final title = 'Problem z dostawą #${order.number}';
+    final title = order.undelivered ? 'Nie dostarczono #${order.number}' : 'Problem z dostawą #${order.number}';
     Toasts.instance.show(
       details,
       title: title,

@@ -22,7 +22,7 @@ class MonthExport {
 
 int _int(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 
-/// Zamknięty rachunek: wartość brutto według stawek VAT (przed rabatem), dostawa, rabat, napiwek i płatności.
+/// Zamknięty rachunek: wartość brutto według stawek VAT (przed rabatem), dostawa, rabat i płatności.
 class ExportOrder {
   const ExportOrder({
     required this.closedAt,
@@ -30,7 +30,6 @@ class ExportOrder {
     required this.vat,
     required this.deliveryFeeGrosze,
     required this.discountGrosze,
-    required this.tipGrosze,
     required this.payments,
     this.number,
     this.table,
@@ -47,7 +46,6 @@ class ExportOrder {
   final Map<int, int> vat;
   final int deliveryFeeGrosze;
   final int discountGrosze;
-  final int tipGrosze;
 
   /// Forma → kwota bez napiwku: cash, card, card_online, other.
   final Map<String, int> payments;
@@ -103,7 +101,6 @@ class ExportOrder {
       vat: {for (final v in (json['vat'] as List? ?? const []).cast<Map<String, dynamic>>()) _int(v['rate']): _int(v['gross'])},
       deliveryFeeGrosze: _int(json['delivery_fee']),
       discountGrosze: _int(json['discount']),
-      tipGrosze: _int(json['tip']),
       payments: payments,
     );
   }
@@ -208,11 +205,11 @@ Set<int> _from(int first, int count) => {for (var i = first; i < first + count; 
 /// Każdy rachunek w osobnym wierszu, z sumą na końcu.
 ExportTable salesTable(MonthExport e) {
   final rates = e.rates;
-  final header = ['Data', 'Godzina', 'Rodzaj', 'Stolik / numer', ..._vatHeader(rates), 'Dostawa', 'Rabat', 'Razem', ..._methodHeader, 'Napiwek'];
+  final header = ['Data', 'Godzina', 'Rodzaj', 'Stolik / numer', ..._vatHeader(rates), 'Dostawa', 'Rabat', 'Razem', ..._methodHeader];
   final rows = <List<String>>[];
   final sumVat = <int, int>{};
   final sumPay = <String, int>{};
-  var fee = 0, discount = 0, total = 0, tips = 0;
+  var fee = 0, discount = 0, total = 0;
   for (final o in e.orders) {
     final gross = o.vatAfterDiscount;
     gross.forEach((r, g) => sumVat[r] = (sumVat[r] ?? 0) + g);
@@ -220,7 +217,6 @@ ExportTable salesTable(MonthExport e) {
     fee += o.deliveryFeeGrosze;
     discount += o.discountGrosze;
     total += o.totalGrosze;
-    tips += o.tipGrosze;
     rows.add([
       csvDate(o.closedAt),
       csvTime(o.closedAt),
@@ -231,7 +227,6 @@ ExportTable salesTable(MonthExport e) {
       csvMoney(o.discountGrosze),
       csvMoney(o.totalGrosze),
       for (final m in _methods) csvMoney(o.payments[m] ?? 0),
-      csvMoney(o.tipGrosze),
     ]);
   }
   return ExportTable(
@@ -243,7 +238,6 @@ ExportTable salesTable(MonthExport e) {
       ..._vatCells(sumVat, rates),
       csvMoney(fee), csvMoney(discount), csvMoney(total),
       for (final m in _methods) csvMoney(sumPay[m] ?? 0),
-      csvMoney(tips),
     ],
     numeric: _from(4, header.length - 4),
   );
@@ -258,7 +252,7 @@ ExportTable dailyTable(MonthExport e) {
   for (final o in e.orders) {
     byDay.putIfAbsent(csvDate(o.closedAt), () => []).add(o);
   }
-  final header = ['Data', 'Rachunki', ..._vatHeader(rates), 'Dostawa', 'Rabaty', 'Razem', ..._methodHeader, 'Napiwki'];
+  final header = ['Data', 'Rachunki', ..._vatHeader(rates), 'Dostawa', 'Rabaty', 'Razem', ..._methodHeader];
   List<String> line(String label, List<ExportOrder> list) {
     final vat = <int, int>{};
     final pay = <String, int>{};
@@ -274,7 +268,6 @@ ExportTable dailyTable(MonthExport e) {
       csvMoney(list.fold(0, (s, o) => s + o.discountGrosze)),
       csvMoney(list.fold(0, (s, o) => s + o.totalGrosze)),
       for (final m in _methods) csvMoney(pay[m] ?? 0),
-      csvMoney(list.fold(0, (s, o) => s + o.tipGrosze)),
     ];
   }
 

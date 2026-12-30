@@ -127,7 +127,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                             icon: AppIcons.receipt,
                             color: TileColors.green,
                             value: Fmt.price(e.revenueGrosze),
-                            detail: '${e.orders.length} rachunków · stawki VAT, płatności, rabaty i napiwki',
+                            detail: '${e.orders.length} rachunków · stawki VAT, płatności i rabaty',
                             onSave: e.orders.isEmpty
                                 ? null
                                 : ({bool csv = false}) => _save('sprzedaz-rachunki', salesTable(e), csv: csv),

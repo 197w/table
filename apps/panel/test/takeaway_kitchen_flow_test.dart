@@ -74,7 +74,25 @@ void main() {
     expect(phoneKey('123'), isNull);
   });
 
-  test('Dostawy: na kuchni w „Nowe” z czasem kuchni, zbite w „W przygotowaniu” z czasem od zbicia', () {
+  test('kuchnia: czasówki w „Zaplanowane” tylko w dniu zamówienia', () {
+    KitchenTicket ticket(DateTime sentAt, DateTime at) =>
+        KitchenTicket(orderId: 'o1', sentAt: sentAt, items: const [], scheduledFor: at);
+    final now = DateTime(2026, 12, 30, 12);
+    final today = ticket(DateTime(2026, 12, 30, 17, 30), DateTime(2026, 12, 30, 18));
+    final tomorrow = ticket(DateTime(2026, 12, 31, 17, 30), DateTime(2026, 12, 31, 18));
+    expect(today.plannedAt(now), isTrue);
+    expect(tomorrow.plannedAt(now), isFalse);
+    // Pora kuchni przyszła: bilecik jest już w kuchni, nie w pasku.
+    expect(today.plannedAt(DateTime(2026, 12, 30, 17, 31)), isFalse);
+    expect(tomorrow.plannedAt(DateTime(2026, 12, 31, 8)), isTrue);
+    // Tuż po północy: widać je wieczorem, a przy zamknięciu dnia o 02:00 cały dzień.
+    final night = ticket(DateTime(2026, 12, 31, 0, 0), DateTime(2026, 12, 31, 0, 30));
+    expect(night.plannedAt(now), isFalse);
+    expect(night.plannedAt(DateTime(2026, 12, 30, 22)), isTrue);
+    expect(night.plannedAt(now, const Duration(hours: 2)), isTrue);
+  });
+
+  test('Dostawy: na kuchni w „Nowe” z czasem kuchni, zbite w „Oczekujące” z czasem od zbicia', () {
     const kitchen = KitchenConfig(warnMinutes: 4, lateMinutes: 6);
     final now = DateTime.parse('2026-12-02T17:10:00Z');
 

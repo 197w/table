@@ -15,7 +15,6 @@ class ActivityEvent {
     this.member,
     this.count,
     this.amount,
-    this.tip,
     this.method,
     this.names,
     this.orderId,
@@ -29,7 +28,6 @@ class ActivityEvent {
   final String? member;
   final int? count;
   final int? amount;
-  final int? tip;
 
   /// Płatność: cash, card, card_online… Rezerwacja: godzina „19:00”.
   final String? method;
@@ -84,7 +82,6 @@ class ActivityEvent {
       'order_close' => [?money, if (member != null) 'zamknął(a) $member'],
       'payment' => [
         '${money ?? ''} ${paymentLabel(method)}'.trim(),
-        if ((tip ?? 0) > 0) 'napiwek ${Fmt.price(tip!)}',
         if (member != null) 'przyjął(a) $member',
       ],
       'items_added' => [?names, ?money, if (member != null) 'nabił(a) $member'],
@@ -112,7 +109,6 @@ class ActivityEvent {
     member: json['member'] as String?,
     count: (json['count'] as num?)?.toInt(),
     amount: (json['amount'] as num?)?.toInt(),
-    tip: (json['tip'] as num?)?.toInt(),
     method: json['method'] as String?,
     names: json['names'] as String?,
     orderId: json['order_id'] as String?,

@@ -321,7 +321,6 @@ class _Summary extends StatelessWidget {
     final paid = orders.where((o) => o.isPaid).toList();
     final revenue = paid.fold<int>(0, (s, o) => s + o.netBillGrosze);
     final gift = paid.fold<int>(0, (s, o) => s + (o.giftCardGrosze ?? 0));
-    final tips = paid.fold<int>(0, (s, o) => s + o.tipGrosze);
     final cancelled = orders.where((o) => o.isCancelled).length;
 
     return Row(
@@ -332,10 +331,7 @@ class _Summary extends StatelessWidget {
             value: Fmt.price(revenue),
             icon: AppIcons.receipt,
             color: TileColors.green,
-            hint: [
-              if (tips > 0) 'napiwki ${Fmt.price(tips)}',
-              if (gift > 0) 'karty podarunkowe ${Fmt.price(gift)}',
-            ].join(' · '),
+            hint: gift > 0 ? 'karty podarunkowe ${Fmt.price(gift)}' : null,
           ),
         ),
         const SizedBox(width: 12),
@@ -626,12 +622,7 @@ class _OrderDetail extends StatelessWidget {
                   const SizedBox(height: 10),
                   if (order.payments.isNotEmpty)
                     for (final p in order.payments)
-                      _PayRow(
-                        label: p.tipGrosze > 0
-                            ? '${p.method.label} · napiwek ${Fmt.price(p.tipGrosze)}'
-                            : p.method.label,
-                        amount: p.amountGrosze,
-                      )
+                      _PayRow(label: p.method.label, amount: p.amountGrosze)
                   else ...[
                     if (gift != null) _PayRow(label: 'Karta podarunkowa', amount: gift),
                     if (order.paymentMethod != null && order.paymentMethod != PaymentMethod.giftCard)

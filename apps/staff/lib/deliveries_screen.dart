@@ -175,7 +175,6 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
     final reason = await showOptionSheet<DeliveryProblemReason>(
       context: context,
       title: 'Problem z #${course.number}',
-      message: 'Lokal od razu zobaczy to w Dostawach.',
       options: [
         for (final r in DeliveryProblemReason.values)
           SheetOption(value: r, icon: r.icon, title: r.label, color: AppColors.error),
@@ -203,6 +202,45 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
         note: note?.trim(),
       ),
       'Lokal wie o problemie z #${course.number}.',
+    );
+  }
+
+  /// „Powód anulacji zamówienia” (30.12.2026, prośba użytkownika): nie dostarczyłem, bo… Wybór powodu, potem jeszcze
+  /// jedno pytanie, bo tego nie da się cofnąć. Zamówienie jest anulowane, a ja wracam do lokalu.
+  Future<void> _cancel(Course course) async {
+    final reason = await showOptionSheet<DeliveryProblemReason>(
+      context: context,
+      title: 'Dlaczego nie dostarczyłeś #${course.number}?',
+      options: [
+        for (final r in DeliveryProblemReason.cancelReasons)
+          SheetOption(value: r, icon: r.icon, title: r.cancelLabel, color: AppColors.error),
+      ],
+    );
+    if (reason == null || !mounted) return;
+    String? note;
+    if (reason.needsNote) {
+      note = await showTextSheet(
+        context: context,
+        title: 'Co się stało?',
+        label: 'Powód anulacji',
+        maxLength: 300,
+        action: 'Dalej',
+      );
+      if (note == null || note.trim().isEmpty || !mounted) return;
+    }
+    final ok = await showConfirmSheet(
+      context: context,
+      title: 'Anulować zamówienie #${course.number}?',
+      message: '${reason.needsNote ? note!.trim() : reason.cancelLabel}. Tego nie da się cofnąć.',
+      icon: AppIcons.prohibit,
+      action: 'Anuluj zamówienie',
+      color: AppColors.error,
+    );
+    if (!ok || !mounted) return;
+    HapticFeedback.heavyImpact();
+    await _run(
+      () => ref.read(deliveriesRepositoryProvider).cancel(course.id, widget.job.memberId, reason, note: note?.trim()),
+      'Zamówienie #${course.number} anulowane.',
     );
   }
 
@@ -297,8 +335,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                       course: course,
                       mates: mates,
                       busy: _busy,
-                      needsVehicle: ref.watch(vehicleStatusProvider(widget.job.memberId)).value?.needsStart ?? false,
-                      restaurantName: board.restaurantName,
+                      needsVehicle: ref.watch(vehicleStatusProvider(widget.job.memberId)).value?.needsVehicle ?? false,
                       onNavigate: () => _route([course]),
                       onCall: () => _open(course.phoneUri, 'Nie udało się zadzwonić. Numer: ${course.customerPhone}'),
                       onPickUp: () => _run(
@@ -310,6 +347,7 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                       onDelivered: () => _delivered(course),
                       onHandOver: course.canHandOver ? () => _handOver(course, board) : null,
                       onProblem: () => _problem(course),
+                      onCancel: () => _cancel(course),
                       onProblemSolved: () => _run(
                         () => ref.read(deliveriesRepositoryProvider).clearProblem(course.id, widget.job.memberId),
                         'Problem przy #${course.number} rozwiązany.',
@@ -387,11 +425,6 @@ class _VehicleCard extends ConsumerWidget {
                 Expanded(child: Text('Kontrola auta przed pierwszym kursem', style: text.titleMedium)),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Wybierz auto, wpisz przebieg i zrób cztery zdjęcia dookoła. Do tego czasu nie dostajesz kursów.',
-              style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
-            ),
             const SizedBox(height: 12),
             FilledButton.icon(
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
@@ -429,8 +462,7 @@ class _ReturningCard extends StatelessWidget {
             Semantics(header: true, child: Text('Wracasz do lokalu', style: text.headlineSmall)),
             const SizedBox(height: 6),
             Text(
-              'Dostarczone. Po powrocie do ${board.restaurantName} obsługa zaznaczy na komputerze, że jesteś na miejscu, '
-              'i dopiero wtedy dostaniesz następny kurs.',
+              'Następny kurs dostaniesz, gdy lokal zaznaczy Twój powrót.',
               textAlign: TextAlign.center,
               style: text.bodyLarge?.copyWith(color: AppColors.textMuted),
             ),
@@ -542,13 +574,13 @@ class _CourseCard extends StatelessWidget {
     required this.course,
     required this.mates,
     required this.busy,
-    required this.restaurantName,
     required this.onNavigate,
     required this.onCall,
     required this.onPickUp,
     required this.onDelivered,
     required this.onHandOver,
     required this.onProblem,
+    required this.onCancel,
     required this.onProblemSolved,
     this.needsVehicle = false,
   });
@@ -558,17 +590,19 @@ class _CourseCard extends StatelessWidget {
   /// „Problem” pod stanem kursu w drodze (10.12.2026, prośba użytkownika): wybór powodu, lokal widzi go w Dostawach.
   final VoidCallback onProblem;
 
+  /// „Powód anulacji zamówienia”: nie dostarczyłem.
+  final VoidCallback onCancel;
+
   /// „Problem rozwiązany”: kierowca sam zamyka zgłoszenie.
   final VoidCallback onProblemSolved;
 
-  /// Lokal z flotą, a dostawca nie zrobił jeszcze kontroli auta: kursu nie odbierze (02.12.2026, prośba
-  /// użytkownika: „dopóki nie masz wybranego auta, nie można brać kursów”; baza też blokuje, 0101).
+  /// Lokal z flotą, a dostawca nie ma jeszcze auta: kursu nie odbierze (02.12.2026, prośba użytkownika: „dopóki nie
+  /// masz wybranego auta, nie można brać kursów”; baza też blokuje, 0101 i 0129).
   final bool needsVehicle;
 
   /// Inne dostawy z tego samego kursu (połączone w panelu).
   final List<Course> mates;
   final bool busy;
-  final String restaurantName;
   final VoidCallback onNavigate;
   final VoidCallback onCall;
   final VoidCallback onPickUp;
@@ -733,27 +767,30 @@ class _CourseCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 14),
-            if (c.stage == CourseStage.onTheWay)
+            if (c.stage == CourseStage.onTheWay) ...[
               FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
                 onPressed: busy ? null : onDelivered,
                 icon: const Glyph(AppIcons.checkCircle, size: 20),
                 label: const Text('Dostarczone'),
-              )
-            else ...[
-              if (c.stage == CourseStage.preparing)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    'Kuchnia jeszcze przygotowuje. Zamówienie odbierasz w $restaurantName.',
-                    style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                  ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  backgroundColor: AppColors.error,
+                  foregroundColor: Colors.white,
                 ),
+                onPressed: busy ? null : onCancel,
+                icon: const Glyph(AppIcons.prohibit, size: 18, color: Colors.white),
+                label: const Text('Powód anulacji zamówienia'),
+              ),
+            ] else ...[
               if (needsVehicle)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    'Najpierw wybierz auto: zrób kontrolę auta na górze ekranu.',
+                    'Najpierw zrób kontrolę auta.',
                     style: text.bodySmall?.copyWith(color: StaffColors.pending, fontWeight: FontWeight.w600),
                   ),
                 ),

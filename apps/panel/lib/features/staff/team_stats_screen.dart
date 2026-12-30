@@ -14,7 +14,8 @@ String _two(int n) => n.toString().padLeft(2, '0');
 String _hours(int seconds) => '${seconds ~/ 3600}:${_two(seconds % 3600 ~/ 60)}';
 
 /// Statystyki zespołu (grupa Pracownicy): godziny, zmiany, rachunki, sprzedaż, pozycje, kursy, goście (i pominięcia
-/// liczby gości), napiwki gotówką i kartą oraz zarobek na osobę: dziś, 7 i 14 dni albo bieżący miesiąc.
+/// liczby gości) i zarobek na osobę: dziś, 7 i 14 dni albo bieżący miesiąc. Napiwki są tylko w Rozliczeniu kelnerów
+/// (30.12.2026, prośba użytkownika).
 /// Uprawnienie „Statystyki”, zarobki i udział wypłat w obrocie tylko z uprawnieniem „Pracownicy”.
 class TeamStatsScreen extends ConsumerStatefulWidget {
   const TeamStatsScreen({super.key});
@@ -147,16 +148,6 @@ class _TeamStatsScreenState extends ConsumerState<TeamStatsScreen> {
                         ],
                         Expanded(
                           child: StatTile(
-                            label: 'Napiwki',
-                            value: Fmt.price(summary.tipsCashGrosze + summary.tipsCardGrosze),
-                            hint: 'gotówka ${Fmt.price(summary.tipsCashGrosze)} · karta ${Fmt.price(summary.tipsCardGrosze)}',
-                            icon: AppIcons.handCoins,
-                            color: TileColors.green,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: StatTile(
                             label: 'Goście przy stolikach',
                             value: '${summary.guests}',
                             hint: summary.skipped == 0
@@ -216,7 +207,6 @@ class _HeaderRow extends StatelessWidget {
           cell('Pozycje'),
           cell('Kursy'),
           cell('Goście'),
-          cell('Napiwki'),
           if (pay) SizedBox(width: _column + 30, child: Text('Zarobek', textAlign: TextAlign.end, style: style)),
           SizedBox(width: _column + 60, child: Text('Sprzedaż', textAlign: TextAlign.end, style: style)),
         ],
@@ -275,25 +265,6 @@ class _MemberRow extends StatelessWidget {
                   Text(
                     'pominięte: ${s.guestsSkipped}',
                     style: text.bodySmall?.copyWith(color: const Color(0xFFD99A15), fontFeatures: _tabular),
-                  ),
-              ],
-            ),
-          ),
-          // Napiwki z płatności, które przyjął: gotówką i kartą.
-          SizedBox(
-            width: _column,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  s.tipsCashGrosze + s.tipsCardGrosze == 0 ? '—' : Fmt.price(s.tipsCashGrosze + s.tipsCardGrosze),
-                  style: value?.copyWith(color: s.tipsCashGrosze + s.tipsCardGrosze == 0 ? AppColors.textMuted : null),
-                ),
-                if (s.tipsCashGrosze + s.tipsCardGrosze > 0)
-                  Text(
-                    'got. ${Fmt.price(s.tipsCashGrosze)} · karta ${Fmt.price(s.tipsCardGrosze)}',
-                    textAlign: TextAlign.end,
-                    style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular, fontSize: 11),
                   ),
               ],
             ),

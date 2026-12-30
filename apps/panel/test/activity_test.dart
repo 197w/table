@@ -22,6 +22,8 @@ void main() {
     });
     expect(pay.title, 'Płatność · Stolik 2');
     expect(pay.detail, contains('kartą'));
+    // Napiwki widać tylko w Rozliczeniu kelnerów (30.12.2026).
+    expect(pay.detail, isNot(contains('napiwek')));
     expect(pay.detail, contains('przyjął(a) Marek'));
     expect(pay.group, ActivityGroup.bills);
 

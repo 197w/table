@@ -515,7 +515,10 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   zamiast „Zarezerwuj stolik” (`RestaurantDetail.bookingEnabled`). Zakładki Table for employees zostają.
 - Management (0048–0050): Podsumowanie dnia (`panel_day_summary`, uprawnienie `day_close`): sprzedaż według płatności
   (gotówka, karta z terminala, karta online z aplikacji i zadatki, inne), rabaty, raport dobowy z kasy fiskalnej
-  (napiwków tu nie pokazujemy, są w statystykach zespołu;
+  (napiwków tu nie pokazujemy; od 30.12.2026, prośba użytkownika: „napiwki mają nie być w ogóle widoczne oprócz
+  rozliczenia kelnerów”, widać je tylko w Rozliczenia → Kelnerzy i przy przyjmowaniu płatności. Zniknęły
+  z Podsumowania dnia, Historii zamówień, statystyk zespołu, Logów, Eksportu i statystyk TableDev. Obrót i średni
+  rachunek nigdy ich nie zawierały (`private.day_summary`: pozycje + dostawa − rabat);
   różnica między kartami z terminali a kartami w panelu przechodzi na gotówkę: mniej na terminalach = „Powinno być”
   więcej o tę kwotę i odwrotnie, z wyjaśnieniem; na górze baner z niezamkniętymi zamówieniami z tego dnia
   albo wcześniejszych i „Sprawdź”). Od 8.11.2026 (prośba użytkownika: „Prostszy, jedna kolumna”, `day_screen.dart`)
@@ -576,8 +579,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   z panelu). Petty cash wchodzi do „Do koperty” (− wydatki z kasy, + wpłaty do kasy). „Gotówka w kasie”: Do koperty
   + „Na następny dzień” (Ustawienia lokalu → Podsumowanie dnia, `restaurant_day_settings.cash_float_grosze`, osobna
   tabela, bo kolumny `restaurants` czytają goście; `panel_day_settings`, `panel_set_cash_float` tylko kierownik
-  i właściciel; zakończony dzień pamięta swoją) = „Powinno być” (`cashShouldBe`), napiwki gotówką poza nim
-  („wyjmij je przed liczeniem”). Górny kafel „Gotówka w kasie” pokazuje różnicę (policzona − powinno być).
+  i właściciel; zakończony dzień pamięta swoją) = „Powinno być” (`cashShouldBe`). Górny kafel „Gotówka w kasie” pokazuje różnicę (policzona − powinno być).
   Od 21.12.2026 (prośba użytkownika: „usuń opcję zostawienie gotówki w kasie na następny dzień”) nie ma gotówki na
   następny dzień: „Powinno być” = „Do koperty” (`EnvelopeCash.total`), bez `cashShouldBe`, wiersza „+ Na następny
   dzień”, ustawienia i wiersza w Eksporcie. `cash_float_grosze`, `panel_set_cash_float` i `cash_float` w odpowiedziach
@@ -888,7 +890,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (`panel_takeaway_assign`) i łączenie w kurs (`panel_takeaway_merge`) z panelu, oddanie od innego dostawcy
   (`staff_delivery_handover`, automatycznie tylko do dostawcy z autem), a odebrać kursu nie może
   (`staff_delivery_pickup`; w telefonie „Odebrałem” wyłączone z „Najpierw wybierz auto”). `panel_couriers` zwraca
-  `has_vehicle`: w Dostawach dostawca bez auta jest na czerwono „bez auta” i nie da się go wybrać. Zdjęcia: image_picker 1280 px,
+  `has_vehicle`: w Dostawach dostawca bez auta jest na czerwono „bez auta” i nie da się go wybrać.
+  „Bez zdjęć” (0129, 30.12.2026, prośba użytkownika: „dodaj nowy status w dostawach Bez zdjęć, jeśli pracownik ma taki
+  status, to możesz przydzielić go do kursu”): dostawca z autem przypisanym na dziś (`vehicle_days`), który nie zrobił
+  jeszcze kontroli. `private.vehicle_assigned` (kontrola albo auto na dziś) decyduje o ręcznym przypisaniu, łączeniu,
+  oddaniu kursu i „Odebrałem”; automatyczna kolejka dalej bierze tylko osoby z kontrolą (`vehicle_ready`).
+  `panel_couriers.photos` i `Courier.photos`, w telefonie `VehicleStatus.canTake` (`can_take`), a karta kontroli
+  zostaje jako przypomnienie. Zdjęcia: image_picker 1280 px,
   jakość 72, prywatny zasobnik `vehicle-photos` (`{lokal}/{auto}/{dzień}/...jpg`, `private.can_use_vehicle_photos`).
   Telefon: `vehicle_check.dart` (`VehicleCheckScreen`), otwiera się po zeskanowaniu kodu i przy „Zakończ zmianę”,
   karta przypomnienia w Dostawach. Panel: „Szczegóły” w wierszu pojazdu i kliknięcie wiersza otwierają jedno okno
@@ -941,9 +949,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   a w karcie klienta widać firmę z NIP-em i adres (`panel_customers` zwraca `company`, `nip`, `address`). Notatki o kliencie: `customer_notes` (RLS: tylko obsługa lokalu,
   `has_staff_role`; goście ich nie widzą), `panel_add_customer_note`, `panel_delete_customer_note`, wspólny widżet
   `NotesView` (`shared/notes_view.dart`, Enter dodaje). Statystyki zespołu (`/zespol`, uprawnienie `stats`):
-  `panel_team_stats` (godziny, zmiany, rachunki, pozycje, kursy, goście i pominięcia liczby gości, napiwki gotówką
-  i kartą z `order_payments.member_id`, zarobek ze stawką widoczną od razu, sprzedaż na osobę) i `panel_team_summary`
-  (obrót lokalu, goście, pominięcia, napiwki; kafel „Wypłaty z obrotu” = wynagrodzenia brutto / obrót); okres
+  `panel_team_stats` (godziny, zmiany, rachunki, pozycje, kursy, goście i pominięcia liczby gości, zarobek ze stawką widoczną od razu, sprzedaż na osobę) i `panel_team_summary`
+  (obrót lokalu, goście, pominięcia; kafel „Wypłaty z obrotu” = wynagrodzenia brutto / obrót); okres
   Dzisiaj / 7 dni / 14 dni / W tym miesiącu (`TeamPeriod`, `p_from` albo `p_days` albo `p_month`).
 - Opinie (Baza klientów → Opinie, `reviews_screen.dart`; od 03.12.2026 w nowym układzie, prośba użytkownika):
   `SidePanel` z wyszukiwaniem (gość, treść, odpowiedź) i filtrami Odpowiedź, Weryfikacja i Ocena kuchni zamiast
@@ -1473,6 +1480,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   jego dostarczone, `orders.courier_returned_at`, wraca do kolejki); do tego czasu kolejka liczy go jako zajętego
   (`courier_queue.busy`, tylko dostawy z bieżącej zmiany), a Table for employees pokazuje „Wracasz do lokalu”
   (`staff_deliveries.returning`). Zakończone dziś (`TakeawayOrder.done`) to dostawa po powrocie kierowcy.
+  Od 30.12.2026 (0129, prośba użytkownika: „zmień nazwę z W przygotowaniu na Oczekujące; w Oczekujące nie możesz użyć
+  Edytuj; kliknięcie Edytuj w Gotowe i w drodze cofa kurs do Oczekujące, po zaakceptowaniu edycji wraca”): kolumna
+  nazywa się „Oczekujące” (`TakeawayStage.accepted`), nie ma w niej „Edytuj”, a kierowcę wybiera się od razu
+  (`canChooseCourier`, zastępuje `canEditInPreparation` i zasadę „tylko w edycji” wyżej): przycisk „Wybierz kierowcę”
+  z napisem „Czeka na wolnego dostawcę” obok, na liście tylko osoby na zmianie i z autem (`Courier.selectable`),
+  „Połącz z inną dostawą” też tutaj. `panel_takeaway_edit` zapamiętuje skąd (`orders.edit_restore`: etap, godzina
+  odebrania, kierowca), a „Zatwierdź” (`panel_takeaway_ready`) oddaje cały kurs na miejsce: „w drodze” z tą samą
+  godziną, gdy kierowca się nie zmienił, inaczej „gotowe” do odebrania od nowa.
   „Edytuj · jeszcze 3 min” na kursie gotowym albo w drodze przez 5 minut od „Gotowe” (`ready_at`,
   `TakeawayOrder.editableUntil`, prośba: „Edytuj z limitem 5 minut: zmiana kierowcy i dołączenie dostawy, zamówienie
   wraca do W przygotowaniu i jest żółte”): `panel_takeaway_edit` cofa kurs (z innymi z kursu) do `accepted`
@@ -1486,6 +1501,13 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   rozwiązany” (`staff_delivery_problem_clear`). Panel: dźwięk, powiadomienie na 30 s z „Pokaż” i systemowe w tle
   (`ReservationAlerts.onDeliveryProblem`), kropka na Dostawach, na karcie czerwony pasek „PROBLEM: …” z dostawcą,
   godziną i opisem oraz „Rozwiązane” (`panel_delivery_problem_resolve`).
+  „Powód anulacji zamówienia” (0129, 30.12.2026, prośba użytkownika: „przycisk czerwony, tam wybierasz powód, dlaczego
+  nie dostarczyłeś dostawy, np. wypadek, klient nie otworzył drzwi, brak kontaktu”): w Table for employees przy kursie
+  „W drodze” pod „Dostarczone”. Powody `DeliveryProblemReason.cancelReasons` (wszystkie poza opóźnieniem; „Inny powód”
+  wymaga opisu), potem potwierdzenie. `staff_delivery_cancel` anuluje zamówienie (`reject_reason` „Nie dostarczono: …”
+  widzi też gość), zapisuje `delivery_problems` z `resolved_how = 'undelivered'` i zostawia dostawcę przy zamówieniu:
+  w panelu czerwona karta „NIEDOSTARCZONE” z powodem i „{kierowca} w lokalu” (`TakeawayOrder.undelivered`), a kolejka
+  liczy go jako zajętego do powrotu. Dania zostają wydane (jedzenie zrobione), rachunek nie wchodzi do obrotu.
   Od paczki 3 „Dostawy” pokazują tylko dostawy, a odbiór osobisty ma zakładkę „Odbiór” w grupie Zamówienia (ten sam
   `DeliveriesScreen(kind: OrderKind.pickup)`: telefon, imię, godzina złożenia albo na którą, dania, kwota, opłacone;
   „Pokaż” w powiadomieniu otwiera właściwą zakładkę).
@@ -1583,7 +1605,9 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   (`KitchenReservationAlertsNotifier`, preferencja lokalna; wyłączone wyciszają `ReservationAlerts` na ekranie kuchni,
   `kitchenSilent`). Pełny ekran chowa menu. Nowy bilecik dzwoni. Zamówienia na godzinę czekają w pasku
   „Zaplanowane” po prawej (tylko gdy są; godzina wejścia do kuchni, bez odliczania), o swojej porze przechodzą
-  do bilecików (dzwonią) z paskiem „NA GODZINĘ · odbiór/u klienta HH:MM”. Kompletowanie pokazuje je dopiero wtedy.
+  do bilecików (dzwonią) z paskiem „NA GODZINĘ · odbiór/u klienta HH:MM”. Od 30.12.2026 (prośba użytkownika:
+  „czasówki w kuchni niech pokazują się tego dnia, w którym jest czasówka, a nie te, które są na jutro”) pasek pokazuje
+  tylko dzień zamówienia według zamknięcia dnia lokalu, a tuż po północy na 3 godziny przed (`KitchenTicket.plannedAt`). Kompletowanie pokazuje je dopiero wtedy.
 - Kompletowanie (dawniej Wydanie; `/wydanie`, `features/serving`, uprawnienie `serving`, grupa Zamówienia; w 0042 dostały je stanowiska
   z `orders`): karty stolików z daniami gotowymi z kuchni (najdłużej czekające pierwsze, żółte po 2 min, czerwone
   po 4 min), stuknięcie pozycji albo „Wydane” wywołuje `panel_serve_items` (ready → served, `p_undo` cofa),
@@ -1888,7 +1912,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   12 miesięcy i Pro zostają dla wszystkich. Zakładka Lokale (uprawnienie `stats`, `dev_restaurant_stats(dni,
   przykładowe)`, dni w strefie Europe/Warsaw): dziś / 7 / 30 / 90 dni; lokale (widoczne, zweryfikowane, czekają,
   Pro, Free, nowe, z dostawą, miasta), obrót dziś i w okresie (opłacone zamówienia, suma pozycji bez anulowanych,
-  bez opłat za dostawę i rabatów), średni rachunek, na lokal, dziennie, napiwki, rodzaje zamówień, karta online,
+  bez opłat za dostawę i rabatów), średni rachunek, na lokal, dziennie, anulowane, rodzaje zamówień, karta online,
   rezerwacje, opinie, wykres dzień po dniu, 10 najlepszych lokali, miasta. Lokale przykładowe (`is_example`) tylko
   po zaznaczeniu „Licz lokale przykładowe”. Test: `apps/dev/test/table_dev_test.dart` („statystyki: …”
   i „statystyki w najmniejszym oknie…”).

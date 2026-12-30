@@ -932,17 +932,11 @@ class _DayReportState extends ConsumerState<_DayReport> {
     final cashDiff = countedCash == null || shouldBe == null ? null : countedCash - shouldBe;
     final fromCounts = _counts.isNotEmpty && cashCountsTotal(_counts) == countedCash;
 
-    final cashHelp = [
-      'Powinno być = Do koperty. Petty cash licz osobno.',
-      if (s.tipsCashGrosze > 0)
-        'Napiwki gotówką (${Fmt.price(s.tipsCashGrosze)}) nie są wliczone: wyjmij je z kasy przed liczeniem.',
-    ].join('\n');
+    const cashHelp = 'Powinno być = Do koperty. Petty cash licz osobno.';
     final envelopeHelp = [
       'Płatności gotówką = raport dobowy minus terminale, płatności online oraz przelewy i inne.',
       'Do koperty = płatności gotówką minus korekta sprzedaży, zasilenie petty cash i kaucja.',
       if (terminals == null || online == null) 'Bez wpisanych terminali i płatności online liczą się kwoty z panelu.',
-      if (s.tipsCardGrosze > 0)
-        'W terminalach są napiwki kartą (${Fmt.price(s.tipsCardGrosze)}), więc o tyle mniej jest do koperty.',
     ].join('\n');
 
     final tiles = _Tiles([
@@ -1039,7 +1033,7 @@ class _DayReportState extends ConsumerState<_DayReport> {
               icon: AppIcons.creditCard,
               title: 'Terminale płatnicze',
               chip: _DiffChip(expected: s.expectedCardGrosze, actual: terminals, empty: 'Wpisz terminale'),
-              help: 'Płatności kartą z napiwkami. Do koperty liczy się kwota z terminali, a bez niej karty z panelu.',
+              help: 'Do koperty liczy się kwota z terminali, a bez niej karty z panelu.',
               children: [
                 for (final (i, (name, amount)) in _terminals.indexed)
                   Padding(
@@ -1185,12 +1179,6 @@ class _DayReportState extends ConsumerState<_DayReport> {
                   _MoneyField(controller: _cash, onChanged: _changed, enabled: editable),
                   sub: fromCounts ? 'Z nominałów.' : null,
                 ),
-                if (s.tipsCashGrosze > 0)
-                  _Line(
-                    'Napiwki gotówką',
-                    _Amount(Fmt.price(s.tipsCashGrosze)),
-                    sub: 'Poza „Powinno być”: wyjmij je przed liczeniem.',
-                  ),
                 if (editable || _counts.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,

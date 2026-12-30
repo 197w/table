@@ -51,7 +51,12 @@ class VehicleStatus {
     this.startDone = false,
     this.endDone = false,
     this.startVehicleId,
-  });
+    bool? canTake,
+  }) : canTake = canTake ?? startDone;
+
+  /// Mogę brać kursy: kontrola auta zrobiona albo lokal przypisał mi auto na dziś („Bez zdjęć” w Dostawach panelu,
+  /// 0129, 30.12.2026, prośba użytkownika). Zdjęcia można wtedy zrobić później.
+  final bool canTake;
 
   /// Lokal ma flotę, a ja rozwożę: przed pierwszym kursem i na koniec zmiany kontrola auta.
   final bool required;
@@ -66,6 +71,9 @@ class VehicleStatus {
   final String? startVehicleId;
 
   bool get needsStart => required && onShift && !startDone;
+
+  /// Bez auta nie odbiorę kursu.
+  bool get needsVehicle => required && onShift && !canTake;
   bool get needsEnd => required && onShift && startDone && !endDone;
 
   CheckVehicle? vehicle(String? id) => vehicles.where((v) => v.id == id).firstOrNull;
@@ -78,6 +86,7 @@ class VehicleStatus {
       vehicleId: j['vehicle_id'] as String?,
       startDone: start != null,
       endDone: j['end'] != null,
+      canTake: j['can_take'] as bool?,
       startKm: (start?['odometer_km'] as num?)?.toInt(),
       startVehicleId: start?['vehicle_id'] as String?,
       vehicles: [for (final v in j['vehicles'] as List? ?? const []) CheckVehicle.fromJson(v as Map<String, dynamic>)],

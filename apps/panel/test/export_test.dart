@@ -69,10 +69,11 @@ void main() {
     expect(sales.first, contains('Brutto 23%;Netto 23%;VAT 23%;Brutto 8%'));
     // Starszy rachunek bez listy płatności: cała kwota gotówką.
     expect(sales[1], contains('Sala;11;'));
-    expect(sales[1], endsWith(';184,50;184,50;0,00;0,00;0,00;0,00'));
+    expect(sales[1], endsWith(';184,50;184,50;0,00;0,00;0,00'));
     expect(sales[2], contains('Dostawa;#7;'));
-    expect(sales[2], endsWith(';59,00;29,00;30,00;0,00;0,00;3,00'));
+    expect(sales[2], endsWith(';59,00;29,00;30,00;0,00;0,00'));
     expect(sales[3], startsWith('Razem;;2 rachunków;'));
+    expect(sales.join(), isNot(contains('Napiw')));
     final daily = dailyCsv(month).split('\r\n');
     expect(daily.length, 3); // nagłówek, jeden dzień i pusty koniec po ostatnim wierszu
     expect(daily[1], startsWith('2026-10-02;2;'));

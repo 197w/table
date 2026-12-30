@@ -393,8 +393,9 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
           (t) => t.items.any((i) => i.status != OrderItemStatus.cancelled && !_isDone(i)),
         )
         .toList();
-    // Zamówienia na godzinę czekają w pasku „Zaplanowane”, dopóki nie przyjdzie ich pora.
-    final upcoming = [for (final t in all) if (t.upcomingAt(now)) t];
+    // Zamówienia na godzinę czekają w pasku „Zaplanowane”, dopóki nie przyjdzie ich pora. Tylko dzisiejsze.
+    final close = ref.watch(dayCloseProvider);
+    final upcoming = [for (final t in all) if (t.plannedAt(now, close)) t];
     final tickets = [for (final t in all) if (!t.upcomingAt(now)) t];
     _visible = tickets;
     final pendingItems = tickets.fold<int>(
@@ -778,13 +779,7 @@ class _PlannedPanel extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-            child: Text(
-              'Wejdą do kuchni o tej godzinie.',
-              style: text.titleSmall?.copyWith(color: AppColors.textMuted),
-            ),
-          ),
+          const SizedBox(height: 8),
           Expanded(
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),

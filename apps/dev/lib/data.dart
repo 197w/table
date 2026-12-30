@@ -1312,7 +1312,6 @@ class DevRestaurantStats {
     this.pickupOrders = 0,
     this.online = 0,
     this.onlineOrders = 0,
-    this.tips = 0,
     this.cancelled = 0,
     this.reservations = 0,
     this.reservationGuests = 0,
@@ -1353,7 +1352,6 @@ class DevRestaurantStats {
   final int pickupOrders;
   final int online;
   final int onlineOrders;
-  final int tips;
   final int cancelled;
   final int reservations;
   final int reservationGuests;
@@ -1396,7 +1394,6 @@ class DevRestaurantStats {
     pickupOrders: _int(j['pickup_orders']),
     online: _int(j['online']),
     onlineOrders: _int(j['online_orders']),
-    tips: _int(j['tips']),
     cancelled: _int(j['cancelled']),
     reservations: _int(j['reservations']),
     reservationGuests: _int(j['reservation_guests']),
