@@ -9,8 +9,10 @@ import 'package:table_panel/data/models.dart';
 import 'package:table_panel/data/providers.dart';
 import 'package:table_panel/data/repository.dart';
 import 'package:table_panel/data/restaurant_location.dart';
+import 'package:table_panel/data/vehicle_check_setting.dart';
 import 'package:table_panel/features/profile/delivery_fee_card.dart';
 import 'package:table_panel/features/profile/profile_screen.dart';
+import 'package:table_panel/shared/panel_widgets.dart';
 
 class _Repo implements PanelRepository {
   final updates = <Map<String, dynamic>>[];
@@ -20,6 +22,21 @@ class _Repo implements PanelRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// „Kontrola auta” w bazie.
+class _VehicleCheck implements VehicleCheckSettingRepository {
+  bool value = true;
+  bool fail = false;
+
+  @override
+  Future<bool> enabled(String restaurantId) async => value;
+
+  @override
+  Future<void> setEnabled(String restaurantId, {required bool enabled}) async {
+    if (fail) throw const AppFailure('Nie masz uprawnień do tej operacji.');
+    value = enabled;
+  }
 }
 
 /// Bez sieci: adresu nie ma w bazie adresów.
@@ -52,7 +69,12 @@ RestaurantProfile _profile({List<DeliveryFeeTier> tiers = const []}) => Restaura
   delivery: DeliverySettings(deliveryEnabled: true, pickupEnabled: true, feeGrosze: 800, feeTiers: tiers),
 );
 
-Future<_Repo> _open(WidgetTester tester, {SettingsCategory? category, List<DeliveryFeeTier> tiers = const []}) async {
+Future<_Repo> _open(
+  WidgetTester tester, {
+  SettingsCategory? category,
+  List<DeliveryFeeTier> tiers = const [],
+  _VehicleCheck? vehicleCheck,
+}) async {
   await tester.runAsync(() async {
     final loader = FontLoader('packages/table_core/Geist');
     for (final weight in ['Regular', 'Medium', 'SemiBold']) {
@@ -74,6 +96,7 @@ Future<_Repo> _open(WidgetTester tester, {SettingsCategory? category, List<Deliv
         exceptionsProvider('r1').overrideWith((ref) async => const []),
         restaurantLocationProvider('r1').overrideWith((ref) async => null),
         addressFinderProvider.overrideWithValue(_NoAddress()),
+        vehicleCheckSettingRepositoryProvider.overrideWithValue(vehicleCheck ?? _VehicleCheck()),
         ownerDetailsProvider('r1').overrideWith((ref) async => const OwnerDetails(ownerName: 'Anna Nowak')),
       ],
       child: MaterialApp(
@@ -96,6 +119,7 @@ void main() {
     expect(SettingsCategory.reservations.match('zadatek'), 'Zadatek');
     expect(SettingsCategory.reservations.match('najwieksza'), 'Największa grupa');
     expect(SettingsCategory.delivery.match('glovo'), 'Glovo');
+    expect(SettingsCategory.delivery.match('kontrola auta'), 'Kontrola auta');
     expect(SettingsCategory.venue.match('zadatek'), isNull);
   });
 
@@ -177,6 +201,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Glovo'), findsOneWidget);
     expect(find.text('Rezerwacje'), findsNothing);
+  });
+
+  // 0131, 30.12.2026, prośba użytkownika.
+  testWidgets('kontrola auta dla dostawców: wyłączenie zapisuje się od razu, błąd wraca do poprzedniego', (tester) async {
+    final check = _VehicleCheck();
+    await _open(tester, category: SettingsCategory.delivery, vehicleCheck: check);
+    final row = find.ancestor(of: find.text('Kontrola auta'), matching: find.byType(SettingsRow));
+    final toggle = find.descendant(of: row, matching: find.byType(Switch));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(check.value, isFalse);
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+
+    check.fail = true;
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(check.value, isFalse);
+    expect(tester.widget<Switch>(toggle).value, isFalse);
   });
 
   testWidgets('opłata według km: gotowe strefy, dodanie strefy i zapis', (tester) async {

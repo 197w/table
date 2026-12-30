@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,7 +14,7 @@ const _tabular = [FontFeature.tabularFigures()];
 
 /// Pojazd do wyboru w kontroli auta.
 class CheckVehicle {
-  const CheckVehicle({required this.id, required this.name, required this.kind, this.plate, this.lastKm, this.takenBy});
+  const CheckVehicle({required this.id, required this.name, required this.kind, this.plate, this.lastKm});
 
   final String id;
   final String name;
@@ -21,9 +23,6 @@ class CheckVehicle {
 
   /// Ostatnio wpisany przebieg (km).
   final int? lastKm;
-
-  /// Kto ma to auto dziś (inna osoba).
-  final String? takenBy;
 
   /// Auto i skuter mają licznik, rower nie musi.
   bool get needsOdometer => kind == 'car' || kind == 'scooter';
@@ -36,7 +35,6 @@ class CheckVehicle {
     kind: j['kind'] as String? ?? 'car',
     plate: j['plate'] as String?,
     lastKm: (j['last_km'] as num?)?.toInt(),
-    takenBy: j['taken_by'] as String?,
   );
 }
 
@@ -51,6 +49,8 @@ class VehicleStatus {
     this.startDone = false,
     this.endDone = false,
     this.startVehicleId,
+    this.assigned = false,
+    this.photosRequired = true,
     bool? canTake,
   }) : canTake = canTake ?? startDone;
 
@@ -61,7 +61,15 @@ class VehicleStatus {
   /// Lokal ma flotę, a ja rozwożę: przed pierwszym kursem i na koniec zmiany kontrola auta.
   final bool required;
   final bool onShift;
+
+  /// Auta do wyboru. Baza nie podaje aut, którymi dziś jeździ ktoś inny (0131, 30.12.2026, prośba użytkownika).
   final List<CheckVehicle> vehicles;
+
+  /// Auto przypisał lokal na komputerze: telefon go nie wybiera, wystarczy wpisać licznik (0131, prośba użytkownika).
+  final bool assigned;
+
+  /// Następna kontrola wymaga czterech zdjęć. Przy aucie przypisanym przez lokal są nieobowiązkowe.
+  final bool photosRequired;
 
   /// Auto przypisane mi na dziś (Grafik albo Dostawy w panelu).
   final String? vehicleId;
@@ -76,6 +84,9 @@ class VehicleStatus {
   bool get needsVehicle => required && onShift && !canTake;
   bool get needsEnd => required && onShift && startDone && !endDone;
 
+  /// Auto przypisane na komputerze (null: wybiera dostawca).
+  CheckVehicle? get assignedVehicle => assigned ? vehicle(vehicleId) : null;
+
   CheckVehicle? vehicle(String? id) => vehicles.where((v) => v.id == id).firstOrNull;
 
   factory VehicleStatus.fromJson(Map<String, dynamic> j) {
@@ -87,6 +98,8 @@ class VehicleStatus {
       startDone: start != null,
       endDone: j['end'] != null,
       canTake: j['can_take'] as bool?,
+      assigned: j['assigned'] == true,
+      photosRequired: j['photos_required'] != false,
       startKm: (start?['odometer_km'] as num?)?.toInt(),
       startVehicleId: start?['vehicle_id'] as String?,
       vehicles: [for (final v in j['vehicles'] as List? ?? const []) CheckVehicle.fromJson(v as Map<String, dynamic>)],
@@ -94,7 +107,10 @@ class VehicleStatus {
   }
 }
 
+/// Odświeża się sam, bo auto może w każdej chwili przypisać lokal na komputerze.
 final vehicleStatusProvider = FutureProvider.autoDispose.family<VehicleStatus, String>((ref, memberId) async {
+  final timer = Timer(const Duration(seconds: 15), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
   final json = await Supabase.instance.client.rpc<Map<String, dynamic>>(
     'staff_vehicle_status',
     params: {'p_member_id': memberId},
@@ -104,6 +120,7 @@ final vehicleStatusProvider = FutureProvider.autoDispose.family<VehicleStatus, S
 
 /// Kontrola auta: wybór auta, przebieg z licznika i cztery zdjęcia dookoła (przód, tył, boki). Zdjęcia są
 /// zmniejszane w telefonie (najdłuższy bok 1280 px, JPEG), więc ważą zwykle 150–300 KB i nadal widać rysy.
+/// Auto przypisane przez lokal na komputerze jest już wybrane i wystarczy licznik, zdjęcia są nieobowiązkowe (0131).
 class VehicleCheckScreen extends ConsumerStatefulWidget {
   const VehicleCheckScreen({super.key, required this.job, required this.end});
 
@@ -176,8 +193,13 @@ class _VehicleCheckScreenState extends ConsumerState<VehicleCheckScreen> {
     }
   }
 
+  /// Na koniec zmiany to samo auto co na początku; na początku auto przypisane przez lokal, a bez niego wybrane.
+  CheckVehicle? _vehicleOf(VehicleStatus status) => widget.end
+      ? status.vehicle(status.startVehicleId)
+      : status.assignedVehicle ?? status.vehicle(_vehicleId ?? status.vehicleId);
+
   Future<void> _save(VehicleStatus status) async {
-    final vehicle = status.vehicle(_vehicleId);
+    final vehicle = _vehicleOf(status);
     final km = _kmValue;
     String? problem;
     if (vehicle == null) {
@@ -186,7 +208,7 @@ class _VehicleCheckScreenState extends ConsumerState<VehicleCheckScreen> {
       problem = 'Wpisz przebieg z licznika.';
     } else if (km != null && vehicle.lastKm != null && km < vehicle.lastKm!) {
       problem = 'Przebieg jest mniejszy niż ostatnio wpisany (${vehicle.lastKm} km). Sprawdź licznik.';
-    } else if (_photos.length < _sides.length) {
+    } else if (status.photosRequired && _photos.length < _sides.length) {
       problem = 'Zrób wszystkie cztery zdjęcia: przód, tył i oba boki.';
     }
     if (problem != null) {
@@ -199,7 +221,7 @@ class _VehicleCheckScreenState extends ConsumerState<VehicleCheckScreen> {
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final day = DateTime.now().toIso8601String().substring(0, 10);
       final paths = <String>[];
-      for (var i = 0; i < _sides.length; i++) {
+      for (final i in _photos.keys.toList()..sort()) {
         final path = '${widget.job.restaurantId}/${vehicle!.id}/$day/$stamp-${widget.end ? 'koniec' : 'start'}-$i.jpg';
         await storage.uploadBinary(
           path,
@@ -254,15 +276,19 @@ class _VehicleCheckScreenState extends ConsumerState<VehicleCheckScreen> {
         loading: () => const CardsSkeleton(count: 2, tile: false),
         error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(vehicleStatusProvider(widget.job.memberId))),
         data: (status) {
-          // Na koniec zmiany to samo auto co na początku; na początku auto z Grafiku, jeśli jest.
-          _vehicleId ??= widget.end ? status.startVehicleId : status.vehicleId;
-          final vehicle = status.vehicle(_vehicleId);
+          final vehicle = _vehicleOf(status);
           if (status.vehicles.isEmpty) {
-            return const MessageView(
-              icon: AppIcons.car,
-              title: 'Lokal nie ma aut we Flocie',
-              message: 'Kontrola auta nie jest potrzebna.',
-            );
+            return status.required
+                ? const MessageView(
+                    icon: AppIcons.car,
+                    title: 'Wszystkie auta są dziś zajęte',
+                    message: 'Poproś o przypisanie auta na komputerze.',
+                  )
+                : const MessageView(
+                    icon: AppIcons.car,
+                    title: 'Lokal nie ma aut we Flocie',
+                    message: 'Kontrola auta nie jest potrzebna.',
+                  );
           }
           return ContentWidth(
             child: ListView(
@@ -270,18 +296,16 @@ class _VehicleCheckScreenState extends ConsumerState<VehicleCheckScreen> {
               children: [
                 const SizedBox(height: 16),
                 const SectionHeader('Auto', top: 0),
-                if (widget.end && vehicle != null)
+                if (vehicle != null && (widget.end || status.assigned))
                   Text(vehicle.label, style: text.titleMedium)
                 else
                   DropdownButtonFormField<String>(
                     initialValue: vehicle?.id,
+                    // Długa nazwa z rejestracją skraca się zamiast wychodzić poza pole.
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Którym autem jeździsz'),
                     items: [
-                      for (final v in status.vehicles)
-                        DropdownMenuItem(
-                          value: v.id,
-                          child: Text(v.takenBy == null ? v.label : '${v.label} (dziś: ${v.takenBy})'),
-                        ),
+                      for (final v in status.vehicles) DropdownMenuItem(value: v.id, child: Text(v.label, overflow: TextOverflow.ellipsis)),
                     ],
                     onChanged: (v) => setState(() => _vehicleId = v),
                   ),
@@ -300,7 +324,7 @@ class _VehicleCheckScreenState extends ConsumerState<VehicleCheckScreen> {
                     ),
                   ),
                 ],
-                const SectionHeader('Zdjęcia dookoła'),
+                SectionHeader(status.photosRequired ? 'Zdjęcia dookoła' : 'Zdjęcia dookoła (opcjonalnie)'),
                 GridView.count(
                   crossAxisCount: 2,
                   shrinkWrap: true,
@@ -377,7 +401,7 @@ class _PhotoSlot extends StatelessWidget {
                     color: done ? AppColors.accent : AppColors.text,
                   ),
                   const SizedBox(width: 6),
-                  Text(label, style: text.labelLarge),
+                  Flexible(child: Text(label, style: text.labelLarge)),
                 ],
               ),
             ),

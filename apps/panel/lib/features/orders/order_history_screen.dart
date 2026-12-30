@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_core/table_core.dart';
 
+import '../../data/cancel_reasons.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_widgets.dart';
@@ -155,6 +156,14 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
     final labels = {for (final t in tables) ?t.id: '${t.isSeat ? 'Miejsce' : 'Stolik'} ${t.label}'};
     String labelOf(PanelOrder o) => o.takeawayLabel ?? labels[o.tableId] ?? 'Bez stolika';
     final all = async.value ?? const <PanelOrder>[];
+    // Powody mają tylko dostawy i odbiory; bez odpowiedzi z bazy zostaje samo „Anulowany”.
+    final cancelledIds = [
+      for (final o in all)
+        if (o.isCancelled && o.kind != OrderKind.dineIn) o.id,
+    ]..sort();
+    final reasons = cancelledIds.isEmpty
+        ? const <String, CancelReason>{}
+        : ref.watch(cancelReasonsProvider(cancelledIds.join(','))).value ?? const <String, CancelReason>{};
 
     final panel = SidePanel(
       header: const PanelTitle(icon: AppIcons.clockBack, title: 'Historia zamówień'),
@@ -264,6 +273,7 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
                                       itemBuilder: (context, i) => _OrderRow(
                                         order: visible[i],
                                         label: labelOf(visible[i]),
+                                        reason: reasons[visible[i].id],
                                         showDate: _searching,
                                         selected: visible[i].id == _selectedId,
                                         onTap: () => setState(() => _selectedId = visible[i].id),
@@ -281,7 +291,11 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
                                       title: 'Wybierz rachunek',
                                     ),
                                   )
-                                : _OrderDetail(order: selected, label: labelOf(selected)),
+                                : _OrderDetail(
+                                    order: selected,
+                                    label: labelOf(selected),
+                                    reason: reasons[selected.id],
+                                  ),
                           ),
                         ],
                       ),
@@ -372,11 +386,15 @@ class _OrderRow extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.reason,
     this.showDate = false,
   });
 
   final PanelOrder order;
   final String label;
+
+  /// Dlaczego anulowane.
+  final CancelReason? reason;
   final bool selected;
   final VoidCallback onTap;
 
@@ -441,7 +459,9 @@ class _OrderRow extends StatelessWidget {
                       style: text.labelLarge,
                     ),
                     Text(
-                      '${_pieces(count)} · ${_paymentLabel(order)}',
+                      '${_pieces(count)} · ${reason?.label ?? _paymentLabel(order)}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: text.bodySmall?.copyWith(color: muted ? AppColors.error : AppColors.textMuted),
                     ),
                   ],
@@ -470,10 +490,11 @@ class _OrderRow extends StatelessWidget {
 }
 
 class _OrderDetail extends StatelessWidget {
-  const _OrderDetail({required this.order, required this.label});
+  const _OrderDetail({required this.order, required this.label, this.reason});
 
   final PanelOrder order;
   final String label;
+  final CancelReason? reason;
 
   static int _vatOf(int gross, int rate) => (gross * rate / (100 + rate)).round();
 
@@ -497,9 +518,18 @@ class _OrderDetail extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(child: Text(label, style: text.titleLarge)),
-                    if (order.isCancelled) Tag('ANULOWANY', color: AppColors.error),
+                    if (order.isCancelled)
+                      Tag((reason?.undelivered ?? false) ? 'NIEDOSTARCZONE' : 'ANULOWANY', color: AppColors.error),
                   ],
                 ),
+                if (reason case final reason?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 4),
+                    child: Text(
+                      'Powód: ${reason.text}',
+                      style: text.bodyLarge?.copyWith(color: AppColors.error, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                 const SizedBox(height: 2),
                 if (order.kind != OrderKind.dineIn && (order.customerName ?? order.customerCompany) != null)
                   Text(

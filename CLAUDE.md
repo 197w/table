@@ -206,7 +206,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   geolocator (pozycja dostawcy na zmianie, od 24.11.2026, 0097).
   Panel: flutter_map i latlong2 (mapa dostawców na kafelkach Mapbox, od 14.11.2026). Mapy u gościa nie ma.
 - Supabase: projekt `slcxxvcxheuxqajliuil` („Aplikacja”, eu-west-1). Migracje w `supabase/migrations`
-  (0001–0130, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
+  (0001–0131, wszystkie wdrożone). Funkcje Edge w `supabase/functions` (wdrażane przez MCP Supabase). Dane testowe: `supabase/seed.sql` (Białystok), `supabase/seed_krakow.sql` (Kraków)
   i `supabase/seed_panel.sql` (strefy i rozstawienie stolików), wszystkie wgrane.
 - Nowa kolumna `restaurants` zmieniana wprost z panelu (`updateProfile`) potrzebuje `grant update (kolumna) on public.restaurants to authenticated`: tabela ma zgody tylko na wybrane kolumny (0012, 0041).
 - Kody SMS w trybie testowym trafiają do tabeli `private.dev_sms_outbox` (hook `dev_send_sms_hook`).
@@ -482,7 +482,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   Rozliczenia (`rozliczenia`, od 21.12.2026: „Rozliczenie kelnerów”, `WaiterSettlementCard`; wcześniej
   „Podsumowanie dnia” z gotówką na następny dzień), Rezerwacje (`rezerwacje`:
   rezerwacje w aplikacji, zadatek), Dostawy (`dostawy`: dostawa i odbiór, płatność,
-  opłata za dostawę, zamówienia z aplikacji: minimalne zamówienie, obszar, limity; platformy dostaw), Pracownicy
+  opłata za dostawę, zamówienia z aplikacji: minimalne zamówienie, obszar, limity; Dostawcy: „Kontrola auta” (0131);
+  platformy dostaw), Pracownicy
   (`pracownicy`: grafik), Inwentaryzacja (`inwentaryzacja`, tylko z `inventory_edit`) i Ten komputer (`komputer`).
   Dawna zakładka „Dane lokalu” (`/lokal`) przekierowuje do kategorii Lokal, a pusty ekran Dostaw prowadzi do kategorii
   Dostawy. Po prawej jedna kolumna sekcji wybranej kategorii (do 860 px, na środku; `SettingsSection`
@@ -896,7 +897,14 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   jeszcze kontroli. `private.vehicle_assigned` (kontrola albo auto na dziś) decyduje o ręcznym przypisaniu, łączeniu,
   oddaniu kursu i „Odebrałem”; automatyczna kolejka dalej bierze tylko osoby z kontrolą (`vehicle_ready`).
   `panel_couriers.photos` i `Courier.photos`, w telefonie `VehicleStatus.canTake` (`can_take`), a karta kontroli
-  zostaje jako przypomnienie. Zdjęcia: image_picker 1280 px,
+  zostaje jako przypomnienie. Od 0131 (30.12.2026, prośby użytkownika) kontrolę auta włącza i wyłącza Ustawienia
+  lokalu → Dostawy → Dostawcy → „Kontrola auta” (`VehicleCheckCard`, zapis od razu, kierownik i właściciel;
+  `restaurant_day_settings.vehicle_check`, `panel_set_vehicle_check`, domyślnie włączona; wyłączona: telefon nie pyta
+  o auto, a dostawcy dostają kursy od razu). Telefon pokazuje tylko wolne auta: auto, które ma dziś ktoś inny, znika
+  z listy do końca jego zmiany (`private.vehicle_taken`), a baza go nie przyjmie. Auto przypisane w panelu
+  (`vehicle_days.from_panel`) jest w telefonie od razu, bez wyboru (`VehicleStatus.assignedVehicle`, odświeżane co
+  15 s): wystarczy licznik, zdjęcia są nieobowiązkowe, także na koniec zmiany, gdy na początku ich nie było
+  (`photos_required`). Test: `apps/staff/test/vehicle_assigned_test.dart`. Zdjęcia: image_picker 1280 px,
   jakość 72, prywatny zasobnik `vehicle-photos` (`{lokal}/{auto}/{dzień}/...jpg`, `private.can_use_vehicle_photos`).
   Telefon: `vehicle_check.dart` (`VehicleCheckScreen`), otwiera się po zeskanowaniu kodu i przy „Zakończ zmianę”,
   karta przypomnienia w Dostawach. Panel: „Szczegóły” w wierszu pojazdu i kliknięcie wiersza otwierają jedno okno
@@ -962,8 +970,8 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   lista oczekujących w rezerwacjach niech otwierają się z prawej i niech nakładają się na pozostałe elementy”):
   `showEndSheet` w `shared/side_panel.dart` (treść to `SideSheetFrame(end: true)`, zamyka „Zamknij”, Esc albo
   kliknięcie obok, `Navigator.pop` zwraca wynik jak w `showDialog`). Tak otwierają się składnik (`InventoryItemSheet`,
-  też „Nowy składnik” w Menu), „Popraw zmianę” i „Dopisz zmianę” (`ShiftSheet`) oraz Lista oczekujących
-  (`WaitlistSheet`); wcześniej okna na środku. Nowe okno ze szczegółami albo edycją robimy tak samo, na środku zostają
+  też „Nowy składnik” w Menu), „Popraw zmianę” i „Dopisz zmianę” (`ShiftSheet`), Lista oczekujących
+  (`WaitlistSheet`) i Pojemniki do ważenia (`InventoryContainersSheet`, edycja pojemnika nad nimi); wcześniej okna na środku. Nowe okno ze szczegółami albo edycją robimy tak samo, na środku zostają
   krótkie pytania i potwierdzenia. Test: `test/end_sheet_test.dart`.
 - Bez zbędnych opisów, we wszystkich aplikacjach (30.12.2026, prośba użytkownika: „usuń niepotrzebne opisy
   WSZĘDZIE”; wcześniej to samo prosił dla pojedynczych ekranów): nie piszemy pod tytułem ani polem zdania, które
@@ -1518,11 +1526,15 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   godziną i opisem oraz „Rozwiązane” (`panel_delivery_problem_resolve`).
   „Powód anulacji zamówienia” (0129, 30.12.2026, prośba użytkownika: „przycisk czerwony, tam wybierasz powód, dlaczego
   nie dostarczyłeś dostawy, np. wypadek, klient nie otworzył drzwi, brak kontaktu”): w Table for employees przy kursie
-  „W drodze” pod „Dostarczone”. Powody `DeliveryProblemReason.cancelReasons` (wszystkie poza opóźnieniem; „Inny powód”
-  wymaga opisu), potem potwierdzenie. `staff_delivery_cancel` anuluje zamówienie (`reject_reason` „Nie dostarczono: …”
+  „W drodze” pod „Dostarczone”. Otwiera osobny ekran (`CancelDeliveryScreen`, 30.12.2026, prośba użytkownika: „nowe okno,
+  a nie wyskakuje z dołu” i „tak czy nie, bo ktoś może przypadkowo kliknąć”): pytanie „Czy na pewno jest powód anulacji
+  zamówienia #12?” z „Nie” i „Tak”, potem powody `DeliveryProblemReason.cancelReasons` (wszystkie poza opóźnieniem; „Inny
+  powód” wymaga opisu) i „Anuluj zamówienie”, wyłączone bez powodu. `staff_delivery_cancel` anuluje zamówienie (`reject_reason` „Nie dostarczono: …”
   widzi też gość), zapisuje `delivery_problems` z `resolved_how = 'undelivered'` i zostawia dostawcę przy zamówieniu:
   w panelu czerwona karta „NIEDOSTARCZONE” z powodem i „{kierowca} w lokalu” (`TakeawayOrder.undelivered`), a kolejka
-  liczy go jako zajętego do powrotu. Dania zostają wydane (jedzenie zrobione), rachunek nie wchodzi do obrotu.
+  liczy go jako zajętego do powrotu. Dania zostają wydane (jedzenie zrobione), rachunek nie wchodzi do obrotu. Powód widać
+  też po powrocie kierowcy: w „Zakończone dziś” i w Historii zamówień (wiersz i szczegóły; `data/cancel_reasons.dart`,
+  `cancelReasonsProvider`, tak samo powód wpisany w panelu). Test: `test/cancel_reason_test.dart`.
   Od paczki 3 „Dostawy” pokazują tylko dostawy, a odbiór osobisty ma zakładkę „Odbiór” w grupie Zamówienia (ten sam
   `DeliveriesScreen(kind: OrderKind.pickup)`: telefon, imię, godzina złożenia albo na którą, dania, kwota, opłacone;
   „Pokaż” w powiadomieniu otwiera właściwą zakładkę).
@@ -1674,7 +1686,7 @@ Windows wymaga Visual Studio Build Tools z modułem C++ i włączonego trybu dew
   gramy; od 24.11.2026 w dwóch kolumnach: po lewej pełne kilogramy albo litry, po prawej gramy, mililitry albo sztuki,
   zależnie od składnika, `InventoryUnit.splitLoose` / `joinLoose` / `looseLargeLabel`; w spisie i w oknie dostawy;
   zapis dalej w g/ml/szt, `InventoryUnit.looseText` pisze od 1000 kilogramy i litry; w oknie dostawy od 30.12.2026 bez
-  napisu „luzem”, za to z jednostką widoczną także w pustym polu, prośba użytkownika) reszta
+  napisów „luzem” i „pełne op.”, za to z jednostką widoczną także w pustym polu, prośby użytkownika) reszta
   w g/ml/szt (`inventory_count_lines.packages`, `loose`; `quantity` = opakowania z resztą, 6 miejsc po przecinku),
   „Razem” w mniejszej jednostce (np. mąka 50 kg: 1 op. + 2500 g = 52 500 g).
   Od 0071 (wszystko liczy się samo z ruchów `inventory_movements`, rodzaje sale, delivery, removal):

@@ -57,7 +57,12 @@ class _Repo implements PanelRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<void> _pump(WidgetTester tester, void Function(BuildContext context) open, {Widget? button}) async {
+Future<void> _pump(
+  WidgetTester tester,
+  void Function(BuildContext context) open, {
+  Widget? button,
+  List<InventoryContainer> containers = const [],
+}) async {
   await tester.runAsync(() async {
     await initializeDateFormatting('pl_PL');
     final loader = FontLoader('packages/table_core/Geist');
@@ -77,7 +82,7 @@ Future<void> _pump(WidgetTester tester, void Function(BuildContext context) open
         overrides: [
           repositoryProvider.overrideWithValue(_Repo()),
           memberPermissionsProvider.overrideWithValue(const {'inventory_edit', 'menu_edit'}),
-          inventoryContainersProvider.overrideWith((ref, id) async => const <InventoryContainer>[]),
+          inventoryContainersProvider.overrideWith((ref, id) async => containers),
           waitlistProvider.overrideWith(
             (ref, q) async => [
               WaitlistEntry.fromJson(const {
@@ -208,6 +213,75 @@ void main() {
     await tester.tap(find.text('Otwórz'));
     await tester.pumpAndSettle();
     expect(find.text('luzem'), findsNothing);
+    expect(find.text('pełne op.'), findsNothing);
+    // Opakowanie widać, zanim ktoś coś wpisze.
+    final shown = tester.widget<AnimatedOpacity>(
+      find.ancestor(of: find.text('\u00a0op.'), matching: find.byType(AnimatedOpacity)).first,
+    );
+    expect(shown.opacity, 1);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mąka').last);
+    await tester.pumpAndSettle();
     await _shot(tester, 'dostawa');
+  });
+
+  testWidgets('dostawa: liczba mieści się obok najdłuższego opakowania', (tester) async {
+    final box = InventoryItem.fromJson(const {
+      'id': 'x',
+      'name': 'Oliwki',
+      'unit': 'kg',
+      'capacity': 25,
+      'sort': 1,
+      'pack_name': 'opakowanie',
+    });
+    await _pump(
+      tester,
+      (context) => showDialog<void>(
+        context: context,
+        builder: (_) => InventoryDocDialog(restaurantId: 'r1', delivery: true, items: [box], memberId: null),
+      ),
+    );
+    await tester.tap(find.text('Otwórz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Oliwki').last);
+    await tester.pumpAndSettle();
+    final field = find.byWidgetPredicate((w) => w is TextField && w.decoration?.suffixText == '\u00a0opakowań');
+    await tester.enterText(field, '1250');
+    await tester.pumpAndSettle();
+    // Wcześniej z „125” widać było samo „5”.
+    final editable = tester.renderObject<RenderEditable>(
+      find.descendant(of: field, matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Editable')),
+    );
+    expect(editable.maxScrollExtent, 0);
+    await _shot(tester, 'dostawa_dluga');
+  });
+
+  testWidgets('„Pojemniki” otwierają się z prawej, a dodawanie i zmiana nad nimi', (tester) async {
+    await _pump(
+      tester,
+      (context) => showEndSheet<void>(context, builder: (_) => const InventoryContainersSheet(restaurantId: 'r1')),
+      containers: const [
+        InventoryContainer(id: 'c1', name: 'Mały GN 1/6', tareG: 320),
+        InventoryContainer(id: 'c2', name: 'Średni GN 1/2', tareG: 1150),
+      ],
+    );
+    await tester.tap(find.text('Otwórz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pojemniki do ważenia'), findsOneWidget);
+    expect(find.text('Średni GN 1/2'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Zmień').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Pojemnik'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Średni GN 1/2'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.getRect(find.byType(SideSheetFrame).last).right, _window.width);
+    await _shot(tester, 'pojemnik');
+    await tester.tap(find.text('Anuluj'));
+    await tester.pumpAndSettle();
+    await _check(tester, 'pojemniki');
   });
 }

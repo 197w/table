@@ -16,6 +16,7 @@ import 'extensions_section.dart';
 import 'restaurant_location_card.dart';
 import 'schedule_conflicts.dart';
 import 'settings_categories.dart';
+import 'vehicle_check_card.dart';
 import 'waiter_settlement_card.dart';
 
 export 'settings_categories.dart';
@@ -208,6 +209,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           editable: manage,
           pro: restaurant.isPro,
         ),
+        VehicleCheckCard(restaurantId: profile.id, editable: manage),
         _PlatformsCard(profile: profile, editable: manage),
       ],
       SettingsCategory.staff => [_SchedulePeriodCard(profile: profile, editable: manage)],

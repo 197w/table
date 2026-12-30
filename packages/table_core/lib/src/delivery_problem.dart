@@ -51,6 +51,10 @@ class DeliveryProblem {
   /// „Brak kontaktu z klientem · Nie odbiera domofonu”.
   String get text => [reason.label, ?note].join(' · ');
 
+  /// Dlaczego nie dostarczono: „Klient odmówił przyjęcia”, a przy „Inny powód” to, co wpisał kierowca.
+  String get cancelText =>
+      reason.needsNote && note != null ? note! : [reason.cancelLabel, ?note].join(' · ');
+
   static DeliveryProblem? fromJson(Object? json) {
     if (json is! Map) return null;
     final at = json['created_at'];

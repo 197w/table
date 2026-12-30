@@ -7,8 +7,12 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../shared/panel_select.dart';
 import '../../shared/panel_widgets.dart';
+import '../../shared/side_panel.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
+
+/// Jednostka w polu z liczbą przy prawej krawędzi: twarda spacja oddziela ją od liczby („125 worków”).
+String _unit(String label) => '\u00a0$label';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 String _hm(DateTime t) => '${_two(t.toLocal().hour)}:${_two(t.toLocal().minute)}';
@@ -382,7 +386,7 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
-                        flex: 5,
+                        flex: 10,
                         child: DropdownMenu<String>(
                           key: ValueKey('skladnik-$i-${l.itemId}'),
                           initialSelection: l.itemId,
@@ -407,25 +411,27 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
                         ),
                       ),
                       const SizedBox(width: 10),
+                      // Najszersze z trzech pól: „125 opakowań” mieści się w całości.
                       Expanded(
-                        flex: 2,
+                        flex: 7,
                         child: TextField(
                           controller: l.packages,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           inputFormatters: numberFormatter,
                           textAlign: TextAlign.right,
                           onChanged: (_) => setState(() {}),
+                          // Samo opakowanie, bez napisu „pełne op.” (30.12.2026, prośba użytkownika).
                           decoration: InputDecoration(
                             isDense: true,
-                            hintText: 'pełne op.',
-                            suffixText: packWord(_item(l.itemId)?.packName, parseInventoryNumber(l.packages.text)),
+                            floatingLabelBehavior: FloatingLabelBehavior.always,
+                            suffixText: _unit(packWord(_item(l.itemId)?.packName, parseInventoryNumber(l.packages.text))),
                           ),
                         ),
                       ),
                       const SizedBox(width: 10),
                       // Luzem: kilogramy (litry) po lewej, gramy (mililitry, sztuki) po prawej.
                       Expanded(
-                        flex: 2,
+                        flex: 4,
                         child: TextField(
                           controller: l.large,
                           enabled: _item(l.itemId)?.unit.splitsLoose ?? true,
@@ -437,13 +443,13 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
                           decoration: InputDecoration(
                             isDense: true,
                             floatingLabelBehavior: FloatingLabelBehavior.always,
-                            suffixText: _item(l.itemId)?.unit.looseLargeLabel ?? 'kg',
+                            suffixText: _unit(_item(l.itemId)?.unit.looseLargeLabel ?? 'kg'),
                           ),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        flex: 2,
+                        flex: 4,
                         child: TextField(
                           controller: l.loose,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -453,7 +459,7 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
                           decoration: InputDecoration(
                             isDense: true,
                             floatingLabelBehavior: FloatingLabelBehavior.always,
-                            suffixText: _item(l.itemId)?.unit.portion.label ?? 'g',
+                            suffixText: _unit(_item(l.itemId)?.unit.portion.label ?? 'g'),
                           ),
                         ),
                       ),
@@ -516,15 +522,16 @@ class _InventoryDocDialogState extends ConsumerState<InventoryDocDialog> {
 }
 
 /// Pojemniki do ważenia (mały, średni, duży) z wagą pustego pojemnika. Uprawnienie „Edytowanie składników”.
-class InventoryContainersDialog extends ConsumerWidget {
-  const InventoryContainersDialog({super.key, required this.restaurantId});
+/// Od 30.12.2026 okno z prawej nad całym panelem ([showEndSheet], prośba użytkownika), tak samo jego edycja.
+class InventoryContainersSheet extends ConsumerWidget {
+  const InventoryContainersSheet({super.key, required this.restaurantId});
 
   final String restaurantId;
 
   Future<void> _edit(BuildContext context, WidgetRef ref, [InventoryContainer? box]) async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => _ContainerDialog(restaurantId: restaurantId, box: box),
+    final saved = await showEndSheet<bool>(
+      context,
+      builder: (_) => _ContainerSheet(restaurantId: restaurantId, box: box),
     );
     if (saved == true) ref.invalidate(inventoryContainersProvider(restaurantId));
   }
@@ -544,67 +551,68 @@ class InventoryContainersDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final boxes = ref.watch(inventoryContainersProvider(restaurantId)).value ?? const <InventoryContainer>[];
-    return AlertDialog(
-      title: const Text('Pojemniki do ważenia'),
-      content: SizedBox(
-        width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (boxes.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text('Brak pojemników.', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
-              ),
-            for (final b in boxes)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Glyph(AppIcons.scales, size: 20, color: AppColors.textMuted),
-                title: Text(b.name),
-                subtitle: Text('${inventoryGrouped(b.tareG)} g', style: const TextStyle(fontFeatures: _tabular)),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Zmień',
-                      onPressed: () => _edit(context, ref, b),
-                      icon: const Glyph(AppIcons.pencil, size: 16),
-                    ),
-                    DeleteButton(
-                      tooltip: 'Usuń',
-                      onPressed: () => _delete(context, ref, b),
-                    ),
-                  ],
-                ),
-              ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => _edit(context, ref),
-                icon: const Glyph(AppIcons.plus, size: 16),
-                label: const Text('Dodaj pojemnik'),
-              ),
-            ),
-          ],
+    return SideSheetFrame(
+      end: true,
+      title: 'Pojemniki do ważenia',
+      onClose: () => Navigator.pop(context),
+      footer: Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.icon(
+          onPressed: () => _edit(context, ref),
+          icon: const Glyph(AppIcons.plus, size: 16),
+          label: const Text('Dodaj pojemnik'),
         ),
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Zamknij'))],
+      children: [
+        if (boxes.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text('Brak pojemników', style: text.bodyMedium?.copyWith(color: AppColors.textMuted)),
+          ),
+        for (final b in boxes)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                Glyph(AppIcons.scales, size: 20, color: AppColors.textMuted),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(b.name, style: text.bodyLarge),
+                      Text(
+                        '${inventoryGrouped(b.tareG)} g',
+                        style: text.bodyMedium?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Zmień',
+                  onPressed: () => _edit(context, ref, b),
+                  icon: const Glyph(AppIcons.pencil, size: 16),
+                ),
+                DeleteButton(tooltip: 'Usuń', onPressed: () => _delete(context, ref, b)),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
 
-class _ContainerDialog extends ConsumerStatefulWidget {
-  const _ContainerDialog({required this.restaurantId, this.box});
+class _ContainerSheet extends ConsumerStatefulWidget {
+  const _ContainerSheet({required this.restaurantId, this.box});
 
   final String restaurantId;
   final InventoryContainer? box;
 
   @override
-  ConsumerState<_ContainerDialog> createState() => _ContainerDialogState();
+  ConsumerState<_ContainerSheet> createState() => _ContainerSheetState();
 }
 
-class _ContainerDialogState extends ConsumerState<_ContainerDialog> {
+class _ContainerSheetState extends ConsumerState<_ContainerSheet> {
   late final _name = TextEditingController(text: widget.box?.name ?? '');
   late final _tare = TextEditingController(text: widget.box == null ? '' : inventoryNumber(widget.box!.tareG));
   bool _busy = false;
@@ -637,33 +645,43 @@ class _ContainerDialogState extends ConsumerState<_ContainerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.box == null ? 'Nowy pojemnik' : 'Pojemnik'),
-      content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _name,
-              autofocus: true,
-              maxLength: 40,
-              decoration: const InputDecoration(labelText: 'Nazwa', hintText: 'Na przykład: Średni GN 1/2'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _tare,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-              onSubmitted: (_) => _save(),
-              decoration: const InputDecoration(labelText: 'Waga pustego pojemnika', suffixText: 'g'),
-            ),
-          ],
-        ),
+    return SideSheetFrame(
+      end: true,
+      title: widget.box == null ? 'Nowy pojemnik' : 'Pojemnik',
+      onClose: () => Navigator.pop(context),
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
+            child: const Text('Anuluj'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _busy ? null : _save, child: Text(widget.box == null ? 'Dodaj' : 'Zapisz')),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Anuluj')),
-        FilledButton(onPressed: _busy ? null : _save, child: Text(widget.box == null ? 'Dodaj' : 'Zapisz')),
+      children: [
+        SheetField(
+          label: 'Nazwa',
+          child: TextField(
+            controller: _name,
+            autofocus: true,
+            inputFormatters: [LengthLimitingTextInputFormatter(40)],
+            decoration: sheetInput(hint: 'Na przykład: Średni GN 1/2'),
+          ),
+        ),
+        const SizedBox(height: 16),
+        SheetField(
+          label: 'Waga pustego pojemnika',
+          child: TextField(
+            controller: _tare,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+            onSubmitted: (_) => _save(),
+            decoration: sheetInput().copyWith(suffixText: 'g', floatingLabelBehavior: FloatingLabelBehavior.always),
+          ),
+        ),
       ],
     );
   }

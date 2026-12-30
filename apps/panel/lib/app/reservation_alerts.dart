@@ -145,9 +145,9 @@ class ReservationAlerts {
       }
     }
     final details = [
-      order.undelivered ? problem.reason.cancelLabel : problem.reason.label,
+      order.undelivered ? problem.cancelText : problem.reason.label,
       ?problem.courierName,
-      ?problem.note,
+      if (!order.undelivered) ?problem.note,
       ?order.address,
     ].join(' · ');
     final title = order.undelivered ? 'Nie dostarczono #${order.number}' : 'Problem z dostawą #${order.number}';

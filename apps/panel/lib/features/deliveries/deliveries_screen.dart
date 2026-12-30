@@ -344,9 +344,17 @@ class _Column extends StatelessWidget {
 /// Problem zgłoszony przez kierowcę z drogi: powód, kto i kiedy, opis i „Rozwiązane”. Bez [onResolve]: powód, dla
 /// którego kierowca nie dostarczył zamówienia.
 class _ProblemBanner extends StatelessWidget {
-  const _ProblemBanner({required this.problem, required this.busy, required this.onResolve});
+  const _ProblemBanner({
+    required this.problem,
+    required this.busy,
+    required this.onResolve,
+    this.undelivered = false,
+  });
 
   final DeliveryProblem problem;
+
+  /// Kierowca już nie dostarczył: powód anulacji zamiast problemu do rozwiązania.
+  final bool undelivered;
   final bool busy;
   final VoidCallback? onResolve;
 
@@ -374,14 +382,14 @@ class _ProblemBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  onResolve == null ? problem.reason.cancelLabel : 'PROBLEM: ${problem.reason.label}',
+                  undelivered ? 'POWÓD: ${problem.cancelText}' : 'PROBLEM: ${problem.reason.label}',
                   style: text.labelLarge?.copyWith(color: color, fontWeight: FontWeight.w700),
                 ),
                 Text(
                   [?problem.courierName, 'o ${_hm(problem.createdAt)}'].join(' · '),
                   style: text.bodySmall?.copyWith(color: AppColors.textMuted, fontFeatures: _tabular),
                 ),
-                if (problem.note != null)
+                if (problem.note != null && !undelivered)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(problem.note!, style: text.bodyMedium),
@@ -556,6 +564,7 @@ class _OrderCardState extends State<_OrderCard> {
               _ProblemBanner(
                 problem: problem,
                 busy: widget.busy,
+                undelivered: o.undelivered,
                 onResolve: o.undelivered ? null : widget.onResolveProblem,
               ),
             if (o.waitingForKitchen())
@@ -1121,11 +1130,23 @@ class _FinishedList extends StatelessWidget {
                         ),
                       ),
                       Expanded(
-                        child: Text(
-                          [o.customerName, ?o.address, if (o.courierName != null) 'dostawca: ${o.courierName}'].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodyMedium,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              [o.customerName, ?o.address, if (o.courierName != null) 'dostawca: ${o.courierName}'].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodyMedium,
+                            ),
+                            if (o.undelivered && o.problem != null)
+                              Text(
+                                'Powód: ${o.problem!.cancelText}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodySmall?.copyWith(color: AppColors.error),
+                              ),
+                          ],
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1133,7 +1154,7 @@ class _FinishedList extends StatelessWidget {
                         switch (o.stage) {
                           TakeawayStage.delivered => o.kind == OrderKind.delivery ? 'Dostarczone' : 'Wydane',
                           TakeawayStage.rejected => 'Odrzucone',
-                          _ when o.undelivered => o.rejectReason ?? 'Nie dostarczono',
+                          _ when o.undelivered => 'Nie dostarczono',
                           _ => ['Odwołane', ?o.rejectReason].join(': '),
                         },
                         style: text.bodySmall?.copyWith(

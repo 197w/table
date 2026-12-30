@@ -87,7 +87,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         'zeskanuj nowy kod albo wpisz swój czterocyfrowy kod.',
             ].join('\n\n'),
     );
-    // Dostawca w lokalu z flotą: przed pierwszym kursem przebieg i zdjęcia auta.
+    // Dostawca w lokalu z flotą i włączoną kontrolą auta: przed pierwszym kursem licznik i zdjęcia auta.
     if (result.endedNow || !mounted) return;
     final jobs = await ref.read(jobsProvider.future);
     final job = jobs.where((j) => j.working && j.restaurantName == result.restaurant).firstOrNull;

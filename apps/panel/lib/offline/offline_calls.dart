@@ -76,6 +76,7 @@ const queuedCalls = {
   'panel_set_staff_rate': 'void',
   'panel_set_staff_status': 'integer',
   'panel_set_table_active': 'integer',
+  'panel_set_vehicle_check': 'void',
   'panel_set_vehicle_day': 'void',
   'panel_set_waiter_settlement': 'void',
 };

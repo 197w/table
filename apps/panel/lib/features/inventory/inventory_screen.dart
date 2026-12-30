@@ -245,9 +245,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               )
             else if (tab == 1 && canEdit) ...[
               OutlinedButton.icon(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => InventoryContainersDialog(restaurantId: rid),
+                onPressed: () => showEndSheet<void>(
+                  context,
+                  builder: (_) => InventoryContainersSheet(restaurantId: rid),
                 ),
                 icon: const Glyph(AppIcons.scales, size: 18),
                 label: const Text('Pojemniki'),

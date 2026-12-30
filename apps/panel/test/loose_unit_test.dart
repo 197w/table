@@ -51,7 +51,7 @@ void main() {
 
     // Bez napisu „luzem”, za to z jednostką widoczną, zanim ktoś coś wpisze.
     expect(find.text('luzem'), findsNothing);
-    for (final unit in ['kg', 'g']) {
+    for (final unit in ['\u00a0kg', '\u00a0g']) {
       final shown = tester.widget<AnimatedOpacity>(
         find.ancestor(of: find.text(unit), matching: find.byType(AnimatedOpacity)).first,
       );
@@ -63,12 +63,14 @@ void main() {
     await tester.tap(find.text('Mąka').last);
     await tester.pumpAndSettle();
 
-    final packages = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'pełne op.');
-    final loose = find.byWidgetPredicate((w) => w is TextField && const ['kg', 'g'].contains(w.decoration?.suffixText));
+    // Samo opakowanie jako jednostka, bez napisu „pełne op.” (30.12.2026).
+    expect(find.text('pełne op.'), findsNothing);
+    final packages = find.byWidgetPredicate((w) => w is TextField && w.decoration?.suffixText == '\u00a0worków');
+    final loose = find.byWidgetPredicate((w) => w is TextField && const ['\u00a0kg', '\u00a0g'].contains(w.decoration?.suffixText));
     // Dwa pola reszty: kilogramy po lewej, gramy po prawej.
     expect(loose, findsNWidgets(2));
-    expect(find.text('kg'), findsOneWidget);
-    expect(find.text('g'), findsOneWidget);
+    expect(find.text('\u00a0kg'), findsOneWidget);
+    expect(find.text('\u00a0g'), findsOneWidget);
     await tester.enterText(packages, '1');
     await tester.enterText(loose.first, '1');
     await tester.enterText(loose.last, '500');

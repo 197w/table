@@ -6,6 +6,7 @@ import 'package:table_car/table_car.dart';
 import 'package:table_core/table_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'cancel_delivery.dart';
 import 'car_view.dart';
 import 'courier_location.dart';
 import 'data.dart';
@@ -205,43 +206,18 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
     );
   }
 
-  /// „Powód anulacji zamówienia” (30.12.2026, prośba użytkownika): nie dostarczyłem, bo… Wybór powodu, potem jeszcze
-  /// jedno pytanie, bo tego nie da się cofnąć. Zamówienie jest anulowane, a ja wracam do lokalu.
+  /// „Powód anulacji zamówienia” (30.12.2026, prośba użytkownika): nie dostarczyłem, bo… Osobny ekran z pytaniem
+  /// i listą powodów ([CancelDeliveryScreen]). Zamówienie jest anulowane, a ja wracam do lokalu.
   Future<void> _cancel(Course course) async {
-    final reason = await showOptionSheet<DeliveryProblemReason>(
-      context: context,
-      title: 'Dlaczego nie dostarczyłeś #${course.number}?',
-      options: [
-        for (final r in DeliveryProblemReason.cancelReasons)
-          SheetOption(value: r, icon: r.icon, title: r.cancelLabel, color: AppColors.error),
-      ],
+    final repository = ref.read(deliveriesRepositoryProvider);
+    final done = await CancelDeliveryScreen.open(
+      context,
+      course,
+      (reason, note) => repository.cancel(course.id, widget.job.memberId, reason, note: note),
     );
-    if (reason == null || !mounted) return;
-    String? note;
-    if (reason.needsNote) {
-      note = await showTextSheet(
-        context: context,
-        title: 'Co się stało?',
-        label: 'Powód anulacji',
-        maxLength: 300,
-        action: 'Dalej',
-      );
-      if (note == null || note.trim().isEmpty || !mounted) return;
-    }
-    final ok = await showConfirmSheet(
-      context: context,
-      title: 'Anulować zamówienie #${course.number}?',
-      message: '${reason.needsNote ? note!.trim() : reason.cancelLabel}. Tego nie da się cofnąć.',
-      icon: AppIcons.prohibit,
-      action: 'Anuluj zamówienie',
-      color: AppColors.error,
-    );
-    if (!ok || !mounted) return;
-    HapticFeedback.heavyImpact();
-    await _run(
-      () => ref.read(deliveriesRepositoryProvider).cancel(course.id, widget.job.memberId, reason, note: note?.trim()),
-      'Zamówienie #${course.number} anulowane.',
-    );
+    if (!done || !mounted) return;
+    ref.invalidate(deliveryBoardProvider(_key));
+    showMessage(context, 'Zamówienie #${course.number} anulowane.', tone: ToastTone.success);
   }
 
   Future<void> _handOver(Course course, DeliveryBoard board) async {
@@ -407,6 +383,8 @@ class _VehicleCard extends ConsumerWidget {
         ),
       );
     }
+    // Auto przypisane na komputerze: na karcie od razu to auto, a do zrobienia tylko licznik.
+    final assigned = status.assignedVehicle;
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
       shape: RoundedRectangleBorder(
@@ -422,7 +400,9 @@ class _VehicleCard extends ConsumerWidget {
               children: [
                 IconTile(AppIcons.car, color: StaffColors.pending, size: 44),
                 const SizedBox(width: 12),
-                Expanded(child: Text('Kontrola auta przed pierwszym kursem', style: text.titleMedium)),
+                Expanded(
+                  child: Text(assigned?.label ?? 'Kontrola auta przed pierwszym kursem', style: text.titleMedium),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -431,8 +411,8 @@ class _VehicleCard extends ConsumerWidget {
               onPressed: () async {
                 if (await VehicleCheckScreen.open(context, job, end: false)) onDone();
               },
-              icon: const Glyph(AppIcons.camera, size: 18),
-              label: const Text('Zrób kontrolę auta'),
+              icon: Glyph(assigned == null ? AppIcons.camera : AppIcons.pencil, size: 18),
+              label: Text(assigned == null ? 'Zrób kontrolę auta' : 'Wpisz licznik'),
             ),
           ],
         ),

@@ -192,15 +192,15 @@ class _CheckRow extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (i, path) in c.photos.indexed)
-                _Thumb(url: urls[path], label: i < _sides.length ? _sides[i] : 'Zdjęcie'),
-            ],
-          ),
+          // Przy aucie przypisanym w panelu zdjęcia są nieobowiązkowe (0131), więc bywa sam przebieg.
+          if (c.photos.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final path in c.photos) _Thumb(url: urls[path], label: vehiclePhotoSide(path))],
+            ),
+          ],
         ],
       ),
     );
@@ -208,6 +208,12 @@ class _CheckRow extends ConsumerWidget {
 }
 
 const _sides = ['Przód', 'Tył', 'Lewy bok', 'Prawy bok'];
+
+/// Strona auta z nazwy pliku („…-start-2.jpg” to lewy bok), bo nieobowiązkowych zdjęć może być mniej niż cztery.
+String vehiclePhotoSide(String path) {
+  final i = int.tryParse(RegExp(r'-(\d)\.jpg$').firstMatch(path)?.group(1) ?? '');
+  return i != null && i < _sides.length ? _sides[i] : 'Zdjęcie';
+}
 
 /// Podpisane adresy zdjęć jednej kontroli (klucz: ścieżki połączone „|”).
 final _photoUrlsProvider = FutureProvider.autoDispose.family<Map<String, String>, String>((ref, joined) {
